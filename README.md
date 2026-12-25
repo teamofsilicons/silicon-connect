@@ -1,5 +1,7 @@
 # Silicon Connect
 
+Last updated: 2026-12-26
+
 Connect the services you use once, such as Gmail, Notion or GitHub, and decide what each Silicon may do with them.
 
 - **Connect.** Press Connect and sign in to the provider. Any MCP server works by its address too.
@@ -65,12 +67,14 @@ sample MCPs. [docs/development.md](docs/development.md) has the settings, tests 
 
 | Path | What |
 |---|---|
-| `crates/server` | The service behind `https://api.connect.teamofsilicons.com` |
+| `crates/server` | The service behind `https://api.connect.teamofsilicons.com` ([how it works](crates/server/README.md)) |
 | `crates/cli` | The `silicon-connect` command ([guide](crates/cli/README.md)) |
 | `crates/client` | The Rust package ([guide](crates/client/README.md)), built on `api`, `core`, `daemon` and `mcp` |
 | `web` | The website ([guide](web/README.md)) |
-| `deploy` | [The service on its own server](deploy/server/README.md) and [the website on Vercel](deploy/vercel.md) |
+| `deploy` | [How it goes live](deploy/README.md): the backend on its own server, the website on Vercel |
 | `scripts`, `tests/e2e` | [Checks and releases](scripts/README.md) and [end-to-end tests](tests/e2e/README.md) |
+
+Each folder has a README that explains its code. When you change code in a folder, update its README and the date in it.
 
 ## Guides
 

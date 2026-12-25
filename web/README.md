@@ -1,8 +1,21 @@
 # Silicon Connect website
 
+Last updated: 2026-12-26
+
 Next.js 16, React 19 and [Silicon UI](https://www.npmjs.com/package/@teamofsilicons/silicon-ui). The site is a "backend for
 frontend": the browser only talks to this origin, and the Next server calls the Silicon Connect API with the account's
 token. Tokens stay in sealed HTTP-only cookies; sign-in is Silicon Accounts' hosted flow with PKCE.
+
+## How a request runs
+
+1. A page load goes through `proxy.ts`. It refreshes the sign-in when needed, sends signed-out visitors of the workspace
+   to the sign-in, and sets the security headers.
+2. In the browser, `lib/connect.ts` calls this site's `/api/...`. `app/api/[...path]/route.ts` checks that the request
+   comes from this site, opens the cookie, adds the token and passes the request on to the service.
+3. `app/auth/` has the sign-in: `sign-in` sends the browser to Silicon Accounts, `callback` exchanges the code, `refresh`
+   and `sign-out` do what they say. `lib/server/tokens.ts` talks to Silicon Accounts.
+4. The catalog pages are rendered on the server from the service's public answers (`lib/server/catalog.ts`).
+5. `app/interface/api/v1` lets other sites call the service from the browser with a token of their own. It reads no cookie.
 
 ## Pages
 
@@ -64,6 +77,11 @@ Tings or the hosted sign-in pages.
 Vercel: project root `web`, the checked-in Next configuration and the environment above; see `deploy/vercel.md`. Self-hosting: `NEXT_OUTPUT=standalone pnpm build`, copy `public` and `.next/static` into `.next/standalone`, then run `server.js` behind the site's TLS proxy.
 
 `web/vercel.json` selects Next.js and pnpm. The backend bundle contains only the Rust service. Result-file downloads use a short-lived, single-use ticket URL from the backend, avoiding platform upload/download body limits.
+
+## Settings and data
+
+`lib/server/env.ts` checks the settings and has their defaults. The site has no database of its own: only the sign-ins
+below. A changed `SESSION_SECRET` signs everybody out.
 
 ## Durable browser sessions
 
