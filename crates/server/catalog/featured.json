@@ -416,32 +416,6 @@
   }
  },
  {
-  "name": "Square",
-  "description": "Work with Square payments, catalog, orders and customers.",
-  "category": "Payments",
-  "source_url": "https://developer.squareup.com/docs/mcp",
-  "template": {
-   "transport": "http",
-   "url": "https://mcp.squareup.com/mcp",
-   "command": null,
-   "args": [],
-   "auth_mode": "per-user"
-  }
- },
- {
-  "name": "Intercom",
-  "description": "Search and read conversations and contacts.",
-  "category": "Customers",
-  "source_url": "https://developers.intercom.com/docs/guides/mcp",
-  "template": {
-   "transport": "http",
-   "url": "https://mcp.intercom.com/mcp",
-   "command": null,
-   "args": [],
-   "auth_mode": "per-user"
-  }
- },
- {
   "name": "HubSpot",
   "description": "Read and update contacts, companies, deals and tickets. Needs an OAuth app that you create with HubSpot.",
   "category": "Customers",
@@ -468,32 +442,6 @@
   }
  },
  {
-  "name": "Dropbox",
-  "description": "Search, read and organize files.",
-  "category": "Files and docs",
-  "source_url": "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
-  "template": {
-   "transport": "http",
-   "url": "https://mcp.dropbox.com/mcp",
-   "command": null,
-   "args": [],
-   "auth_mode": "per-user"
-  }
- },
- {
-  "name": "Granola",
-  "description": "Search your meeting notes.",
-  "category": "Files and docs",
-  "source_url": "https://docs.granola.ai/help-center/sharing/integrations/mcp",
-  "template": {
-   "transport": "http",
-   "url": "https://mcp.granola.ai/mcp",
-   "command": null,
-   "args": [],
-   "auth_mode": "per-user"
-  }
- },
- {
   "name": "Fireflies",
   "description": "Search meeting transcripts and summaries.",
   "category": "Files and docs",
@@ -501,19 +449,6 @@
   "template": {
    "transport": "http",
    "url": "https://api.fireflies.ai/mcp",
-   "command": null,
-   "args": [],
-   "auth_mode": "per-user"
-  }
- },
- {
-  "name": "Canva",
-  "description": "Find, create and export designs.",
-  "category": "Design",
-  "source_url": "https://www.canva.com/help/mcp-agent-setup/",
-  "template": {
-   "transport": "http",
-   "url": "https://mcp.canva.com/mcp",
    "command": null,
    "args": [],
    "auth_mode": "per-user"

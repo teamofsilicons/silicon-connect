@@ -38,7 +38,7 @@ function Feature({ id, eyebrow, title, text, points, children, action, flip }: {
   );
 }
 
-const shown = ["GitHub", "Gmail", "Google Calendar", "Google Drive", "Notion", "Linear", "Atlassian", "Sentry", "Stripe", "Supabase", "Cloudflare", "Vercel", "Airtable", "HubSpot", "Dropbox"];
+const shown = ["GitHub", "Gmail", "Google Calendar", "Google Drive", "Notion", "Linear", "Atlassian", "Sentry", "Stripe", "Supabase", "Cloudflare", "Vercel", "Airtable", "HubSpot", "Netlify"];
 
 export function Landing({ signedIn }: { signedIn: boolean }) {
   const start = signedIn ? appConfig.home : "/auth/sign-in?intent=signup";
@@ -97,7 +97,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           flip
           eyebrow="Catalog"
           title="The services you already use"
-          text="Start from the official MCP servers of 43 services, or from hundreds that the community maintains. Pick one, sign in with the provider, and it is connected."
+          text="Start from the official MCP servers of 38 services, or from hundreds that the community maintains. Pick one, sign in with the provider, and it is connected."
           points={["Connect your own account, or share one with everybody you choose", "Passwords and tokens stay encrypted, and no Silicon ever sees them", "Works with MCPs on your own computer too"]}
           action={<ButtonLink href="/catalog" variant="secondary" size="sm">See the whole catalog</ButtonLink>}
         >
