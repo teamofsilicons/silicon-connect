@@ -1,5 +1,7 @@
 # Silicon Connect end-to-end tests
 
+Last updated: 2026-12-26
+
 Two suites run the real `silicon-connect` CLI, its host daemon and `silicon-connect-server` over real HTTP and stdio MCP transports.
 Neither bypasses authentication or writes to the database; the journey only reads non-secret record indexes to
 prove that deleting a connection removed every grant, policy and provider account on it.

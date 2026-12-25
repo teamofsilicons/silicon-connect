@@ -1,5 +1,7 @@
 # silicon-connect-api
 
+Last updated: 2026-12-26
+
 The stateless HTTP client for Silicon Connect's `/api/v1`. Applications normally use
 [`silicon-connect-client`](../client/README.md), which re-exports this crate and adds sign-in with Silicon Accounts, a
 stored sign-in and local host support.
@@ -24,5 +26,12 @@ change is repeated. Responses have a size limit, and MCP results keep their comp
 
 Errors keep the service's `{"error":{"code","message","recovery","outcome_unknown"}}`: `code()`, `message()`,
 `recovery()`, `status()`, `is_code("permission_required")`. `needs_sign_in()` means: get a new token.
+
+## How it works
+
+All of it is in `src/lib.rs`. A method builds one request below the backend's `/api/v1`, adds the caller's token, sends it
+once and turns the answer into a type of [`silicon-connect-core`](../core/README.md). It has no settings and no default
+address, keeps nothing on disk, and follows no redirects. `Error` says whether a change may have happened
+(`outcome_unknown`): then look at the activity before trying again.
 
 Run `cargo test -p silicon-connect-api` for the transport tests and the example.

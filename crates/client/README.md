@@ -1,6 +1,12 @@
 # silicon-connect-client
 
+Last updated: 2026-12-26
+
 The Rust package for Silicon Connect. The `silicon-connect` CLI is built on it, so everything the CLI does is available here.
+
+Rust programs and the command call it. `src/lib.rs` re-exports the [API client](../api/README.md), `src/accounts.rs` signs
+in, `src/session.rs` keeps a sign-in and `src/local.rs` manages a computer with local MCPs. It reads no settings:
+the program passes every address and path. `DEFAULT_ACCOUNTS_URL` in `src/accounts.rs` is the only address in it.
 
 - `Client` (always): stateless calls to Silicon Connect's `/api/v1`. Each request carries an explicit Silicon Accounts access
   token for the `silicon-connect` app in a `RequestContext`. Nothing is read from files or the environment, nothing is refreshed

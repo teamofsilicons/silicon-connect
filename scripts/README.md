@@ -1,5 +1,7 @@
 # Checks and releases
 
+Last updated: 2026-12-26
+
 ## Local checks
 
 ```sh

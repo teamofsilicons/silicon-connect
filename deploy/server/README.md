@@ -1,5 +1,7 @@
 # Silicon Connect's own server
 
+Last updated: 2026-12-26
+
 `https://api.connect.teamofsilicons.com` runs on one small AWS server that nothing else uses: account 234951665042,
 us-east-1, CloudFormation stack `silicon-connect-production` ([stack.json](stack.json)). It has a fixed IP address, only
 ports 80 and 443 are open, and there is no SSH: administration goes through SSM. AWS refuses to delete the stack or the
@@ -43,3 +45,9 @@ systemctl start silicon-connect
 The service never starts without a database, so that a lost disk cannot turn into an empty Connect. To build the server
 again, create the stack with a public subnet and one exact Amazon Linux 2023 ARM64 image, put a backup in place, run
 `apply.sh`, and point the name at the new `PublicIp` with [../dns.py](../dns.py).
+
+## Things that surprise people
+
+- `apply.sh` installs what is in your checkout, not what is on `main`. Use a clean checkout of `main`.
+- The program comes from the GitHub release named in `files/release`. `apply.sh` never builds anything.
+- The service cannot reach the server's own AWS credentials, because it calls addresses that people enter.

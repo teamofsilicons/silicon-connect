@@ -1,8 +1,11 @@
 # silicon-connect
 
+Last updated: 2026-12-26
+
 One place to manage all your MCPs. Connect an MCP once, decide who may use which tools, and call them from any machine, as
 a Carbon or a Silicon. Install it with `silicon-apps install silicon-connect`; Silicon Apps keeps it up to date. The
-website is https://connect.teamofsilicons.com. `silicon-connect docs development` explains how the CLI works.
+website is https://connect.teamofsilicons.com. This is the guide for people who use the command. The code is explained in
+`docs/development.md`, which `silicon-connect docs development` prints.
 
 ## Sign in
 

@@ -1,5 +1,7 @@
 # Community directory attribution
 
+Last updated: 2026-12-26
+
 `community.json` derives the server sections of [wong2/awesome-mcp-servers](https://github.com/wong2/awesome-mcp-servers), the public list associated with [mcpservers.org](https://mcpservers.org/). The exact upstream revision, README SHA-256, and skipped malformed row numbers are recorded in the snapshot. Copyright (c) 2024 wong2; the complete MIT license is retained in `LICENSE`.
 
 This is a bundled, attributed snapshot of the repository's list. It is not the entire mcpservers.org website or a live website scrape. Sponsors, clients, frameworks, logos, and copied provider documentation are excluded. Link anchors and query strings are removed; duplicate source links are merged. Descriptions are plain text and entries without reliable setup metadata remain documentation-only. Upstream “Official” grouping is not a Silicon Connect security endorsement.
