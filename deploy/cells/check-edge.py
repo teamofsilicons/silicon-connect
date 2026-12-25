@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 
 
@@ -41,7 +42,9 @@ class Echo(BaseHTTPRequestHandler):
         result = json.dumps({"path": self.path,
                              "headers": {k.lower(): v for k, v in self.headers.items()},
                              "body_sha256": hashlib.sha256(body).hexdigest()}).encode()
-        self.send_response(200)
+        self.send_response(401 if kind.startswith("refused") else 200)
+        if kind == "refused-by-service":
+            self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(result)))
         self.end_headers()
@@ -135,6 +138,15 @@ def main():
                     result = json.load(response)
                 assert result["headers"].get("x-connect-authorization", "") == ""
                 assert result["path"] == "/services/silicon-connect/health"
+                def refused(by):
+                    try:
+                        urllib.request.urlopen(f"http://127.0.0.1:{port}/refused-by-{by}", timeout=5)
+                    except urllib.error.HTTPError as error:
+                        return error.code, json.load(error)
+                assert refused("service")[0] == 401
+                status, answer = refused("cells")
+                assert status == 503 and answer["error"]["code"] == "service_restarting"
+
                 def call(suffix):
                     data = None if suffix == "me" else b"{}"
                     with urllib.request.urlopen(urllib.request.Request(
@@ -149,7 +161,8 @@ def main():
                     "publishable key replacement", "cell Host distinct from verified TLS origin",
                     "forwarded header removal", "path and query preservation",
                     "webhook body preservation",
-                    "parallel requests wait at the edge"]}))
+                    "parallel requests wait at the edge",
+                    "a Cells refusal is not a sign-out"]}))
             except Exception:
                 print((root/"caddy.log").read_text()[-3000:])
                 raise

@@ -23,6 +23,18 @@
 			max_conns_per_host {args[0]}
 		}
 		flush_interval -1
+		# Cells answers 401 itself when it restarts the service during a request. Passed on, that would tell
+		# every client its sign-in ended. The service's own answers always carry X-Frame-Options.
+		@cells_restarting {
+			status 401
+			header !X-Frame-Options
+		}
+		handle_response @cells_restarting {
+			header Content-Type application/json
+			header Cache-Control no-store
+			header Retry-After 5
+			respond `{"error":{"code":"service_restarting","message":"Silicon Connect is restarting, so this request was interrupted.","recovery":"Try again in a few seconds. Check Activity before repeating a tool call.","outcome_unknown":true}}` 503
+		}
 	}
 }
 api.connect.teamofsilicons.com {
