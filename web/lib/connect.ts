@@ -2,14 +2,37 @@
 import { api, seg } from "./client/api";
 
 export interface AccountRef { uuid: string; id: string; kind: string; display_name: string; pfp_url?: string | null; trust?: number | null }
-export interface Me extends AccountRef { custodian: AccountRef | null; expires_at: number; reviewer: boolean }
+export interface Me extends AccountRef { custodian: AccountRef | null; expires_at: number; admin: boolean }
 export type AuthMode = "none" | "per-user" | "shared";
-export interface ProviderAccount { connected: boolean; account: AccountRef | null; label: string; kind: string }
+export interface ProviderAccount { connected: boolean; account: AccountRef | null; label: string; kind: string; own_app: boolean }
+/** One permission of a service in plain words. As a tool name it is `group:{id}`. */
+export interface Permission { id: string; name: string; description: string; tools: string[]; scopes: string[] }
+export interface Service {
+  slug: string; name: string; description: string; category: string; source_url: string | null;
+  /** It can be connected now; otherwise people ask for it. */
+  ready: boolean;
+  /** It works with an OAuth app of the caller's own. */
+  own_app: boolean;
+  permissions: Permission[]; requested: boolean;
+}
+export interface ServiceSetup { url: string; steps: string[] }
+/** A service as admins define it (`catalog/services.json`). */
+export interface Definition {
+  slug: string; name: string; description: string; category: string; source_url: string | null; url: string | null; auth: "oauth" | "none";
+  needs_app: boolean; issuer: string | null; setup: ServiceSetup | null; permissions: Permission[]; ungrouped: string[]; scopes: string[]; note: string;
+}
+export interface AdminService extends Definition {
+  ready: boolean; live: boolean; has_app: boolean; builtin: boolean; suggested: boolean; connections: number; seen_tools: string[];
+  waiting: number; waiting_for: { account: AccountRef; note: string; created_at: number }[]; updated_at?: number; updated_by?: AccountRef;
+}
+export interface ProviderApp { issuer: string; services: string[]; setup?: ServiceSetup | null; client_id?: string; has_secret?: boolean; updated_at?: number; updated_by?: AccountRef }
+export interface Admin { callback_url: string; people: number; connections: number; waiting: number; apps: ProviderApp[]; services: AdminService[] }
 export interface Connection {
   id: string; name: string; description: string; owner: AccountRef;
   transport: "http" | "stdio"; url: string | null; host_id: string | null; command: string | null; args: string[];
   auth_mode: AuthMode; visibility: string; status: string; can_manage: boolean; access: string;
-  allowed_tools: string[] | null; account: ProviderAccount | null; created_at: number; updated_at: number; version: number;
+  allowed_tools: string[] | null; account: ProviderAccount | null; service: string | null; service_name: string | null; permissions: Permission[];
+  created_at: number; updated_at: number; version: number;
 }
 export interface ConnectionInput {
   name: string; description: string; transport: "http" | "stdio"; url?: string; host_id?: string; command?: string;
@@ -27,9 +50,9 @@ export interface Tool {
 export interface Grant { account: AccountRef; role: "use" | "manage"; tools: string[] | null; created_at: number; created_by: AccountRef | null }
 export interface ConnectionAccess { connection_id: string; connection_name: string; owner: AccountRef; visibility: string; grants: Grant[] }
 export interface Requestable { id: string; name: string; description: string; owner: AccountRef; tools: ToolSummary[]; allowed_tools: string[] | null }
-export interface RequestedTool { tool: string; status: "pending" | "approved" | "rejected"; description: string; read_only: boolean | null }
+export interface RequestedTool { tool: string; name: string; status: "pending" | "approved" | "rejected"; description: string; read_only: boolean | null }
 export interface PermissionRequest {
-  id: string; connection_id: string; connection_name: string; owner: AccountRef; requester: AccountRef; tools: RequestedTool[];
+  id: string; url: string; service: string | null; connection_id: string; connection_name: string; owner: AccountRef; requester: AccountRef; tools: RequestedTool[];
   reason: string; status: "pending" | "approved" | "partly_approved" | "rejected" | "cancelled"; note: string;
   decided_by: AccountRef | null; created_at: number; updated_at: number; can_decide: boolean;
 }
@@ -84,6 +107,18 @@ export const connect = {
   work: () => get<WorkContext>("/organizations"),
   organization: (org: string) => get<OrganizationDetail>(`/organizations/${seg(org)}`),
 
+  services: () => get<Service[]>("/services"),
+  service: (slug: string) => get<Service>(`/services/${seg(slug)}`),
+  connectService: (slug: string, input: { another?: boolean; owner?: string; client_id?: string; client_secret?: string } = {}) => send<{ connection: Connection; authorization_url: string | null }>("post", `/services/${seg(slug)}/connect`, input),
+  want: (input: { service?: string; name?: string; note?: string }) => send<Service>("post", "/service-requests", input),
+  unwant: (slug: string) => drop(`/service-requests/${seg(slug)}`),
+
+  admin: () => get<Admin>("/admin"),
+  saveApp: (input: { issuer: string; client_id: string; client_secret?: string }) => send<unknown>("put", "/admin/apps", input),
+  removeApp: (issuer: string) => drop("/admin/apps", { issuer }),
+  saveService: (input: Definition) => send<AdminService>("put", `/admin/services/${seg(input.slug)}`, input),
+  answerService: (slug: string, add: boolean, note = "") => send<AdminService>("post", `/admin/services/${seg(slug)}/answer`, { add, note }),
+
   connections: () => get<Connection[]>("/connections"),
   connection: (id: string) => get<Connection>(`/connections/${seg(id)}`),
   create: (input: ConnectionInput) => send<Connection>("post", "/connections", input),
@@ -98,7 +133,7 @@ export const connect = {
 
   account: (id: string) => get<ProviderAccount>(`/connections/${seg(id)}/account`),
   setAccount: (id: string, input: { kind: string; secret: string; label: string; header_name?: string }) => send<ProviderAccount>("post", `/connections/${seg(id)}/account`, input),
-  authorize: (id: string, input: { client_id?: string; client_secret?: string }) => send<{ authorization_url: string }>("post", `/connections/${seg(id)}/account/authorize`, input),
+  authorize: (id: string, input: { client_id?: string; client_secret?: string; default_app?: boolean }) => send<{ authorization_url: string }>("post", `/connections/${seg(id)}/account/authorize`, input),
   disconnect: (id: string) => drop(`/connections/${seg(id)}/account`),
 
   overview: () => get<ConnectionAccess[]>("/access"),
@@ -110,7 +145,7 @@ export const connect = {
   requests: () => get<PermissionRequest[]>("/requests"),
   request: (id: string) => get<PermissionRequest>(`/requests/${seg(id)}`),
   ask: (input: { connection: string; tools: string[]; reason: string }) => send<PermissionRequest>("post", "/requests", input),
-  decide: (id: string, decisions: Record<string, boolean>, note: string) => send<PermissionRequest>("post", `/requests/${seg(id)}/decision`, { decisions, note }),
+  decide: (id: string, input: { decisions: Record<string, boolean>; note: string; connection?: string; block?: boolean }) => send<PermissionRequest>("post", `/requests/${seg(id)}/decision`, input),
   cancelRequest: (id: string) => drop(`/requests/${seg(id)}`),
 
   directory: () => get<Entry[]>("/directory"),
@@ -148,6 +183,20 @@ export const connect = {
 export const connectionName = (name: string) =>
   name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 80) || "mcp";
 
+
+/** What to call a connection: its service, plus its own name when that says more. */
+export const titleOf = (item: Pick<Connection, "name" | "service" | "service_name">) =>
+  !item.service_name ? item.name : item.name === item.service ? item.service_name : `${item.service_name} (${item.name})`;
+
+/** `send-messages` as "Send messages", where the name of a permission is not at hand. */
+const words = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replaceAll("-", " ");
+/** What somebody may do, in words: the names of permissions, then how many single tools. */
+export function allowedWords(tools: string[] | null, permissions: Permission[] = []): string {
+  if (!tools) return "Everything";
+  const names = tools.filter(tool => tool.startsWith("group:")).map(tool => permissions.find(item => `group:${item.id}` === tool)?.name ?? words(tool.slice(6)));
+  const single = tools.length - names.length;
+  return [...names, ...(single > 0 ? [`${single} ${single === 1 ? "tool" : "tools"}`] : [])].join(", ");
+}
 
 /** Who a sharing rule covers, in words. */
 export function reach(connection: { visibility: string; owner: AccountRef }): string {

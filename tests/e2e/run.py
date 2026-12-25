@@ -132,6 +132,7 @@ class Journey:
         fake = self.spawn("accounts", [sys.executable, "-I", str(ROOT / "tests/e2e/accounts_fake.py"), "--port", str(self.base + 3),
                                        "--state", str(self.directory / "accounts.json")])
         self.ready(self.accounts + "/health", fake)
+        self.dev_env["CONNECT_DEV_ADMINS"] = self.account("admin", "carbon", "admin")["uuid"]
         started = self.dev("up")
         self.check("Service and providers start against Silicon Accounts; a signed test delivery is accepted",
                    started["webhook_test"]["outcome"] == "delivered" and started["backend_url"] == self.backend)
@@ -372,6 +373,7 @@ class Journey:
         directory_journey.run(self, request)
         self.connections_and_tools()
         self.permission_requests()
+        self.services()
         self.provider_accounts()
         self.oauth_refresh_journey()
         self.connection_deletion()
@@ -487,6 +489,43 @@ class Journey:
         self.check("The approved tool works; the rejected one answers permission_required",
                    allowed["result"]["structuredContent"]["arguments"]["message"] == "approved" and denied["error"]["code"] == "permission_required", denied)
         self.cli("owner", "connection", "rm", "asked")
+
+    def services(self):
+        """People wait for a service, an admin adds it, and a Silicon that is not theirs asks for some of it."""
+        waited = self.cli("stranger", "service", "request", "Notes", "--note", "For my lists")
+        closed = self.cli("stranger", "service", "connect", waited["slug"], expected=False)
+        self.check("A service nobody listed can be asked for, and is not ready yet",
+                   waited["requested"] is True and waited["ready"] is False and closed["error"]["code"] == "service_not_ready", closed)
+        admin, other = self.api_session("admin"), self.api_session("owner")
+        self.check("Only admins see who waits", request(self.backend + "/api/v1/admin", headers=other, expected=403)["error"]["code"] == "admins_only")
+        seen = next(item for item in request(self.backend + "/api/v1/admin", headers=admin)["data"]["services"] if item["slug"] == waited["slug"])
+        self.check("The admin sees how many wait", seen["waiting"] == 1 and seen["waiting_for"][0]["account"]["id"] == "c:stranger", seen)
+        definition = {"slug": waited["slug"], "name": "Notes", "description": "Fixture notes", "category": "Tests", "url": self.provider + "/mcp/public", "auth": "none",
+                      "permissions": [{"id": "read", "name": "Read", "description": "Read notes", "tools": ["echo", "whoami"]}, {"id": "write", "name": "Write", "description": "Change notes", "tools": ["write"]}]}
+        address = self.backend + "/api/v1/admin/services/" + waited["slug"]
+        request(address, definition, method="PUT", headers=admin)
+        request(address + "/answer", {"add": True}, headers=admin)
+        ready = self.cli("stranger", "service", "show", waited["slug"])
+        self.check("After the admin adds it, it is ready and nobody waits", ready["ready"] is True and ready["requested"] is False, ready)
+
+        # si:researcher is in the care of c:owner; c:stranger is somebody else and has connected nothing.
+        status = self.cli("silicon", "service", "check", waited["slug"], "--from", "c:stranger")
+        asked = self.cli("silicon", "request", "new", waited["slug"], "--from", "c:stranger", "--permission", "read", "--permission", "write", "--reason", "I keep your lists")
+        self.check("Any Silicon can ask a person who has not connected the service", status["connected"] is False and asked["status"] == "pending" and asked["url"].endswith("/requests/" + asked["id"]), asked)
+        early = self.cli("stranger", "request", "approve", asked["id"], expected=False)
+        self.check("It cannot be allowed before the service is connected", early["error"]["code"] == "service_not_connected", early)
+        connected = self.cli("stranger", "service", "connect", waited["slug"])["connection"]
+        self.cli("stranger", "request", "approve", asked["id"], "--permission", "read")
+        answered = self.cli("stranger", "request", "reject", asked["id"], "--block")
+        self.check("The person allows one permission and refuses the other", answered["status"] == "partly_approved", answered)
+        status = self.cli("silicon", "service", "check", waited["slug"], "--from", "c:stranger")
+        allowed = self.cli("silicon", "tool", "call", status["connection_id"], "echo", "--input", '{"message":"lists"}')
+        denied = self.cli("silicon", "tool", "call", status["connection_id"], "write", "--input", '{"value":"no"}', expected=False)
+        self.check("The Silicon uses what was allowed and nothing else",
+                   status["connection_id"] == connected["id"] and allowed["result"]["structuredContent"]["arguments"]["message"] == "lists" and denied["error"]["code"] == "permission_required", denied)
+        again = self.cli("silicon", "request", "new", waited["slug"], "--from", "c:stranger", "--permission", "write", "--reason", "Please", expected=False)
+        self.check("A blocked Silicon cannot ask again", again["error"]["code"] == "requests_refused", again)
+        self.cli("stranger", "connection", "rm", connected["id"])
 
     def provider_accounts(self):
         for name, mode in (("shared", "shared"), ("personal", "per-user")):

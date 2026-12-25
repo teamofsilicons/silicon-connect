@@ -1,4 +1,5 @@
 .body { display: grid; width: 100%; max-width: calc(var(--page-column) + 2 * var(--gutter)); grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2.5rem; margin-inline: auto; padding: var(--space-block) var(--gutter) 6rem; }
+.panel { color: var(--foreground); display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; padding-top: var(--space-comfort); }
 .section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-group); }
 .sectionHead { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-related) var(--space-inset); }
 .sectionHead h2 { font: var(--h3); }
@@ -40,3 +41,12 @@ a.row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (max-width: 560px) { .row { flex-wrap: wrap; } .rowText { flex-basis: 70%; } .rowEnd { justify-content: flex-start; } }
 
 .notice { display: grid; gap: var(--space-related); }
+.services { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: var(--space-group); margin: 0; padding: 0; list-style: none; }
+.service { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-group); padding: var(--space-group) var(--space-inset); border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface); }
+.service a:not([class]) { color: var(--foreground); font: var(--label); text-decoration: none; }
+.service a:not([class]):hover { text-decoration: underline; }
+.service p { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--text-muted); font: var(--hint); overflow-wrap: anywhere; }
+.inline { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-group); }
+.inline > :first-child { flex: 1 1 14rem; }
+.address { overflow-wrap: anywhere; }
+.steps { display: grid; gap: var(--space-related); margin: var(--space-group) 0; padding-left: 1.25rem; font: var(--small); line-height: var(--leading-body); list-style: decimal; }

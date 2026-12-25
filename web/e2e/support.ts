@@ -27,6 +27,9 @@ async function fixture<T>(path: string, body: object): Promise<T> {
 export const account = (kind: Kind, name: string, custodian?: string) =>
   fixture<Person>("accounts", { kind, handle: `${name}${Date.now().toString(36)}`, display_name: name, custodian });
 
+/** The Carbon that tests/e2e/run.py names in CONNECT_ADMINS. */
+export const admin = async (): Promise<Person> => (await (await fetch(`${ACCOUNTS}/fixture/accounts/admin`)).json()) as Person;
+
 /**
  * A browser signed in as that account. The fake Silicon Accounts has no hosted pages, so the test seals the cookie that
  * /auth/callback would have written (tests/auth.test.ts covers the callback itself).

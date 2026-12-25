@@ -107,6 +107,8 @@ pub struct Connection {
     /// The service it connects (`gmail`), when it is one Silicon Connect offers.
     #[serde(default)]
     pub service: Option<String>,
+    #[serde(default)]
+    pub service_name: Option<String>,
     /// That service's permissions, to give and ask for instead of single tools.
     #[serde(default)]
     pub permissions: Vec<Permission>,

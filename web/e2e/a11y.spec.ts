@@ -5,7 +5,7 @@
  */
 import { join } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { account, appConfig, BASE, signedIn as signIn } from "./support";
+import { admin, appConfig, BASE, signedIn as signIn } from "./support";
 
 const AXE = join(process.cwd(), "node_modules", "axe-core", "axe.min.js");
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -35,7 +35,7 @@ async function contextFor(browser: Browser, mobile: boolean, storageState?: Awai
 }
 
 test.beforeAll(async ({ browser }) => {
-  signedIn = await signIn(browser, await account("carbon", "axe"));
+  signedIn = await signIn(browser, await admin());
 });
 
 test.afterAll(async () => {
@@ -57,7 +57,7 @@ for (const mobile of [false, true]) {
   test(`workspace pages pass WCAG 2.2 AA (${where})`, async ({ browser }) => {
     const context = await contextFor(browser, mobile, await signedIn.storageState());
     const page = await context.newPage();
-    for (const path of [...appConfig.nav.map(item => item.href), "/connections/new", "/requests/new", "/mine/new"]) {
+    for (const path of [...appConfig.nav.map(item => item.href), "/services/gmail", "/services/notion", "/admin/keys", "/admin/services", "/admin/services/gmail", "/admin/services/new", "/connections/new", "/requests/new", "/mine/new"]) {
       await page.goto(path);
       await audit(page, `${path} (${where})`);
     }

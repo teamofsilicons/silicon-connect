@@ -1,5 +1,5 @@
 "use client";
-/** The signed-in catalog, your own MCPs with their release, and the review of public releases. */
+/** MCPs that others published, your own MCPs with their release, and the review of public releases. */
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -10,6 +10,7 @@ import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { ConfirmMorph } from "@teamofsilicons/silicon-ui/confirm-morph";
 import { EmptyState } from "@teamofsilicons/silicon-ui/empty-state";
 import { Input } from "@teamofsilicons/silicon-ui/input";
+import { SiliconLink } from "@teamofsilicons/silicon-ui/provider";
 import { RadioCards } from "@teamofsilicons/silicon-ui/radio-cards";
 import { Select } from "@teamofsilicons/silicon-ui/select";
 import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
@@ -26,8 +27,9 @@ export function Directory() {
   const query = useQuery({ queryKey: ["directory"], queryFn: connect.directory });
   const owner = useSearchParams().get("owner");
   return (
-    <Screen title="Catalog" actions={<ButtonLink size="sm" variant="secondary" href={`/connections/new${owner ? `?owner=${encodeURIComponent(owner)}` : ""}`}>Add by address</ButtonLink>}>
-      <Loaded query={query}>{entries => <div><CatalogBrowser entries={entries.map(catalogItem)} base={`/connections/new?${owner ? `owner=${encodeURIComponent(owner)}&` : ""}entry=`} /></div>}</Loaded>
+    <Screen title="More MCPs" actions={<ButtonLink size="sm" variant="secondary" href={`/connections/new${owner ? `?owner=${encodeURIComponent(owner)}` : ""}`}>Add by address</ButtonLink>}>
+      <p className={styles.quiet}>Servers that Carbons and Silicons published, and the open source ones from the community. We do not run or check most of them. For Gmail, Notion and the like, use <SiliconLink href="/connections">Services</SiliconLink>.</p>
+      <Loaded query={query}>{entries => <div><CatalogBrowser entries={entries.filter(entry => !entry.featured).map(catalogItem)} base={`/connections/new?${owner ? `owner=${encodeURIComponent(owner)}&` : ""}entry=`} /></div>}</Loaded>
     </Screen>
   );
 }

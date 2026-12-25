@@ -1,57 +1,55 @@
 "use client";
-/** One connection: its tools, who may use it, the provider account behind it, its resources and its settings. */
+/** One connection: who can use it and for what. Its account, single tools, resources and details are under Advanced. */
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
 import { Alert } from "@teamofsilicons/silicon-ui/alert";
 import { Badge } from "@teamofsilicons/silicon-ui/badge";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { CodeBlock } from "@teamofsilicons/silicon-ui/code-block";
 import { ConfirmMorph } from "@teamofsilicons/silicon-ui/confirm-morph";
-import { CopyButton } from "@teamofsilicons/silicon-ui/copy-button";
 import { Dialog, DialogContent } from "@teamofsilicons/silicon-ui/dialog";
 import { EmptyState } from "@teamofsilicons/silicon-ui/empty-state";
 import { Input } from "@teamofsilicons/silicon-ui/input";
 import { SearchField } from "@teamofsilicons/silicon-ui/search-field";
+import SegmentedControl from "@teamofsilicons/silicon-ui/segmented-control";
 import { Select } from "@teamofsilicons/silicon-ui/select";
 import { Switch } from "@teamofsilicons/silicon-ui/switch";
-import { Tabs, TabsList, TabsTrigger } from "@teamofsilicons/silicon-ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@teamofsilicons/silicon-ui/tabs";
 import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
-import { connect, reach, type Connection, type Grant, type Tool } from "@/lib/connect";
+import { allowedWords, connect, reach, titleOf, type Connection, type Grant, type Tool } from "@/lib/connect";
 import { plural } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { StatusBadge } from "./connections";
 import { PersonPicker } from "./people";
 import { McpResult } from "./result";
 import { ToolChecks } from "./requests";
+import { OwnApp, PermissionSwitches, signInAgain, useSignIn } from "./services";
 import { Ago, Box, Failure, Loaded, Notice, Row, Screen, Section, Who, nameOf, styles, useChange } from "./ui";
 
-const TABS = [["tools", "Tools"], ["access", "Access"], ["account", "Account"], ["resources", "Resources"], ["settings", "Settings"]] as const;
-type Tab = (typeof TABS)[number][0];
+const MORE = [["account", "Account"], ["tools", "Tools"], ["resources", "Resources"], ["settings", "Details"]] as const;
+type Tab = "access" | (typeof MORE)[number][0];
 
 export function ConnectionPage() {
-  const { id, tab: [tab = "tools"] = [] } = useParams<{ id: string; tab?: string[] }>();
+  const { id, tab: [tab = ""] = [] } = useParams<{ id: string; tab?: string[] }>();
   const router = useRouter();
   const query = useQuery({ queryKey: ["connection", id], queryFn: () => connect.connection(id) });
   // Read here, not only on the Tools page: listing them is also what lets others ask for them by name.
   useTools(id, query.data?.status === "ready");
   return (
-    <Screen title={query.data?.name ?? "Connection"} parent={{ label: "Connections", href: "/connections" }} actions={query.data && <StatusBadge status={query.data.status} />}>
+    <Screen title={query.data ? titleOf(query.data) : "Connection"} parent={{ label: "Services", href: "/connections" }} actions={query.data && <StatusBadge status={query.data.status} />}>
       <Loaded query={query}>
         {connection => {
-          const tabs = TABS.filter(([key]) => connection.can_manage || !["access", "settings"].includes(key)).filter(([key]) => key !== "account" || connection.auth_mode !== "none");
-          const current = tabs.some(([key]) => key === tab) ? (tab as Tab) : "tools";
-          return (
+          const manages = connection.can_manage;
+          const signsIn = connection.auth_mode === "per-user" || (manages && connection.auth_mode === "shared");
+          const more = MORE.filter(([key]) => key === "account" ? signsIn : key !== "settings" || manages);
+          const current: Tab = more.find(([key]) => key === tab)?.[0] ?? (manages ? "access" : "tools");
+          const go = (value: string) => router.push(`/connections/${connection.id}${value === "access" ? "" : `/${value}`}`);
+          const content = (
             <>
-              <div className={styles.section}>
-                {connection.description && <p className={styles.quiet}>{connection.description}</p>}
-                <p className={styles.quiet}>Belongs to {nameOf(connection.owner)}{connection.can_manage ? `. Can be used by: ${reach(connection).toLowerCase()}${connection.visibility === "invited" ? "" : ", and who you add"}.` : "."}</p>
-              </div>
-              <Tabs value={current} onValueChange={value => router.push(`/connections/${connection.id}${value === "tools" ? "" : `/${value}`}`)}>
-                <TabsList aria-label="Connection">{tabs.map(([key, label]) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}</TabsList>
-              </Tabs>
+              {current !== "access" && <div className={styles.actions}><SegmentedControl label={manages ? "Advanced" : "Show"} value={current} onValueChange={go} options={more.map(([value, label]) => ({ value, label }))} /></div>}
+              {!manages && <p className={styles.quiet}>Belongs to {nameOf(connection.owner)}. You may use: {allowedWords(connection.allowed_tools).toLowerCase()}.</p>}
               {current === "tools" && <Tools connection={connection} />}
               {current === "access" && <Access connection={connection} />}
               {current === "account" && <Account connection={connection} />}
@@ -59,9 +57,35 @@ export function ConnectionPage() {
               {current === "settings" && <SettingsTab key={connection.version} connection={connection} />}
             </>
           );
+          const main = current === "access" ? "access" : "advanced";
+          return (
+            <>
+              {connection.status === "authentication_required" && current !== "account" && <Finish connection={connection} signsIn={signsIn} />}
+              {!manages ? content : (
+                <Tabs value={main} onValueChange={value => go(value === "access" ? "access" : more[0]![0])}>
+                  <TabsList aria-label="Connection"><TabsTrigger value="access">Who can use it</TabsTrigger><TabsTrigger value="advanced">Advanced</TabsTrigger></TabsList>
+                  <TabsContent value={main} className={styles.panel}>{content}</TabsContent>
+                </Tabs>
+              )}
+            </>
+          );
         }}
       </Loaded>
     </Screen>
+  );
+}
+
+/** Not signed in with the provider yet, or not any more. */
+function Finish({ connection, signsIn }: { connection: Connection; signsIn: boolean }) {
+  const signIn = useSignIn();
+  return (
+    <>
+      <Notice tone="warning" title={signsIn ? `Sign in to finish connecting ${titleOf(connection)}` : `${nameOf(connection.owner)} has to sign in first`} action={signsIn && !connection.host_id && <Button size="sm" loading={signIn.busy !== null} onClick={() => signIn.run("finish", signInAgain(connection))}>Sign in</Button>}>
+        {signsIn ? "Nothing works until you do." : "It works again as soon as they do."}
+      </Notice>
+      {signIn.note}
+      {signIn.error && <Failure error={signIn.error} />}
+    </>
   );
 }
 
@@ -73,10 +97,7 @@ function Tools({ connection }: { connection: Connection }) {
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<Tool | null>(null);
   const turn = useChange(({ tool, on }: { tool: string; on: boolean }) => connect.setPolicy(connection.id, tool, on));
-  if (connection.status === "authentication_required") {
-    const mine = connection.auth_mode === "per-user" || connection.can_manage;
-    return <EmptyState title="Sign in with the provider first" description={mine ? "Its tools show here once the provider account is connected." : `${nameOf(connection.owner)} has not connected the provider account yet.`} action={mine && <ButtonLink size="sm" href={`/connections/${connection.id}/account`}>Connect the account</ButtonLink>} />;
-  }
+  if (connection.status === "authentication_required") return <EmptyState title="No tools to show yet" description="They show here after the sign-in." />;
   const off = new Set(policies.data?.filter(policy => !policy.account && !policy.enabled).map(policy => policy.tool));
   return (
     <Section
@@ -174,24 +195,16 @@ function Access({ connection }: { connection: Connection }) {
   const revoke = useChange((grant: Grant) => connect.revoke(connection.id, grant.account.uuid), "Access removed");
   return (
     <>
-      <Select
-        label="Without asking"
-        description="Everybody else needs to be added below, or asks and waits for an answer."
-        value={connection.visibility}
-        onValueChange={value => cover.mutate(value)}
-        disabled={cover.isPending}
-        options={[{ value: "invited", label: group ? "Only its admins" : "Only the owner" }, { value: wide, label: group ? `Everybody in ${name}` : "The owner and all of their Silicons" }]}
-      />
-      <Section title="Who you added" action={<Button size="sm" onClick={() => setEditing("new")}>Give access</Button>}>
+      <Section title="Who can use it" text={connection.visibility === "invited" ? "Only you and who is listed here. Silicons ask you for access, and you allow it or not." : `${reach(connection)}, and who is listed here.`} action={<Button size="sm" onClick={() => setEditing("new")}>Give access</Button>}>
         <Loaded query={grants}>
-          {items => items.length === 0 ? <EmptyState title="Nobody yet" description="Add a Carbon, a Silicon, a team or an organization. You choose the tools." /> : (
+          {items => items.length === 0 ? <EmptyState title="Nobody yet" description="When a Silicon asks to use it, you get a Ting and answer with one press. You can also give access yourself." /> : (
             <Box>
               {items.map(grant => (
                 <Row
                   key={grant.account.uuid}
                   title={<Who account={grant.account} />}
                   end={<>
-                    {grant.role === "manage" ? <Badge tone="info">Manager</Badge> : <Badge>{grant.tools ? plural(grant.tools.length, "tool") : "All tools"}</Badge>}
+                    {grant.role === "manage" ? <Badge tone="info">Manager</Badge> : <Badge>{allowedWords(grant.tools, connection.permissions)}</Badge>}
                     {(owns || grant.role !== "manage") && <>
                       <Button size="xs" variant="soft" onClick={() => setEditing(grant)}>Change</Button>
                       <ConfirmMorph label="Remove" confirmLabel="Remove" prompt={`Remove ${nameOf(grant.account)}?`} onConfirm={() => revoke.mutateAsync(grant)} />
@@ -203,6 +216,14 @@ function Access({ connection }: { connection: Connection }) {
           )}
         </Loaded>
       </Section>
+      <Select
+        label="Without asking"
+        description="Everybody else asks you first, or you add them above."
+        value={connection.visibility}
+        onValueChange={value => cover.mutate(value)}
+        disabled={cover.isPending}
+        options={[{ value: "invited", label: group ? "Only its admins" : "Only you" }, { value: wide, label: group ? `Everybody in ${name}` : "You and all of your Silicons" }]}
+      />
       <Dialog open={editing !== null} onOpenChange={value => !value && setEditing(null)}>
         {editing && <DialogContent title={editing === "new" ? "Give access" : `Change access of ${nameOf(editing.account)}`}><GrantForm connection={connection} grant={editing === "new" ? null : editing} managers={owns} done={() => setEditing(null)} /></DialogContent>}
       </Dialog>
@@ -212,71 +233,50 @@ function Access({ connection }: { connection: Connection }) {
 
 function GrantForm({ connection, grant, managers, done }: { connection: Connection; grant: Grant | null; managers: boolean; done: () => void }) {
   const tools = useTools(connection.id, connection.status === "ready");
+  const groups = connection.permissions;
+  const fits = groups.length > 0 && grant?.role !== "manage" && (grant?.tools ?? []).every(tool => tool.startsWith("group:"));
+  const [simple, setSimple] = useState(fits);
+  const [on, setOn] = useState(grant?.tools && fits ? grant.tools.map(tool => tool.slice(6)) : groups.map(item => item.id));
   const [who, setWho] = useState(grant?.account.uuid ?? "");
   const [scope, setScope] = useState<string>(grant?.role === "manage" ? "manage" : grant?.tools ? "some" : "all");
-  const [chosen, setChosen] = useState<string[]>(grant?.tools ?? []);
-  const save = useChange(() => connect.grant(connection.id, { account: who, role: scope === "manage" ? "manage" : "use", ...(scope === "some" ? { tools: chosen } : {}) }), () => { notify.success("Access saved"); done(); }, true);
+  const [chosen, setChosen] = useState<string[]>((grant?.tools ?? []).filter(tool => !tool.startsWith("group:")));
+  const save = useChange(() => {
+    if (simple) return connect.grant(connection.id, { account: who, role: "use", ...(groups.every(item => on.includes(item.id)) ? {} : { tools: on.map(id => `group:${id}`) }) });
+    return connect.grant(connection.id, { account: who, role: scope === "manage" ? "manage" : "use", ...(scope === "some" ? { tools: chosen } : {}) });
+  }, () => { notify.success("Access saved"); done(); }, true);
   const listed = tools.data ?? chosen.map(name => ({ name }) as Tool);
+  const nothing = simple ? on.length === 0 : scope === "some" && chosen.length === 0;
   return (
     <form className={styles.form} onSubmit={event => { event.preventDefault(); save.mutate(); }}>
       {!grant && <PersonPicker label="Who" value={who} onChange={setWho} groups />}
-      <Select label="What they may do" value={scope} onValueChange={setScope} options={[
-        { value: "all", label: "Use every tool" },
-        { value: "some", label: "Use only some tools" },
-        ...(managers ? [{ value: "manage", label: "Use and manage it" }] : []),
-      ]} description={scope === "manage" ? "They can change the connection and who may use it. Only the owner can delete it." : undefined} />
-      {scope === "some" && (tools.isLoading ? <p className={styles.quiet}>Loading its tools…</p> : listed.length > 0
-        ? <ToolChecks tools={listed.map(tool => ({ name: tool.name, description: tool.description ?? "", read_only: tool.annotations?.readOnlyHint ?? null }))} value={chosen} onChange={setChosen} />
-        : <Alert tone="warning" title="Its tools are not known yet">Connect the provider account and open Tools once, then choose here.</Alert>)}
+      {simple ? <PermissionSwitches items={groups} value={on} onChange={setOn} /> : (
+        <>
+          <Select label="What they may do" value={scope} onValueChange={setScope} options={[
+            { value: "all", label: "Use every tool" },
+            { value: "some", label: "Use only some tools" },
+            ...(managers ? [{ value: "manage", label: "Use and manage it" }] : []),
+          ]} description={scope === "manage" ? "They can change the connection and who may use it. Only the owner can delete it." : undefined} />
+          {scope === "some" && (tools.isLoading ? <p className={styles.quiet}>Loading its tools…</p> : listed.length > 0
+            ? <ToolChecks tools={listed.map(tool => ({ name: tool.name, description: tool.description ?? "", read_only: tool.annotations?.readOnlyHint ?? null }))} value={chosen} onChange={setChosen} />
+            : <Alert tone="warning" title="Its tools are not known yet">Sign in with the provider first, then choose here.</Alert>)}
+        </>
+      )}
       {save.error && <Failure error={save.error} />}
-      <div className={styles.actions}><Button type="submit" size="sm" loading={save.isPending} disabled={!who || (scope === "some" && chosen.length === 0)}>Save</Button></div>
+      <div className={styles.actions}>
+        <Button type="submit" size="sm" loading={save.isPending} disabled={!who || nothing}>{grant ? "Save" : "Give access"}</Button>
+        {groups.length > 0 && <Button size="sm" variant="ghost" onClick={() => setSimple(!simple)}>{simple ? "Advanced" : "Back to simple"}</Button>}
+      </div>
     </form>
   );
 }
 
-export const CALLBACK = "https://api.connect.teamofsilicons.com/oauth/callback";
-
 function Account({ connection }: { connection: Connection }) {
   const client = useQueryClient();
   const query = useQuery({ queryKey: ["account", connection.id], queryFn: () => connect.account(connection.id) });
-  const [own, setOwn] = useState(false);
-  const [waiting, setWaiting] = useState(false);
-  const [app, setApp] = useState({ client_id: "", client_secret: "" });
+  const signIn = useSignIn();
   const [credential, setCredential] = useState({ kind: "bearer", secret: "", label: "", header_name: "" });
-  const [popup, setPopup] = useState<string | null>(null);
-  const authorize = useChange((input: { client_id?: string; client_secret?: string }) => connect.authorize(connection.id, input), undefined, true);
   const save = useChange(() => connect.setAccount(connection.id, { kind: credential.kind, secret: credential.secret, label: credential.label, ...(credential.kind === "header" ? { header_name: credential.header_name } : {}) }), () => { setCredential({ ...credential, secret: "" }); notify.success("Account connected"); void client.invalidateQueries({ queryKey: ["tools", connection.id] }); }, true);
   const leave = useChange(() => connect.disconnect(connection.id), "Account disconnected");
-  const mayChange = connection.auth_mode === "per-user" || connection.can_manage;
-
-  // The provider answers in another window: look every few seconds whether the account is there.
-  const { refetch } = query;
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(async () => {
-      const { data } = await refetch();
-      if (!data?.connected) return;
-      setWaiting(false);
-      notify.success("Account connected");
-      void client.invalidateQueries();
-    }, 4_000);
-    return () => clearInterval(timer);
-  }, [waiting, refetch, client]);
-
-  async function start(event?: FormEvent) {
-    event?.preventDefault();
-    // Opened before the request, while the press still allows it.
-    const window_ = window.open("about:blank", "silicon-connect-provider", "popup,width=580,height=750");
-    try {
-      const { authorization_url } = await authorize.mutateAsync(own ? { client_id: app.client_id.trim(), ...(app.client_secret ? { client_secret: app.client_secret } : {}) } : {});
-      if (window_) window_.location.href = authorization_url;
-      setPopup(authorization_url);
-      setWaiting(!query.data?.connected); // Signing in again: nothing here changes to wait for.
-    } catch (error) {
-      window_?.close();
-      if ((error as { code?: string }).code === "registration_required") setOwn(true);
-    }
-  }
   return (
     <Loaded query={query}>
       {account => (
@@ -284,38 +284,24 @@ function Account({ connection }: { connection: Connection }) {
           <Box>
             <Row
               title={connection.auth_mode === "shared" ? "The account behind this connection" : "Your account with the provider"}
-              note={connection.auth_mode === "shared" ? "Everybody you allow works through this one account, within the tools you allow." : "Only your own calls use it. Everybody else connects their own."}
+              note={`${connection.auth_mode === "shared" ? "Everybody you allow works through this one account, within what you allow." : "Only your own calls use it. Everybody else connects their own."}${account.own_app ? " It signs in with your own OAuth app." : ""}`}
               end={account.connected ? <Badge tone="success">{account.label ? `Connected: ${account.label}` : "Connected"}</Badge> : <Badge tone="warning">Not connected</Badge>}
             />
           </Box>
           {connection.host_id ? (
             <Section title="Connect it on that computer" text="This MCP runs on a computer of yours, so its keys stay there."><CodeBlock filename="Terminal" language="bash" code={`silicon-connect account connect ${connection.name}`} /></Section>
-          ) : !mayChange ? <p className={styles.quiet}>{nameOf(connection.owner)} looks after this account.</p> : (
+          ) : (
             <>
-              <form className={styles.card} onSubmit={event => void start(event)}>
-                <Section title={account.connected ? "Sign in again" : "Sign in with the provider"} text="A window opens at the provider. We keep the token encrypted, and no Silicon ever sees it." />
-                {own && (
-                  <>
-                    <Notice title="Use an OAuth app of your own" action={<><code>{CALLBACK}</code><CopyButton value={CALLBACK} label="Copy the callback address" iconOnly variant="plain" /></>}>
-                      Create one in the provider’s developer settings, with this callback address:
-                    </Notice>
-                    <div className={styles.formRow}>
-                      <Input label="Client ID" value={app.client_id} onChange={event => setApp({ ...app, client_id: event.target.value })} required autoComplete="off" />
-                      <Input label="Client secret" type="password" value={app.client_secret} onChange={event => setApp({ ...app, client_secret: event.target.value })} autoComplete="new-password" description="Leave it empty if the provider gave you none." />
-                    </div>
-                  </>
-                )}
-                {authorize.error && authorize.error.code !== "registration_required" && <Failure error={authorize.error} />}
-                {waiting && <Alert title="Finish in the provider’s window">This page notices when you are done. {popup && <a href={popup} target="_blank" rel="noopener noreferrer">Open the window again</a>}</Alert>}
-                <div className={styles.actions}>
-                  <Button type="submit" size="sm" loading={authorize.isPending} variant={account.connected ? "secondary" : "primary"}>Sign in <ExternalLink size={14} aria-hidden /></Button>
-                  {!own && <Button size="sm" variant="ghost" onClick={() => setOwn(true)}>Use an OAuth app of mine</Button>}
-                  {account.connected && <ConfirmMorph label="Disconnect" confirmLabel="Disconnect" prompt="Disconnect the account?" onConfirm={() => leave.mutateAsync()} />}
-                </div>
-              </form>
-              <details className={styles.section}>
-                <summary className={styles.quiet}>Use an API key or token instead</summary>
-                <form className={styles.card} onSubmit={event => { event.preventDefault(); save.mutate(); }}>
+              {signIn.note}
+              {signIn.error && <Failure error={signIn.error} />}
+              <div className={styles.actions}>
+                <Button size="sm" variant={account.connected ? "secondary" : "primary"} loading={signIn.busy === "again"} onClick={() => signIn.run("again", signInAgain(connection))}>{account.connected ? "Sign in again" : "Sign in"}</Button>
+                {account.own_app && <Button size="sm" variant="ghost" loading={signIn.busy === "default"} onClick={() => signIn.run("default", signInAgain(connection, { default_app: true }))}>Use Silicon Connect’s app again</Button>}
+                {account.connected && <ConfirmMorph label="Disconnect" confirmLabel="Disconnect" prompt="Disconnect the account?" onConfirm={() => leave.mutateAsync()} />}
+              </div>
+              <Section title={account.own_app ? "Change your OAuth app" : "Use an OAuth app of your own"} text="For developers and companies that want their own name, limits and approval at the provider."><OwnApp busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", signInAgain(connection, app))} /></Section>
+              <Section title="Use an API key or token instead">
+                <form className={styles.form} onSubmit={event => { event.preventDefault(); save.mutate(); }}>
                   <div className={styles.formRow}>
                     <Select label="Kind" value={credential.kind} onValueChange={kind => setCredential({ ...credential, kind })} options={[{ value: "bearer", label: "Bearer token" }, { value: "header", label: "Custom header" }]} />
                     {credential.kind === "header" && <Input label="Header name" value={credential.header_name} onChange={event => setCredential({ ...credential, header_name: event.target.value })} required placeholder="X-API-Key" />}
@@ -323,9 +309,9 @@ function Account({ connection }: { connection: Connection }) {
                   </div>
                   <Input label="Secret" type="password" value={credential.secret} onChange={event => setCredential({ ...credential, secret: event.target.value })} required autoComplete="new-password" description="Stored encrypted. It is never shown again, not even to you." />
                   {save.error && <Failure error={save.error} />}
-                  <div className={styles.actions}><Button type="submit" size="sm" loading={save.isPending}>Save</Button></div>
+                  <div className={styles.actions}><Button type="submit" size="sm" variant="secondary" loading={save.isPending}>Save</Button></div>
                 </form>
-              </details>
+              </Section>
             </>
           )}
         </>

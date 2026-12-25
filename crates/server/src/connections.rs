@@ -481,13 +481,12 @@ pub fn view(
         "ready"
     };
     let manages = access.manages();
-    let (service, permissions) = match crate::services::of(app, &c)? {
-        Some(offer) => (
-            Some(offer.def.slug.clone()),
-            crate::services::permissions(app, &c, &offer)?,
-        ),
-        None => (None, vec![]),
+    let offer = crate::services::of(app, &c)?;
+    let permissions = match &offer {
+        Some(offer) => crate::services::permissions(app, &c, offer)?,
+        None => vec![],
     };
+    let (service, service_name) = offer.map(|o| (o.def.slug, o.def.name)).unzip();
     Ok(Connection {
         owner: owner_view(app, &c, who),
         status: status.into(),
@@ -506,6 +505,7 @@ pub fn view(
         visibility: c.visibility,
         allowed_tools: scope,
         service,
+        service_name,
         permissions,
         created_at: c.created_at,
         updated_at: c.updated_at,

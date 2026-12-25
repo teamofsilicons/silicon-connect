@@ -6,7 +6,7 @@ import { Badge } from "@teamofsilicons/silicon-ui/badge";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { ServiceTile } from "@/components/brand";
 import { SitePage } from "@/components/site/page";
-import { publicEntry } from "@/lib/server/catalog";
+import { publicEntry, publicServices } from "@/lib/server/catalog";
 import { safeLink } from "@/lib/format";
 import { publicPage } from "@/lib/server/site";
 import styles from "@/components/site/page.module.css";
@@ -27,6 +27,7 @@ export async function generateMetadata({ params }: PageProps<"/catalog/[entry]">
 export default async function Page({ params }: PageProps<"/catalog/[entry]">) {
   const entry = await load(params);
   const source = safeLink(entry.source_url);
+  const service = entry.featured ? (await publicServices()).data?.find(item => item.source_url === entry.source_url) : undefined;
   const template = entry.template;
   const local = template?.transport === "stdio";
   const steps = [
@@ -37,7 +38,7 @@ export default async function Page({ params }: PageProps<"/catalog/[entry]">) {
         : template
           ? ["Sign in with the provider", `Your ${entry.name} account is stored encrypted. No Silicon ever sees it.`]
           : ["Enter its address", "This listing has no ready setup. Its own page says where the server runs."],
-    ["Choose who may use it", "Yourself, your Silicons, a team or a whole organization. Pick single tools, or allow them all."],
+    ["Choose who may use it", "Any Silicon can ask. You allow it or not, and decide what it may do."],
     ["Change your mind any time", "Remove a permission or the whole connection, and see every call that was made."],
   ];
   return (
@@ -49,7 +50,7 @@ export default async function Page({ params }: PageProps<"/catalog/[entry]">) {
             <ServiceTile name={entry.name} service={entry.featured ? entry.name : ""} size="lg" />
             <h1>{entry.name}</h1>
             <p>{entry.description || "No description."}</p>
-            <ButtonLink href={`/connections/new?entry=${encodeURIComponent(entry.id)}`}>Connect</ButtonLink>
+            <ButtonLink href={service ? `/services/${encodeURIComponent(service.slug)}` : `/connections/new?entry=${encodeURIComponent(entry.id)}`}>Connect</ButtonLink>
           </div>
           <ol className={styles.steps}>{steps.map(([title, text]) => <li key={title}><strong>{title}</strong><p>{text}</p></li>)}</ol>
         </div>

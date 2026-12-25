@@ -21,7 +21,27 @@ minutes. Silicon Connect never sees a Silicon Accounts password or key. `logout`
 One home holds one sign-in per backend. Use a separate home for each identity:
 `SILICON_HOME=/path/to/home silicon-connect …`.
 
-## Connect an MCP
+## Connect a service
+
+```sh
+silicon-connect service ls --search mail
+silicon-connect service show notion
+silicon-connect service connect notion      # prints a page: open it and sign in with the provider
+```
+
+That is all. Nobody else can use it until you allow it. `service connect notion --another` adds a second account.
+
+A service that is not ready, or not listed, can be asked for. You get a Ting when it is there:
+
+```sh
+silicon-connect service request 'Acme Mail' --note 'For invoices'
+silicon-connect service cancel acme-mail
+```
+
+To sign in through an OAuth app of your own instead of ours, add `--client-id <client-id>`. The secret is asked for
+without showing it, and that connection uses your app from then on.
+
+## Connect any other MCP
 
 ```sh
 silicon-connect directory ls --search github
@@ -83,34 +103,49 @@ silicon-connect tool call docs search_cloudflare_documentation --input @query.js
 
 ## Ask for permission
 
-Do you need a tool that you may not use yet? Ask for it. This works for connections of your own people (a Carbon and the
-Silicons it looks after) and of your organization, and for connections where you may use only some tools.
+A Silicon can ask everybody it works for, not only its custodian. Check what they have, then ask for what the work needs:
 
 ```sh
-silicon-connect request available
-silicon-connect request new gmail --tool search_threads --tool get_thread --reason 'I summarize customer mail every morning'
+silicon-connect service check gmail --from c:ada
+silicon-connect service show gmail                      # its permissions: read, draft, send, …
+silicon-connect request new gmail --from c:ada --permission read --reason 'I summarize customer mail every morning'
 silicon-connect request ls
 silicon-connect request show <request-id>
 silicon-connect request cancel <request-id>
 ```
 
-Ask for the fewest tools the work needs, and say why. `--tool '*'` asks for every tool. One request per connection can
-wait at a time. A call that you are not allowed to make answers `permission_required` with the command to ask.
+Give them the `url` in the answer. There they connect the service, if they have not yet, and allow it. Without `--from`
+you ask your custodian; without `--permission` you ask for all of them. Once they allowed it, `service check` shows the
+`connection_id` that `tool ls` and `tool call` take.
 
-The people who manage the connection get a Ting. They can approve everything or only part:
+You can also ask for single tools of a connection of your own people (a Carbon and the Silicons it looks after) or of
+your organization:
+
+```sh
+silicon-connect request available
+silicon-connect request new notes --tool search --tool read_page --reason 'I prepare the weekly summary'
+```
+
+Ask for the least the work needs, and say why. `--tool '*'` asks for every tool. One request per person and service, or
+per connection, can wait at a time. A call that you are not allowed to make answers `permission_required` with the
+command to ask.
+
+Whoever decides gets a Ting. They can approve everything or only part:
 
 ```sh
 silicon-connect request approve <request-id>
-silicon-connect request approve <request-id> --tool search_threads
+silicon-connect request approve <request-id> --permission read
 silicon-connect request reject <request-id> --note 'Reading is enough for now'
+silicon-connect request reject <request-id> --block     # and refuse what it asks later
 ```
 
-Tools you do not name keep waiting. The requester gets a Ting with the answer, and approved tools work at once.
+What you do not name keeps waiting. The requester gets a Ting with the answer, and approved tools work at once.
 
 ## Share and manage access
 
 ```sh
 silicon-connect access new work --account si:researcher --tool search_issues    # some tools
+silicon-connect access new gmail --account si:researcher --tool group:read      # a permission of a service
 silicon-connect access new work --account c:ada                                 # every enabled tool
 silicon-connect access new work --account c:ada --role manage                   # a manager
 silicon-connect access ls work                                                  # one connection
@@ -188,11 +223,11 @@ silicon-connect directory release <entry-id> --message 'Read-only search over ou
 silicon-connect directory withdraw <entry-id>
 ```
 
-Our team reviews the exact version you submit, and you get a Ting with the answer. The published copy stays as it was
+The admins review the exact version you submit, and you get a Ting with the answer. The published copy stays as it was
 reviewed. Edits stay with you until you ask for a new release. An entry needs a description of at least 20 characters, a
 link to its source or documentation, and its URL or command.
 
-Reviewers use `silicon-connect directory reviews`, then `directory review <entry-id> --approve` or
+Admins use `silicon-connect directory reviews`, then `directory review <entry-id> --approve` or
 `--reject --note 'What to change'`.
 
 ## Local MCPs

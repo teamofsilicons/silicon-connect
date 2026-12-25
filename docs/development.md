@@ -55,20 +55,19 @@ The website runs on its own and calls the same API; see [web/README.md](../web/R
 | `DATABASE_URL` | PostgreSQL. Without it the service uses SQLite in its data directory. Silicon Cells provides its own. |
 | `CONNECT_DATA_DIR` | Data directory. Default `.local/server`. |
 | `CONNECT_MASTER_KEY` | The encryption key, 64 hex characters. Without it a key is made once in the data directory. |
-| `CONNECT_REVIEWERS` | Who reviews public releases: Accounts uuids, separated by commas. Without it nobody can ask for a release. |
-| `CONNECT_OAUTH_CLIENTS` | OAuth apps you registered with providers, as JSON (below). |
+| `CONNECT_ADMINS` | Who runs it: Accounts uuids, separated by commas. They add services, enter the providers' keys and review public releases. |
 | `CONNECT_ORGANIZATIONS_URL`, `CONNECT_CONTACTS_URL`, `CONNECT_TING_URL` | Silicon Organizations, Contacts and Ting. Default: the public ones. |
 | `CONNECT_ALLOWED_UPSTREAM_ORIGINS` | Private MCP addresses to allow, separated by commas. For local tests; ignored on Cells. |
 | `POSTMARK_SERVER_TOKEN`, `CONNECT_REPORT_FROM`, `CONNECT_REPORT_TO` | Mail for bug reports: the Postmark token, the sender and the comma-separated recipients. |
 
 **OAuth apps.** Some providers do not register clients automatically. Create one OAuth app per provider with the callback
-URL `https://api.connect.teamofsilicons.com/oauth/callback` (`{CONNECT_PUBLIC_URL}/oauth/callback` elsewhere) and name it
-by the provider's issuer, without a slash at the end. Everybody can then sign in to that provider without an app of
-their own:
+URL `https://api.connect.teamofsilicons.com/oauth/callback` (`{CONNECT_PUBLIC_URL}/oauth/callback` elsewhere) and enter
+its ID and secret on the website under Admin, Keys. Everybody can then sign in to that provider without an app of their
+own.
 
-```json
-{"https://accounts.google.com": {"client_id": "…", "client_secret": "…"}}
-```
+**Services.** `crates/server/catalog/services.json` has the services we ship: address, sign-in, permissions and notes.
+Admins can change them on the website; a change made there wins over the file. Keep `source_url` when you edit an entry:
+the ID of its catalog entry comes from it.
 
 Never use one master key for two deployments, and never lose it: the database cannot be read without it. Run one
 instance only. `/health` reports that the service and its database work, and the version.

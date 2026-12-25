@@ -834,6 +834,9 @@ fn slug_ok(slug: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
+pub fn without_options(url: &str) -> &str {
+    url.split_once('?').map_or(url, |(address, _)| address)
+}
 pub fn validate(def: &Definition) -> Result<()> {
     let text = |v: &str, max: usize| v.len() <= max && !v.chars().any(char::is_control);
     if !slug_ok(&def.slug)
@@ -848,11 +851,12 @@ pub fn validate(def: &Definition) -> Result<()> {
             "A service needs a short name (lowercase letters, digits, -), a name, a category and a description of up to 300 characters.",
         ));
     }
-    for address in def
-        .source_url
-        .iter()
-        .chain(&def.url)
-        .chain(def.setup.iter().map(|s| &s.url))
+    // An official address may carry an option (`?tools=all`); it is no secret of anybody.
+    let address = def.url.as_deref().map(without_options);
+    for address in address
+        .into_iter()
+        .chain(def.source_url.as_deref())
+        .chain(def.setup.iter().map(|s| s.url.as_str()))
     {
         directory::url(address)?;
     }

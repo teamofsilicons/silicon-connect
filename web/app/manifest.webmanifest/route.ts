@@ -17,7 +17,7 @@ export function GET(request: Request) {
       { src: "/icon", type: "image/png", sizes: "512x512" },
       { src: "/apple-icon", type: "image/png", sizes: "180x180" },
     ],
-    shortcuts: appConfig.nav.filter(item => !item.reviewer).slice(0, 4).map(item => ({ name: item.label, url: item.href })),
+    shortcuts: appConfig.nav.filter(item => !item.admin).slice(0, 4).map(item => ({ name: item.label, url: item.href })),
   };
   return publicResponse(request, `${JSON.stringify(manifest, null, 2)}\n`, { type: "application/manifest+json; charset=utf-8", maxAge: 86400 });
 }

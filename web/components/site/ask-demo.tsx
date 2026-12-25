@@ -8,9 +8,9 @@ import { ServiceTile } from "@/components/brand";
 import styles from "./landing.module.css";
 
 const tools = [
-  { name: "search_threads", what: "Find mail by sender, subject or words" },
-  { name: "get_thread", what: "Read one conversation" },
-  { name: "send_message", what: "Send mail as you" },
+  { name: "Read", what: "Search and read your mail" },
+  { name: "Draft", what: "Write drafts for you to check" },
+  { name: "Send", what: "Send mail as you" },
 ];
 
 export function AskDemo() {
@@ -22,7 +22,7 @@ export function AskDemo() {
       <div className={styles.askHead}>
         <Avatar name="Scout" size="md" />
         <div>
-          <strong>Scout asks to use 3 tools</strong>
+          <strong>Scout asks to use your Gmail</strong>
           <span>si:scout · “To summarize customer mail every morning”</span>
         </div>
         <ServiceTile name="Gmail" />
@@ -30,13 +30,13 @@ export function AskDemo() {
       <ul role="list" className={styles.askTools}>
         {tools.map(tool => (
           <li key={tool.name}>
-            <div><code>{tool.name}</code><span>{tool.what}</span></div>
+            <div><strong>{tool.name}</strong><span>{tool.what}</span></div>
             {tool.name in answers ? (
-              <Badge tone={answers[tool.name] ? "success" : "neutral"} icon={answers[tool.name] ? <Check /> : <X />}>{answers[tool.name] ? "Approved" : "Rejected"}</Badge>
+              <Badge tone={answers[tool.name] ? "success" : "neutral"} icon={answers[tool.name] ? <Check /> : <X />}>{answers[tool.name] ? "Allowed" : "Not allowed"}</Badge>
             ) : (
               <div className={styles.choice}>
-                <button type="button" onClick={() => setAnswers({ ...answers, [tool.name]: false })} aria-label={`Reject ${tool.name}`}><X size={16} aria-hidden /></button>
-                <button type="button" onClick={() => setAnswers({ ...answers, [tool.name]: true })} aria-label={`Approve ${tool.name}`} data-yes><Check size={16} aria-hidden /></button>
+                <button type="button" onClick={() => setAnswers({ ...answers, [tool.name]: false })} aria-label={`Don’t allow ${tool.name}`}><X size={16} aria-hidden /></button>
+                <button type="button" onClick={() => setAnswers({ ...answers, [tool.name]: true })} aria-label={`Allow ${tool.name}`} data-yes><Check size={16} aria-hidden /></button>
               </div>
             )}
           </li>
@@ -44,7 +44,7 @@ export function AskDemo() {
       </ul>
       <p className={styles.askFoot} role="status">
         {done ? (
-          <>A Ting tells Scout: {approved === 0 ? "nothing was approved" : `${approved} of 3 approved`}. <button type="button" onClick={() => setAnswers({})}>Start over</button></>
+          <>A Ting tells Scout: {approved === 0 ? "nothing was allowed" : `${approved} of 3 allowed`}. <button type="button" onClick={() => setAnswers({})}>Start over</button></>
         ) : "Try it: answer each one."}
       </p>
     </div>

@@ -9,7 +9,7 @@ token. Tokens stay in sealed HTTP-only cookies; sign-in is Silicon Accounts' hos
 - Public: the landing page (`components/site/`), the catalog and its entries, the docs, sign-in.
 - Signed in (`components/workspace/`, one file per area): connections with their tools, access, account and resources;
   permission requests; the catalog and your own MCPs with their public release; permissions; organizations; activity;
-  hosts; settings; and the release review for accounts in `CONNECT_REVIEWERS`.
+  hosts; settings; and the release review for accounts in `CONNECT_ADMINS`.
 
 `lib/app.config.ts` holds the name, links and navigation; `lib/connect.ts` every call to the API; `styles/global.css` the
 few styles on top of Silicon UI. `scripts/hero_art.py` draws `public/hero.webp` and `public/og.png`.

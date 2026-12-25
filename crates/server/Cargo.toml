@@ -6,8 +6,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-silicon-connect-core = { path = "../core", version = "0.1.0" }
-silicon-connect-mcp = { path = "../mcp", version = "0.1.0" }
+silicon-connect-core = { path = "../core", version = "0.2.0" }
+silicon-connect-mcp = { path = "../mcp", version = "0.2.0" }
 anyhow = "1"
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["full"] }

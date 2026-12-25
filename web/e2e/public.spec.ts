@@ -28,8 +28,12 @@ test("the landing page says what the app is and how to start", async ({ page }) 
 test("the catalog finds a service and leads to connecting it", async ({ page }) => {
   await page.goto("/catalog");
   await page.getByRole("searchbox").fill("linear");
-  await page.getByRole("link", { name: /^Linear/ }).first().click();
-  await expect(page.getByRole("heading", { level: 1, name: "Linear" })).toBeVisible();
+  await expect(page.getByRole("region", { name: /results?$/ }).getByRole("link", { name: /^Linear/ }).first()).toHaveAttribute("href", "/services/linear");
+  // Everything else has a page of its own first.
+  await page.getByRole("searchbox").fill("");
+  const entry = page.getByRole("region", { name: "From the community" }).getByRole("link").first();
+  await entry.click();
+  await expect(page).toHaveURL(/\/catalog\/[^/]+$/);
   await expect(page.getByRole("main").getByRole("link", { name: "Connect", exact: true })).toHaveAttribute("href", /^\/connections\/new\?entry=/);
 });
 

@@ -9,12 +9,12 @@ import { EmptyState } from "@teamofsilicons/silicon-ui/empty-state";
 import SegmentedControl from "@teamofsilicons/silicon-ui/segmented-control";
 import { Select } from "@teamofsilicons/silicon-ui/select";
 import { appConfig } from "@/lib/app.config";
-import { connect, reach, type AccountRef, type ConnectionAccess, type Grant } from "@/lib/connect";
+import { allowedWords, connect, reach, type AccountRef, type ConnectionAccess, type Grant } from "@/lib/connect";
 import { plural } from "@/lib/format";
 import { StatusBadge } from "./connections";
 import { Box, ConnectionTile, Loaded, Row, Screen, Section, Who, kindOf, nameOf, styles, useChange } from "./ui";
 
-const may = (grant: Grant) => (grant.role === "manage" ? "Manages it" : grant.tools ? grant.tools.join(", ") : "Every tool");
+const may = (grant: Grant) => (grant.role === "manage" ? "Manages it" : allowedWords(grant.tools));
 
 export function Permissions() {
   const query = useQuery({ queryKey: ["access"], queryFn: connect.overview });
@@ -25,7 +25,7 @@ export function Permissions() {
     <Screen title="Permissions">
       <Loaded query={query}>
         {items => {
-          if (items.length === 0) return <EmptyState title="You manage no connections yet" description="Once you add one, everybody who can use it shows here." action={<ButtonLink size="sm" href="/directory">Browse the catalog</ButtonLink>} />;
+          if (items.length === 0) return <EmptyState title="You connected nothing yet" description="Once you do, everybody who can use it shows here." action={<ButtonLink size="sm" href="/connections">See the services</ButtonLink>} />;
           const people = new Map<string, { account: AccountRef; uses: { item: ConnectionAccess; grant: Grant }[] }>();
           for (const item of items) for (const grant of item.grants) {
             const entry = people.get(grant.account.uuid) ?? { account: grant.account, uses: [] };
@@ -46,7 +46,7 @@ export function Permissions() {
                       <Box>{uses.map(({ item, grant }) => <Row key={item.connection_id} lead={<ConnectionTile name={item.connection_name} />} title={<a href={`/connections/${item.connection_id}/access`}>{item.connection_name}</a>} note={may(grant)} end={remove(item, grant)} />)}</Box>
                     </Section>
                   ))}
-                  {people.size === 0 && <EmptyState title="You added nobody" description="Give access from a connection’s Access page, or approve a request." />}
+                  {people.size === 0 && <EmptyState title="You added nobody" description="Open a service to give access, or answer a request." />}
                   {items.some(item => item.visibility !== "invited") && (
                     <Section title="Open to a whole group" text="Everybody in the group uses these without asking.">
                       <Box>{items.filter(item => item.visibility !== "invited").map(item => <Row key={item.connection_id} href={`/connections/${item.connection_id}/access`} lead={<ConnectionTile name={item.connection_name} />} title={item.connection_name} end={reach(item)} />)}</Box>
@@ -69,7 +69,7 @@ export function Organizations() {
   const org = orgs.find(item => item.org_id === picked) ?? orgs[0];
   const manages = org && (org.capabilities.admin || org.capabilities.team_admins.length > 0);
   return (
-    <Screen title={org?.name ?? "Organization"} actions={manages && <ButtonLink size="sm" href={`/directory?owner=${encodeURIComponent(org.capabilities.admin ? `organization:${org.org_id}` : `team:${org.org_id}/${org.capabilities.team_admins[0]}`)}`}>Add a connection</ButtonLink>}>
+    <Screen title={org?.name ?? "Organization"} actions={manages && <ButtonLink size="sm" href={`/connections?owner=${encodeURIComponent(org.capabilities.admin ? `organization:${org.org_id}` : `team:${org.org_id}/${org.capabilities.team_admins[0]}`)}`}>Connect a service</ButtonLink>}>
       <Loaded query={work}>
         {() => org ? (
           <>
@@ -107,7 +107,7 @@ function OrganizationView({ id }: { id: string }) {
       <Loaded query={detail}>
         {({ members, teams }) => (
           <>
-            <Section title="Teams" text="Teams come from Silicon Organizations. Give one access on a connection’s Access page.">
+            <Section title="Teams" text="Teams come from Silicon Organizations. Give one access on a service’s own page.">
               {teams.length > 0 ? <Box>{teams.map(team => <Row key={team.id} title={team.name} note={team.admins.length > 0 ? `Admins: ${team.admins.map(uuid => members.find(member => member.uuid === uuid)?.display_name || uuid).join(", ")}` : undefined} end={plural(team.members.length, "member")} />)}</Box> : <p className={styles.quiet}>No teams yet.</p>}
             </Section>
             <Section title="Members" text="Owners and admins manage every connection of the organization." action={<ButtonLink size="xs" variant="soft" href={appConfig.links.organizations}>Change in Silicon Organizations</ButtonLink>}>

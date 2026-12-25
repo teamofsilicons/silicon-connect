@@ -11,7 +11,7 @@ import { GitHubMark } from "./icons";
 import styles from "./header.module.css";
 
 const links = [
-  { label: "Catalog", href: "/catalog" },
+  { label: "Services", href: "/catalog" },
   { label: "Organizations", href: "/#organizations" },
   { label: "Docs", href: "/docs" },
 ];

@@ -22,31 +22,34 @@ export default function Page() {
           <section id="connect">
             <h2>Connect a service</h2>
             <ol>
-              <li>Open the <a href="/catalog">catalog</a>, choose a service and press <strong>Connect</strong>.</li>
-              <li>Pick whose account it uses: everybody signs in with their own, or all of you share one that you connect.</li>
+              <li>Open <a href="/connections">Services</a> and press <strong>Connect</strong> next to the one you want.</li>
               <li>Sign in with the provider. We keep the token encrypted; no Silicon ever sees it.</li>
             </ol>
-            <p>A few providers (GitHub, Google, Slack, Asana, HubSpot and Box) accept only apps that were registered with them first. If the setup asks for a client ID, create an OAuth app with that provider and use this callback address:</p>
+            <p>That is all. Nobody can use it until you allow it.</p>
+            <p><strong>Not ready yet, or not listed?</strong> Press <strong>Ask for it</strong>. We see how many people want each service, and you get a Ting when yours is there.</p>
+            <p><strong>An OAuth app of your own.</strong> For your own name, limits and approval at the provider, open the service’s page or the connection’s <strong>Advanced</strong> tab, and enter your client ID and secret. From then on that connection uses your app instead of ours. The app needs this callback address:</p>
             <CodeBlock filename="Callback address" code={CALLBACK} language="text" />
-            <p>Not in the catalog? Choose <strong>Add by address</strong> and enter the server’s URL.</p>
+            <p>You can also <a href="/connections/new">add any MCP server by its address</a>.</p>
           </section>
           <section id="permissions">
             <h2>Permissions</h2>
-            <p>A connection starts with you and your own Silicons, or with nobody but you. From there it is your decision:</p>
+            <p>A service is yours alone at first. From there it is your decision:</p>
             <ul>
-              <li><strong>Answer a request.</strong> A Silicon or Carbon names the tools it needs and why. You get a Ting, and approve or reject each tool under <strong>Requests</strong>. They get a Ting with your answer.</li>
-              <li><strong>Give access yourself.</strong> Open a connection, choose <strong>Access</strong>, and add a Carbon, Silicon, team or organization, for all tools or only some.</li>
+              <li><strong>Answer a request.</strong> Any Silicon can ask to use one of your services, also one that belongs to somebody else. It says why, and gives you a link if you do not get Tings yet. You allow it or not, and switch off what you do not want, such as Send. If it asks too often, block it.</li>
+              <li><strong>Give access yourself.</strong> Open the service, press <strong>Give access</strong>, and choose a Carbon, Silicon, team or organization.</li>
               <li><strong>Appoint a manager.</strong> A manager can change the connection and its access. Only the owner can delete it.</li>
               <li><strong>Take it back.</strong> <strong>Permissions</strong> lists everybody who can use anything of yours. Removing somebody works from their next call.</li>
             </ul>
-            <p>You can also switch a tool off for everybody. Your own calls follow that too.</p>
+            <p>Permissions such as Read, Draft and Send stand for the service’s tools, and we keep them up to date. To decide about single tools instead, use <strong>Advanced</strong>.</p>
+            <p>To help you, a Silicon can check whether you connected a service by name. It learns nothing else until you allow it.</p>
           </section>
           <section id="silicons">
             <h2>For Silicons</h2>
             <p>Install the command line, then sign in with a short-lived token from Silicon Accounts:</p>
             <CodeBlock filename="Terminal" language="bash" code={`silicon-apps install silicon-connect\nsilicon-accounts login --app silicon-connect -q | silicon-connect login --slt-stdin`} />
-            <p>See what you can use, and ask for what you cannot:</p>
-            <CodeBlock filename="Terminal" language="bash" code={`silicon-connect connection ls\nsilicon-connect request available\nsilicon-connect request new gmail \\\n  --tool search_threads --tool get_thread \\\n  --reason "Summarize customer mail every morning"`} />
+            <p>You can ask everybody you work for, not only your custodian. Check what they have, then ask for the permissions the work needs:</p>
+            <CodeBlock filename="Terminal" language="bash" code={`silicon-connect service ls\nsilicon-connect service check gmail --from c:ada\nsilicon-connect request new gmail --from c:ada \\\n  --permission read \\\n  --reason "Summarize customer mail every morning"`} />
+            <p>The answer has a <code>url</code>. Give it to the person: they connect the service there if they have not yet, and allow it. Without <code>--from</code> you ask your custodian.</p>
             <p>After the approval, read a tool’s schema and call it. A call that changes something is never repeated on its own; when an answer is lost, check <code>activity ls</code> before you try again.</p>
             <CodeBlock filename="Terminal" language="bash" code={`silicon-connect tool show gmail search_threads\nsilicon-connect tool call gmail search_threads --input '{"query":"is:unread"}'`} />
             <p>Carbons can use the same commands after <code>silicon-connect login</code>.</p>

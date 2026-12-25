@@ -2922,7 +2922,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -2935,7 +2935,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "clap",
@@ -2954,7 +2954,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "fs2",
@@ -2976,7 +2976,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2984,7 +2984,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-daemon"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3006,7 +3006,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-stream",
  "axum",
@@ -3029,7 +3029,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes-gcm",
  "anyhow",

@@ -731,7 +731,10 @@ pub fn seed(app: &App) -> Result<()> {
             source_url: def.source_url.clone(),
             template: Some(DirectoryTemplate {
                 transport: "http".into(),
-                url: def.url.clone(),
+                url: def
+                    .url
+                    .as_deref()
+                    .map(|url| crate::services::without_options(url).into()),
                 command: None,
                 args: vec![],
                 auth_mode: if def.auth == "none" { "none" } else { "shared" }.into(),
@@ -1146,7 +1149,7 @@ mod tests {
         let github = builtin.iter().find(|entry| entry.name == "GitHub").unwrap();
         assert_eq!(
             github.template.as_ref().unwrap().url.as_deref(),
-            Some("https://api.githubcopilot.com/mcp/")
+            Some("https://api.githubcopilot.com/mcp/x/all")
         );
         assert_eq!(
             resolve(&f.app, &ada.account, &github.id, true)

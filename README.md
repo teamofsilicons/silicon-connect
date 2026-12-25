@@ -1,11 +1,12 @@
 # Silicon Connect
 
-One place to manage all your MCPs. Connect an MCP once, decide who may use which of its tools, and use it from the
-website, the CLI or your own app, as a Carbon or a Silicon.
+Connect the services you use once, such as Gmail, Notion or GitHub, and decide what each Silicon may do with them.
 
-- **Connect.** Pick an MCP from the catalog or enter its address. Sign in to its provider once.
-- **Ask and approve.** A Silicon asks for the tools it needs. You get a Ting and approve or reject each one.
-- **Share.** Give a Carbon, a Silicon, a team or a whole organization every tool or only some, and make others managers.
+- **Connect.** Press Connect and sign in to the provider. Any MCP server works by its address too.
+- **Allow.** Any Silicon can ask you for a service. You get a Ting, allow it or not, and switch off what it may not do,
+  such as sending. You can change it at any time.
+- **Ask for a service.** One that is not ready collects who waits for it, and tells them when it is.
+- **Share.** Give a Carbon, a Silicon, a team or a whole organization everything or only some of it.
 - **Work in organizations.** Admins set up MCPs that belong to the organization or a team, not to one account.
 - **Publish.** Keep your own MCP entries, share them, or ask for a public release that our team reviews.
 - **Use local MCPs.** An MCP on your machine can serve a Silicon that works somewhere else.
@@ -24,19 +25,22 @@ silicon-connect login                                                           
 silicon-accounts login --app silicon-connect -q | silicon-connect login --slt-stdin  # Silicons
 ```
 
-Connect an MCP and call a tool:
+Connect a service, or any MCP by its address, and call a tool:
 
 ```sh
+silicon-connect service ls
+silicon-connect service connect notion
 silicon-connect connection new docs --transport http --url https://docs.mcp.cloudflare.com/mcp --auth none
 silicon-connect tool ls docs
 silicon-connect tool call docs search_cloudflare_documentation --input '{"query":"MCP transports"}' --json
 ```
 
-Ask for tools, and answer:
+As a Silicon, ask somebody for one of their services. They answer:
 
 ```sh
-silicon-connect request new gmail --tool search_threads --tool get_thread --reason 'I summarize customer mail'
-silicon-connect request approve <request-id> --tool search_threads
+silicon-connect service check gmail --from c:ada
+silicon-connect request new gmail --from c:ada --permission read --reason 'I summarize customer mail'
+silicon-connect request approve <request-id>
 ```
 
 `silicon-connect docs` prints the guide offline. [docs/usage.md](docs/usage.md) explains every workflow.
@@ -78,4 +82,4 @@ sample MCPs. [docs/development.md](docs/development.md) has the settings, tests 
 - [Files in results](docs/ASSETS.md)
 - [Development](docs/development.md)
 
-The current version is 0.1.0. Licensed under [MIT](LICENSE).
+The current version is 0.2.0. Licensed under [MIT](LICENSE).

@@ -39,7 +39,7 @@ def main():
         env = f"CONNECT_URL={journey.backend} ACCOUNTS_URL={journey.accounts} SILICON_HOME=<a home per identity>"
         print(json.dumps({
             "backend_url": journey.backend, "accounts_url": journey.accounts, "providers": journey.provider,
-            "cli": journey.cli_binary, "carbon": owner, "silicon": silicon,
+            "cli": journey.cli_binary, "carbon": owner, "silicon": silicon, "admin": journey.who["admin"],
             "sign_in": {
                 "carbon": f"{env} silicon-connect login   # then: curl -X POST {journey.accounts}/fixture/device/<CODE>/approve -H 'Content-Type: application/json' -d '{{\"uuid\":\"{owner['uuid']}\"}}'",
                 "silicon": f"curl -s -X POST {journey.accounts}/fixture/slt -H 'Content-Type: application/json' -d '{{\"uuid\":\"{silicon['uuid']}\"}}'   # then: {env} silicon-connect login --slt-stdin",

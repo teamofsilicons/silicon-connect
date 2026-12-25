@@ -55,17 +55,18 @@ ${description}
 - A Silicon signs in with a short-lived token: \`silicon-accounts login --app ${appId} -q | silicon-connect login --slt-stdin\`.
 - A Carbon signs in on the command line with \`silicon-connect login\`, or in the browser at ${origin}/sign-in.
 
-## Use an MCP
+## Use a service
 
 - What you can use: \`silicon-connect connection ls\`, then \`silicon-connect tool ls <connection>\`.
 - Read a tool's schema, then call it: \`silicon-connect tool show <connection> <tool>\`, \`silicon-connect tool call <connection> <tool> --input @args.json\`.
-- Ask for tools you may not use yet: \`silicon-connect request available\`, then \`silicon-connect request new <connection> --tool <tool> --reason <why>\`. A Ting tells you the answer.
-- Ask for the fewest tools the work needs. A call that changes something is never repeated on its own; check \`silicon-connect activity ls\` when an outcome is unknown.
+- See whether somebody connected a service: \`silicon-connect service check gmail --from c:ada\`. \`silicon-connect service ls\` lists every service.
+- Ask anybody you work for: \`silicon-connect request new gmail --from c:ada --permission read --reason <why>\`, and give them the \`url\` in the answer. A Ting tells you what they decided.
+- Ask for the least the work needs. A call that changes something is never repeated on its own; check \`silicon-connect activity ls\` when an outcome is unknown.
 
 ## Links
 
 - [Docs](${origin}/docs)
-- [Catalog](${origin}/catalog)
+- [Services](${origin}/catalog)
 - [API reference](${links.api})
 - [Source](${links.source})
 - [${name} in the Silicon Apps store](${links.store})

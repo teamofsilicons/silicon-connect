@@ -25,7 +25,7 @@ test("the shell: the app's sections, the account menu and the ⌘K palette", asy
   await page.goto(appConfig.home);
   const nav = page.getByRole("navigation", { name: "Main", exact: true });
   await expect(nav).toBeVisible();
-  const items = appConfig.nav.filter(item => !item.reviewer);
+  const items = appConfig.nav.filter(item => !item.admin);
   for (const item of items) await expect(nav.getByRole("link", { name: item.label })).toHaveAttribute("href", item.href);
   await expect(nav.getByRole("link", { name: appConfig.nav[0]!.label })).toHaveAttribute("aria-current", "page");
 

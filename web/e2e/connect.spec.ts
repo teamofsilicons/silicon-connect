@@ -20,9 +20,8 @@ test.afterAll(async () => { for (const context of contexts) await context.close(
 
 test("a Carbon adds a connection and signs it in to its provider", async () => {
   await owner.goto("/connections");
-  await owner.getByRole("link", { name: "Browse the catalog" }).click();
-  await owner.getByRole("link", { name: "Add by address" }).click();
-  await owner.getByLabel("Name").fill("mail");
+  await owner.getByRole("link", { name: "Add it yourself" }).click();
+  await owner.getByLabel("Name", { exact: true }).fill("mail");
   await owner.getByLabel("Server address").fill(`${PROVIDERS}/mcp/bearer`);
   await owner.getByRole("button", { name: "Continue" }).click();
   await expect(owner).toHaveURL(/\/connections\/[^/]+\/account$/);
@@ -32,7 +31,7 @@ test("a Carbon adds a connection and signs it in to its provider", async () => {
   await owner.getByLabel("Secret", { exact: true }).fill("fixture-owner-token");
   await owner.getByRole("button", { name: "Save" }).click();
   await expect(owner.getByText("Connected: Work")).toBeVisible();
-  await owner.getByRole("tab", { name: "Tools" }).click();
+  await owner.getByRole("button", { name: "Tools", exact: true }).click();
   // The fixture lists its tools over several pages; all of them show.
   await expect(owner.getByRole("switch")).toHaveCount(7);
 });
@@ -49,10 +48,10 @@ test("its Silicon asks for three tools and the Carbon answers each one", async (
   await owner.goto("/connections");
   await owner.getByRole("link", { name: "Answer it" }).click();
   await expect(owner.getByText("To summarize customer mail every morning")).toBeVisible();
-  for (const [tool, answer] of [["echo", "Approve"], ["whoami", "Approve"], ["write", "Reject"]]) await owner.getByRole("group", { name: `Answer for ${tool}` }).getByRole("button", { name: answer }).click();
+  await owner.getByRole("switch", { name: "write" }).click(); // Everything starts switched on.
   await owner.getByLabel(/^Note/).fill("Ask me before you write.");
-  await owner.getByRole("button", { name: "Send answer" }).click();
-  await expect(owner.getByText("Partly approved")).toBeVisible();
+  await owner.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(owner.getByText("Partly allowed")).toBeVisible();
 
   await silicon.reload();
   await expect(silicon.getByText("Ask me before you write.")).toBeVisible();
@@ -76,13 +75,13 @@ test("the Carbon sees the call, then takes the permission back", async () => {
   await owner.getByRole("link", { name: /echo.*scout/ }).first().click();
   await expect(owner.getByText("hello from the browser").first()).toBeVisible();
   await owner.goto("/access");
-  await expect(owner.getByText("echo, whoami")).toBeVisible();
+  await expect(owner.getByText("2 tools")).toBeVisible();
   await owner.getByRole("button", { name: "Remove" }).click();
   await owner.waitForTimeout(600); // The button turns into the question.
   await owner.getByRole("button", { name: "Remove" }).last().click();
   await expect(owner.getByText("You added nobody")).toBeVisible();
   await silicon.goto("/connections");
-  await expect(silicon.getByRole("link", { name: "Browse the catalog" })).toBeVisible();
+  await expect(silicon.getByRole("heading", { name: "Connect a service" })).toBeVisible();
   await expect(silicon.getByRole("link", { name: /^mail/ })).toHaveCount(0);
 });
 
@@ -100,7 +99,7 @@ test("an MCP of your own works at once and waits for review before everybody see
 
 test("every page fits a phone", async () => {
   await owner.setViewportSize({ width: 390, height: 844 });
-  for (const path of [...appConfig.nav.filter(item => !item.reviewer).map(item => item.href), connection, `${connection}/access`, `${connection}/account`, "/connections/new", "/requests/new", "/", "/catalog", "/docs"]) {
+  for (const path of [...appConfig.nav.filter(item => !item.admin).map(item => item.href), connection, `${connection}/access`, `${connection}/account`, "/services/gmail", "/connections/new", "/requests/new", "/", "/catalog", "/docs"]) {
     await owner.goto(path);
     await expect(owner.getByRole("heading", { level: 1 })).toBeVisible();
     expect(await owner.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);

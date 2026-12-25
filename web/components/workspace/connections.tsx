@@ -1,5 +1,5 @@
 "use client";
-/** Connections: everything you can use, and adding one. */
+/** Adding a connection by address, by command or from what others published. */
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -7,66 +7,20 @@ import { Alert } from "@teamofsilicons/silicon-ui/alert";
 import { Badge } from "@teamofsilicons/silicon-ui/badge";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
-import { EmptyState } from "@teamofsilicons/silicon-ui/empty-state";
 import { Input } from "@teamofsilicons/silicon-ui/input";
 import { RadioCards } from "@teamofsilicons/silicon-ui/radio-cards";
 import { Select } from "@teamofsilicons/silicon-ui/select";
 import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
 import { ServiceTile } from "@/components/brand";
-import { connect, connectionName, managedGroups, type AuthMode, type Connection, type Entry } from "@/lib/connect";
-import { plural, safeLink } from "@/lib/format";
-import { Box, ConnectionTile, Failure, Loaded, Notice, Row, Screen, Section, nameOf, styles, useChange } from "./ui";
+import { connect, connectionName, managedGroups, type AuthMode, type Entry } from "@/lib/connect";
+import { safeLink } from "@/lib/format";
+import { Failure, Loaded, Notice, Screen, styles, useChange } from "./ui";
 
 export function StatusBadge({ status }: { status: string }) {
   if (status === "ready") return <Badge tone="success">Ready</Badge>;
   if (status === "authentication_required") return <Badge tone="warning">Sign-in needed</Badge>;
   return <Badge>Offline</Badge>;
 }
-const ConnectionRow = ({ item }: { item: Connection }) => (
-  <Row
-    href={`/connections/${item.id}${item.status === "authentication_required" && item.can_manage ? "/account" : ""}`}
-    lead={<ConnectionTile name={item.name} />}
-    title={item.name}
-    note={item.description || (item.allowed_tools ? `${plural(item.allowed_tools.length, "tool")} approved for you` : "No description")}
-    clamp
-    end={<StatusBadge status={item.status} />}
-  />
-);
-
-export function Connections() {
-  const query = useQuery({ queryKey: ["connections"], queryFn: connect.connections });
-  const requests = useQuery({ queryKey: ["requests"], queryFn: connect.requests });
-  const waiting = requests.data?.filter(request => request.can_decide && request.status === "pending") ?? [];
-  return (
-    <Screen title="Connections" actions={<ButtonLink size="sm" href="/directory">Add a connection</ButtonLink>}>
-      {waiting.length > 0 && (
-        <Notice
-          title={waiting.length === 1 ? `${nameOf(waiting[0]!.requester)} asks to use ${waiting[0]!.connection_name}` : `${waiting.length} requests wait for your answer`}
-          action={<ButtonLink size="sm" href={waiting.length === 1 ? `/requests/${waiting[0]!.id}` : "/requests"}>{waiting.length === 1 ? "Answer it" : "See them"}</ButtonLink>}
-        >
-          {waiting.length === 1 && waiting[0]!.reason}
-        </Notice>
-      )}
-      <Loaded query={query}>
-        {items => {
-          const groups = new Map<string, Connection[]>();
-          for (const item of items) {
-            const title = item.access === "owner" ? "Yours" : ["organization", "team"].includes(item.owner.kind) ? nameOf(item.owner) : item.access === "custodian" ? "Your Silicons’" : "Shared with you";
-            groups.set(title, [...(groups.get(title) ?? []), item]);
-          }
-          if (items.length === 0) {
-            return <EmptyState title="Connect your first tool" description="Choose a service such as GitHub or Gmail, sign in once, then decide which of your Silicons may use it." action={<ButtonLink href="/directory">Browse the catalog</ButtonLink>} />;
-          }
-          const order = ["Yours", "Your Silicons’"];
-          return [...groups].sort(([a], [b]) => (order.indexOf(b) - order.indexOf(a)) || a.localeCompare(b)).map(([title, list]) => (
-            <Section key={title} title={title}><Box>{list.map(item => <ConnectionRow key={item.id} item={item} />)}</Box></Section>
-          ));
-        }}
-      </Loaded>
-    </Screen>
-  );
-}
-
 const MODES = [
   { value: "shared", label: "One account for everybody I allow", description: "You sign in once. Silicons and Carbons you approve work through that account, within the tools you allow." },
   { value: "per-user", label: "Everybody uses their own account", description: "Each Carbon and Silicon signs in with the provider themselves." },
@@ -78,7 +32,7 @@ export function NewConnection() {
   const id = params.get("entry") ?? "";
   const entry = useQuery({ queryKey: ["entry", id], queryFn: () => connect.entry(id), enabled: id !== "" });
   return (
-    <Screen title={entry.data ? `Connect ${entry.data.name}` : "Add a connection"} parent={{ label: "Catalog", href: "/directory" }}>
+    <Screen title={entry.data ? `Connect ${entry.data.name}` : "Add a connection"} parent={{ label: "Services", href: "/connections" }}>
       {id ? <Loaded query={entry}>{data => <Setup key={data.id} entry={data} owner={params.get("owner")} />}</Loaded> : <Setup owner={params.get("owner")} />}
     </Screen>
   );
