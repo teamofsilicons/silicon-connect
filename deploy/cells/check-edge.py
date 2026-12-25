@@ -155,7 +155,7 @@ def main():
                 with ThreadPoolExecutor(75) as pool:
                     answers = list(pool.map(call, ["connections/a/mcp", "hosts/a/poll", "me"] * 25))
                 assert answers == [200] * 75
-                assert Echo.most["mcp"] == 7 and Echo.most["me"] == 5 and Echo.most["poll"] > 7, Echo.most
+                assert Echo.most["mcp"] == 7 and Echo.most["me"] == 2 and Echo.most["poll"] > 7, Echo.most
                 print(json.dumps({"passed": True, "checks": ["verified upstream TLS", "bearer transport",
                     "spoofed bearer replacement", "missing bearer remains unauthenticated", "cell header removal",
                     "publishable key replacement", "cell Host distinct from verified TLS origin",

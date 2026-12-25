@@ -4,7 +4,8 @@
 #
 # {args[0]} is how many requests this route may have in Cells at once; more wait here for their turn.
 # shortcut: together these stay under 16, where the Cells gateway of October 2026 runs out of database
-# connections and stalls for every cell; raise them once its connection sweep no longer waits on the pool.
+# connections and stalls for every cell. Ordinary requests get 2, because requests admitted together can deadlock
+# with the service's lease renewal and restart it. Raise them once Cells fixes both.
 (connect_cell) {
 	# Connect to the verified origin certificate; Host selects this cell.
 	# The wildcard Cells CDN has a shorter response deadline than MCP calls.
@@ -57,6 +58,6 @@ api.connect.teamofsilicons.com {
 	}
 	handle {
 		rewrite * /services/silicon-connect{uri}
-		import connect_cell 5
+		import connect_cell 2
 	}
 }
