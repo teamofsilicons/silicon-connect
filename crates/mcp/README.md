@@ -1,5 +1,7 @@
 # silicon-connect-mcp
 
+Last updated: 2026-12-26
+
 Speaks MCP to one server that the caller names, over streamable HTTP or stdio. The Silicon Connect service and the host
 daemon both use it.
 
@@ -13,5 +15,11 @@ Tool input and declared output are checked against the tool's schema. A tool cal
 account's credentials are never tried. Who may call what is decided by the caller of this crate.
 
 Interactive features (elicitation, sampling) answer with an explicit error.
+
+`src/lib.rs` has sessions and requests, `src/transport.rs` HTTP and stdio with their size limits, `src/network.rs` the check
+of addresses. The crate has no settings and keeps nothing.
+
+What surprises people: private and local addresses are refused unless the caller's `NetworkPolicy` allows them, the
+address is looked up once and then pinned, and redirects are not followed.
 
 Run `cargo test -p silicon-connect-mcp`. The transport tests need Python 3; `CONNECT_TEST_PYTHON` can name it.

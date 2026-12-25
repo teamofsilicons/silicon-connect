@@ -1,5 +1,7 @@
 # Silicon Connect development
 
+Last updated: 2026-12-26
+
 ## How the pieces fit
 
 - `silicon-connect-core`: the wire types shared by the service and its clients.
@@ -14,6 +16,20 @@
 - `silicon-connect-cli`: the `silicon-connect` command. It owns arguments, prompts, output and the files under the home.
   Everything else goes through `silicon-connect-client`, so the package can do whatever the CLI can.
 - `silicon-connect-server`: the service (not published).
+
+## The code of the command
+
+A run goes through these files of `crates/cli/src`:
+
+1. `args.rs` has every command, option and help text.
+2. `main.rs` finds the home and the backend, gets a token that is still good, makes the request and prints the answer.
+   `config`, `login`, `logout`, `accounts` and `docs` do not need a sign-in.
+3. `signin.rs` signs in and out and decides which backend and Silicon Accounts to use. `DEFAULT_BACKEND` there is the
+   default address.
+4. `store.rs` reads and writes the files below the home. `local.rs` manages this computer's own MCPs and its daemon.
+
+What surprises people: the README and this page are built into the command, so a change here is a change of the command.
+A call whose answer was lost is never sent again.
 
 ## Signing in
 

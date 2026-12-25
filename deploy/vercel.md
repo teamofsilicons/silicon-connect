@@ -1,5 +1,7 @@
 # Website on Vercel
 
+Last updated: 2026-12-26
+
 The website at `https://connect.teamofsilicons.com` is a Next.js app in `web/`, deployed
 to its own Vercel project. It is a backend for the browser: its server signs Carbons
 in through Silicon Accounts' hosted pages, keeps the sign-in in a sealed httpOnly cookie,

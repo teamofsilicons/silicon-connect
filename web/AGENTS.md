@@ -11,3 +11,4 @@ guide. Read the bundled Next docs in `node_modules/next/dist/docs/` before relyi
 - Use Silicon UI components and its tokens. An `Alert` holds running text only; `Notice` in `workspace/ui.tsx` adds buttons.
 - Every change respects reduced motion and fits 390 px.
 - Before finishing: `pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm test:e2e`.
+- When you change code in this folder, update `README.md` and its "Last updated" date.
