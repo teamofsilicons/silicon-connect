@@ -38,7 +38,7 @@ function Frame({ session, accountsUrl, children }: { session: SessionView; accou
   const requests = useQuery({ queryKey: ["requests"], queryFn: connect.requests, refetchInterval: 60_000 });
   const waiting = requests.data?.filter(request => request.can_decide && request.status === "pending").length ?? 0;
   const account = session.account!;
-  const items = appConfig.nav.filter(item => !item.reviewer || me.data?.reviewer);
+  const items = appConfig.nav.filter(item => !item.admin || me.data?.admin);
   const row = (item: (typeof items)[number]) => (
     <NavItem key={item.href} href={item.href} icon={<item.icon />} active={sectionFor(pathname) === item} trailing={item.href === "/requests" && waiting > 0 ? <span className={styles.count} aria-label={`${waiting} waiting`}>{waiting}</span> : undefined}>{item.label}</NavItem>
   );

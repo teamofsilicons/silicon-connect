@@ -94,10 +94,16 @@ pub enum Command {
         after_help = "Example: silicon-connect access new notes --account si:researcher --tool search --tool read_page\nThe connection's owner and managers decide access; people who use it sign in themselves.\nRelated: silicon-connect request --help, silicon-connect connection set --help, silicon-connect allow --help, silicon-connect tool set --help"
     )]
     Access(AccessCommand),
-    /// Ask for permission to use tools of a connection, and approve or reject requests.
+    /// Find services such as Gmail, connect your own, and check what somebody else has.
     #[command(
         subcommand,
-        after_help = "Example: silicon-connect request new gmail --tool search_threads --tool get_thread --reason 'Summarize customer mail every morning'\nThe connection's managers get a Ting and approve or reject each tool; you get a Ting with the answer.\nRelated: silicon-connect request available, silicon-connect request approve --help, silicon-connect access --help"
+        after_help = "Example: silicon-connect service check gmail --from c:ada\nA service that is not ready can be asked for with service request.\nRelated: silicon-connect request new --help, silicon-connect connection ls, silicon-connect tool ls --help"
+    )]
+    Service(ServiceCommand),
+    /// Ask somebody for their service or for tools of a connection, and approve or reject requests.
+    #[command(
+        subcommand,
+        after_help = "Example: silicon-connect request new gmail --from c:ada --permission read --reason 'Summarize customer mail every morning'\nThey get a Ting and allow or refuse it; you get a Ting with the answer.\nRelated: silicon-connect service check --help, silicon-connect request approve --help, silicon-connect access --help"
     )]
     Request(RequestCommand),
     /// Choose who outside your custodian's care may share connections and directory entries with a Silicon.
@@ -631,21 +637,96 @@ pub enum AccessCommand {
 }
 
 #[derive(Debug, Clone, Subcommand)]
+pub enum ServiceCommand {
+    /// List every service, and whether it can be connected now.
+    #[command(
+        after_help = "Example: silicon-connect service ls --search mail --json\nRelated: silicon-connect service show --help, silicon-connect service request --help"
+    )]
+    Ls {
+        /// Show only services whose name, description or category contains this.
+        #[arg(long)]
+        search: Option<String>,
+    },
+    /// Show one service with the permissions you can ask for.
+    #[command(
+        after_help = "Example: silicon-connect service show gmail\nRelated: silicon-connect request new --help, silicon-connect service check --help"
+    )]
+    Show {
+        /// Service from service ls.
+        service: String,
+    },
+    /// Check whether somebody connected a service, and what you may do with it.
+    #[command(
+        after_help = "Example: silicon-connect service check gmail --from c:ada --json\nconnection_id is what tool ls and tool call take; it appears once you may use something.\nRelated: silicon-connect request new --help, silicon-connect tool ls --help"
+    )]
+    Check {
+        /// Service from service ls.
+        service: String,
+        /// Whose: a c: or si: id (default: your custodian).
+        #[arg(long, value_name = "ACCOUNT")]
+        from: Option<String>,
+    },
+    /// Connect a service of your own and print the page where you sign in to it.
+    #[command(
+        after_help = "Example: silicon-connect service connect notion\nOpen authorization_url and sign in with the provider; account show <connection> then says connected.\nRelated: silicon-connect account show --help, silicon-connect access new --help"
+    )]
+    Connect {
+        /// Service from service ls.
+        service: String,
+        /// Connect one more account of a service you already connected.
+        #[arg(long)]
+        another: bool,
+        /// Use an OAuth app of your own; the secret is asked for without showing it.
+        #[arg(long, value_name = "CLIENT_ID")]
+        client_id: Option<String>,
+    },
+    /// Ask for a service that is not ready or not listed. You get a Ting when it is.
+    #[command(
+        after_help = "Example: silicon-connect service request 'Acme Mail' --note 'For invoices'\nRelated: silicon-connect service ls --help, silicon-connect service cancel --help"
+    )]
+    Request {
+        /// Service from service ls, or the name of one that is not listed.
+        service: String,
+        /// What you need it for.
+        #[arg(long, default_value = "")]
+        note: String,
+    },
+    /// Stop waiting for a service.
+    #[command(
+        after_help = "Example: silicon-connect service cancel acme-mail\nRelated: silicon-connect service request --help"
+    )]
+    Cancel {
+        /// Service you asked for.
+        service: String,
+    },
+}
+#[derive(Debug, Clone, Subcommand)]
 pub enum RequestCommand {
     /// List connections you can ask permission for, with their tools.
     #[command(
         after_help = "Example: silicon-connect request available --json\nThese belong to your own people or your organizations. tools is empty until a manager has listed the connection's tools once.\nRelated: silicon-connect request new --help, silicon-connect connection ls"
     )]
     Available,
-    /// Ask to use named tools of a connection. Its managers get a Ting.
+    /// Ask somebody for a service of theirs, or for single tools of a connection.
     #[command(
-        after_help = "Example: silicon-connect request new gmail --tool search_threads --tool get_thread --reason 'Summarize customer mail every morning'\nAsk for the fewest tools the work needs; --tool '*' asks for every tool. One request per connection can wait at a time.\nRelated: silicon-connect request available, silicon-connect request show --help, silicon-connect request cancel --help"
+        after_help = "Example: silicon-connect request new gmail --from c:ada --permission read --reason 'Summarize customer mail every morning'\nAny Silicon can ask anybody. They need not have connected the service yet: give them the url in the answer, where they connect it and allow you.\nSingle tools of a connection from request available: silicon-connect request new notes --tool search --reason 'Find meeting notes'. --tool '*' asks for every tool.\nAsk for the least the work needs. One request per person and service can wait at a time.\nRelated: silicon-connect service show --help, silicon-connect service check --help, silicon-connect request cancel --help"
     )]
     New {
-        /// Connection name or ID from request available.
-        connection: String,
-        /// Tool to ask for; repeat for more.
-        #[arg(long = "tool", value_name = "TOOL", required = true)]
+        /// Service from service ls; with --tool, a connection name or ID from request available.
+        #[arg(value_name = "SERVICE_OR_CONNECTION")]
+        target: String,
+        /// Whose service: a c: or si: id (default: your custodian).
+        #[arg(long, value_name = "ACCOUNT", conflicts_with = "tools")]
+        from: Option<String>,
+        /// Permission from service show; repeat for more (default: all of them).
+        #[arg(
+            long = "permission",
+            value_name = "PERMISSION",
+            conflicts_with = "tools"
+        )]
+        permissions: Vec<String>,
+        /// Single tool of a connection; repeat for more.
+        #[arg(long = "tool", value_name = "TOOL")]
         tools: Vec<String>,
         /// What you will use them for; the managers read this.
         #[arg(long)]
@@ -671,9 +752,12 @@ pub enum RequestCommand {
     Approve {
         /// Request ID from request ls or the Ting.
         id: String,
-        /// Approve only this tool; repeat for more (default: every waiting tool).
-        #[arg(long = "tool", value_name = "TOOL")]
+        /// Approve only this tool or permission; repeat for more (default: all that wait).
+        #[arg(long = "tool", visible_alias = "permission", value_name = "TOOL")]
         tools: Vec<String>,
+        /// For a service you connected more than once: the connection to use.
+        #[arg(long)]
+        connection: Option<String>,
         /// Optional note for the requester.
         #[arg(long, default_value = "")]
         note: String,
@@ -685,9 +769,12 @@ pub enum RequestCommand {
     Reject {
         /// Request ID from request ls or the Ting.
         id: String,
-        /// Reject only this tool; repeat for more (default: every waiting tool).
-        #[arg(long = "tool", value_name = "TOOL")]
+        /// Reject only this tool or permission; repeat for more (default: all that wait).
+        #[arg(long = "tool", visible_alias = "permission", value_name = "TOOL")]
         tools: Vec<String>,
+        /// Also refuse whatever this account asks later, until you give it access yourself.
+        #[arg(long)]
+        block: bool,
         /// Optional note for the requester.
         #[arg(long, default_value = "")]
         note: String,

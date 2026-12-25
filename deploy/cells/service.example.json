@@ -14,6 +14,6 @@
     "CONNECT_APP_ID": "silicon-connect",
     "CONNECT_PUBLIC_URL": "https://api.connect.teamofsilicons.com",
     "CONNECT_WEB_URL": "https://connect.teamofsilicons.com",
-    "CONNECT_REVIEWERS": "REPLACE_WITH_THE_REVIEWERS_ACCOUNTS_UUIDS"
+    "CONNECT_ADMINS": "REPLACE_WITH_THE_ADMINS_ACCOUNTS_UUIDS"
   }
 }

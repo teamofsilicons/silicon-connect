@@ -882,7 +882,7 @@ async fn an_organization_gives_teams_members_and_managers_exactly_their_rights()
 async fn a_public_release_shows_exactly_what_was_reviewed() {
     let f = fixture_with(|c| {
         c.upstream_origins.insert(c.accounts_url.clone());
-        c.reviewers.insert("Rae".into());
+        c.admins.insert("Rae".into());
     })
     .await;
     for (uuid, id) in [("Ada", "c:ada"), ("Bob", "c:bob"), ("Rae", "c:rae")] {

@@ -1,0 +1,4691 @@
+[
+ {
+  "slug": "gmail",
+  "name": "Gmail",
+  "description": "Search, read, draft, organize and send your Gmail.",
+  "category": "Email and calendar",
+  "source_url": "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server",
+  "url": "https://gmailmcp.googleapis.com/mcp/v1",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://accounts.google.com",
+  "setup": {
+   "url": "https://console.cloud.google.com/auth/clients/create",
+   "steps": [
+    "Create or pick a project in Google Cloud. For every service you want to offer, enable its normal API and its MCP API: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat, and the People API for contacts.",
+    "On the Branding and Audience pages choose External, and fill in the app name, support email, home page and privacy policy.",
+    "On the Data Access page add the scopes that the permissions of each service list (Admin, Services).",
+    "On Clients, create a client of the type Web application. Tick “Use this client for an AI-powered agent”: without it Google rejects the sign-ins. Add the callback address above.",
+    "Copy the client ID and secret here. Google Chat also needs a Chat app: Google Chat API, Manage, Configuration.",
+    "Submit the app for verification. Until Google approves it, only the test users you list can connect. Reading mail, Drive and Chat also needs a security assessment every year."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read email, drafts, labels and filters",
+    "tools": [
+     "get_message",
+     "get_thread",
+     "search_threads",
+     "get_draft",
+     "list_drafts",
+     "list_labels",
+     "list_filters"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/gmail.readonly"
+    ]
+   },
+   {
+    "id": "draft",
+    "name": "Draft",
+    "description": "Write and edit drafts without sending them",
+    "tools": [
+     "create_draft",
+     "update_draft"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/gmail.compose"
+    ]
+   },
+   {
+    "id": "organize",
+    "name": "Organize",
+    "description": "Label mail, mark it as spam, and move it to or out of the trash",
+    "tools": [
+     "label_message",
+     "label_thread",
+     "unlabel_message",
+     "unlabel_thread",
+     "update_message_labels",
+     "create_label",
+     "update_label",
+     "apply_sensitive_message_label",
+     "apply_sensitive_thread_label",
+     "mark_message_spam",
+     "mark_thread_spam",
+     "unmark_message_spam",
+     "unmark_thread_spam",
+     "trash_message",
+     "trash_thread",
+     "untrash_message",
+     "untrash_thread"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/gmail.modify"
+    ]
+   },
+   {
+    "id": "filters",
+    "name": "Create filters",
+    "description": "Set up rules that act on new email automatically",
+    "tools": [
+     "create_filter"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/gmail.settings.basic"
+    ]
+   },
+   {
+    "id": "send",
+    "name": "Send",
+    "description": "Send, reply to and forward email as you",
+    "tools": [
+     "send_message",
+     "reply",
+     "forward"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/gmail.modify"
+    ]
+   }
+  ],
+  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now. The access for drafts also permits sending at Google, so Connect itself blocks the send tools when Send is off."
+ },
+ {
+  "slug": "google-calendar",
+  "name": "Google Calendar",
+  "description": "See your schedule, find free time, and create or change events.",
+  "category": "Email and calendar",
+  "source_url": "https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server",
+  "url": "https://calendarmcp.googleapis.com/mcp/v1",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://accounts.google.com",
+  "setup": {
+   "url": "https://console.cloud.google.com/auth/clients/create",
+   "steps": [
+    "Create or pick a project in Google Cloud. For every service you want to offer, enable its normal API and its MCP API: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat, and the People API for contacts.",
+    "On the Branding and Audience pages choose External, and fill in the app name, support email, home page and privacy policy.",
+    "On the Data Access page add the scopes that the permissions of each service list (Admin, Services).",
+    "On Clients, create a client of the type Web application. Tick “Use this client for an AI-powered agent”: without it Google rejects the sign-ins. Add the callback address above.",
+    "Copy the client ID and secret here. Google Chat also needs a Chat app: Google Chat API, Manage, Configuration.",
+    "Submit the app for verification. Until Google approves it, only the test users you list can connect. Reading mail, Drive and Chat also needs a security assessment every year."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "See calendars and events and find free time",
+    "tools": [
+     "list_events",
+     "get_event",
+     "search_events",
+     "list_calendars",
+     "suggest_time"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/calendar.events.readonly",
+     "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+     "https://www.googleapis.com/auth/calendar.events.freebusy"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Create and change events",
+    "description": "Add events, change them and answer invitations",
+    "tools": [
+     "create_event",
+     "update_event",
+     "respond_to_event"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/calendar.events"
+    ]
+   },
+   {
+    "id": "delete",
+    "name": "Delete events",
+    "description": "Remove events from your calendar",
+    "tools": [
+     "delete_event"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/calendar.events"
+    ]
+   }
+  ],
+  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now."
+ },
+ {
+  "slug": "google-drive",
+  "name": "Google Drive",
+  "description": "Find and read your Drive files, and create, update or share files.",
+  "category": "Files and notes",
+  "source_url": "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server",
+  "url": "https://drivemcp.googleapis.com/mcp/v1",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://accounts.google.com",
+  "setup": {
+   "url": "https://console.cloud.google.com/auth/clients/create",
+   "steps": [
+    "Create or pick a project in Google Cloud. For every service you want to offer, enable its normal API and its MCP API: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat, and the People API for contacts.",
+    "On the Branding and Audience pages choose External, and fill in the app name, support email, home page and privacy policy.",
+    "On the Data Access page add the scopes that the permissions of each service list (Admin, Services).",
+    "On Clients, create a client of the type Web application. Tick “Use this client for an AI-powered agent”: without it Google rejects the sign-ins. Add the callback address above.",
+    "Copy the client ID and secret here. Google Chat also needs a Chat app: Google Chat API, Manage, Configuration.",
+    "Submit the app for verification. Until Google approves it, only the test users you list can connect. Reading mail, Drive and Chat also needs a security assessment every year."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read files, folders and their history",
+    "tools": [
+     "search_files",
+     "read_file_content",
+     "download_file_content",
+     "get_file_metadata",
+     "get_file_permissions",
+     "get_shared_drive_metadata",
+     "list_file_revisions",
+     "list_recent_files",
+     "list_shared_drives"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/drive.readonly"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Create and edit",
+    "description": "Create, copy and update files, and answer comments",
+    "tools": [
+     "create_file",
+     "copy_file",
+     "update_file",
+     "upload_file_revision",
+     "add_comment_reply",
+     "resolve_comment_thread"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/drive.file"
+    ]
+   },
+   {
+    "id": "share",
+    "name": "Share",
+    "description": "Share files with other people and ask for access",
+    "tools": [
+     "share_file",
+     "request_access"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/drive.file"
+    ]
+   },
+   {
+    "id": "delete",
+    "name": "Move to trash",
+    "description": "Move files to the trash",
+    "tools": [
+     "trash_file"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/drive.file"
+    ]
+   }
+  ],
+  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now. Editing, sharing and deleting only reach files that Connect created or that the person opened with it. Any other file needs the full drive scope."
+ },
+ {
+  "slug": "notion",
+  "name": "Notion",
+  "description": "Search, read, write and organize pages, databases and comments in your workspace.",
+  "category": "Files and notes",
+  "source_url": "https://developers.notion.com/guides/mcp/overview",
+  "url": "https://mcp.notion.com/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read pages, databases, comments, files and past versions",
+    "tools": [
+     "notion-ai-search",
+     "notion-connector-search",
+     "notion-search",
+     "notion-fetch",
+     "notion-get-comments",
+     "notion-get-suggested-edit",
+     "notion-get-file-content",
+     "notion-get-file-download-urls",
+     "notion-download-attachment",
+     "notion-get-groups",
+     "notion-get-self",
+     "notion-get-teams",
+     "notion-get-users",
+     "notion-get-tool-access",
+     "notion-get-version-changes",
+     "notion-view-version",
+     "notion-list-page-backlinks",
+     "notion-list-pages",
+     "notion-query-data-sources",
+     "notion-query-meeting-notes",
+     "notion-get-async-task",
+     "notion-get-enabled-skills",
+     "notion-download-skill",
+     "notion-memory-search"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "comment",
+    "name": "Comment",
+    "description": "Write comments and reactions, and suggest edits for others to accept",
+    "tools": [
+     "notion-create-comment",
+     "notion-update-comment",
+     "notion-set-comment-reaction",
+     "notion-set-discussion-resolved",
+     "notion-create-suggested-edit"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Create, change, move and restore pages, databases, folders and files",
+    "tools": [
+     "notion-create-attachment",
+     "notion-create-database",
+     "notion-create-file-upload",
+     "notion-create-folder",
+     "notion-create-pages",
+     "notion-create-view",
+     "notion-duplicate-page",
+     "notion-move-pages",
+     "notion-resolve-suggested-edit",
+     "notion-restore-pages",
+     "notion-restore-version",
+     "notion-update-data-source",
+     "notion-update-folder",
+     "notion-update-page",
+     "notion-update-view",
+     "notion-create-meeting-note",
+     "notion-link-meeting-note-to-calendar-event",
+     "notion-convert-to-meetings-database",
+     "notion-convert-page-to-skill",
+     "notion-upload-skill",
+     "notion-update-enabled-skills"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "calendar",
+    "name": "Calendar",
+    "description": "See, create, change and cancel Notion Calendar events",
+    "tools": [
+     "notion-calendar-list-calendar-resources",
+     "notion-calendar-list-calendars",
+     "notion-calendar-list-contacts",
+     "notion-calendar-list-coworkers-events",
+     "notion-calendar-list-events",
+     "notion-calendar-create-events",
+     "notion-calendar-update-events",
+     "notion-calendar-cancel-events"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete pages, databases and comments",
+    "tools": [
+     "notion-delete-pages",
+     "notion-delete-databases",
+     "notion-delete-comment"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "notion-search-agents",
+   "notion-search-sessions",
+   "notion-query-sessions",
+   "notion-list-session-events",
+   "notion-read-session-event",
+   "notion-get-session-status",
+   "notion-wait-session",
+   "notion-spawn-session",
+   "notion-send-message-to-session",
+   "notion-stop-session"
+  ],
+  "note": "Notion shows only the tools the person's plan allows; some need a Business or Enterprise plan. Notion has no per-action sign-in permissions, so the groups are enforced only by the tool list. The ungrouped tools start and control Notion's own AI agents."
+ },
+ {
+  "slug": "slack",
+  "name": "Slack",
+  "description": "Search and read Slack, send messages, and manage canvases and lists.",
+  "category": "Chat and meetings",
+  "source_url": "https://docs.slack.dev/ai/slack-mcp-server/",
+  "url": "https://mcp.slack.com/mcp",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://mcp.slack.com",
+  "setup": {
+   "url": "https://api.slack.com/apps",
+   "steps": [
+    "Create a new app from scratch in your own workspace.",
+    "Under Agents in the sidebar, turn on Slack Model Context Protocol (MCP) Server.",
+    "Under OAuth & Permissions, add the redirect address the callback address above and the user token scopes for the groups you will offer.",
+    "Copy the client ID and client secret from Basic Information into Connect. At this point it works only inside your own workspace.",
+    "To let other workspaces connect, submit the app to the Slack Marketplace and pass review. Unlisted apps cannot use this server."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read public channels",
+    "description": "Search and read public channels, people, files, canvases and lists",
+    "tools": [
+     "slack_search_public",
+     "slack_search_channels",
+     "slack_search_users",
+     "slack_search_emojis",
+     "slack_read_channel",
+     "slack_read_thread",
+     "slack_read_canvas",
+     "slack_read_file",
+     "slack_read_list",
+     "slack_read_user_profile",
+     "slack_get_reactions",
+     "slack_list_channel_members",
+     "slack_list_user_channels",
+     "slack_list_pins",
+     "slack_list_todos"
+    ],
+    "scopes": [
+     "search:read.public",
+     "search:read.users",
+     "search:read.files",
+     "emoji:read",
+     "channels:history",
+     "channels:read",
+     "canvases:read",
+     "files:read",
+     "lists:read",
+     "users:read",
+     "users:read.email",
+     "reactions:read",
+     "pins:read",
+     "todos:read"
+    ]
+   },
+   {
+    "id": "read-private",
+    "name": "Read private messages",
+    "description": "Search and read private channels and direct messages",
+    "tools": [
+     "slack_search_public_and_private",
+     "slack_read_channel",
+     "slack_read_thread",
+     "slack_list_channel_members",
+     "slack_list_user_channels"
+    ],
+    "scopes": [
+     "search:read.private",
+     "search:read.mpim",
+     "search:read.im",
+     "groups:history",
+     "mpim:history",
+     "im:history",
+     "groups:read",
+     "mpim:read",
+     "im:read"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Create and edit",
+    "description": "Make canvases, lists and to-dos, react, pin and upload files",
+    "tools": [
+     "slack_create_canvas",
+     "slack_update_canvas",
+     "slack_create_list",
+     "slack_update_list",
+     "slack_add_list_record",
+     "slack_update_list_record",
+     "slack_create_todo",
+     "slack_update_todo",
+     "slack_add_reaction",
+     "slack_pin_message",
+     "slack_unpin_message",
+     "slack_get_file_upload_url",
+     "slack_complete_file_upload"
+    ],
+    "scopes": [
+     "canvases:read",
+     "canvases:write",
+     "lists:read",
+     "lists:write",
+     "todos:write",
+     "reactions:write",
+     "pins:write",
+     "files:write"
+    ]
+   },
+   {
+    "id": "send",
+    "name": "Send messages",
+    "description": "Send and schedule messages as you",
+    "tools": [
+     "slack_send_message",
+     "slack_schedule_message"
+    ],
+    "scopes": [
+     "chat:write"
+    ]
+   },
+   {
+    "id": "create-conversations",
+    "name": "Start conversations",
+    "description": "Create channels and direct message groups",
+    "tools": [
+     "slack_create_conversation"
+    ],
+    "scopes": [
+     "channels:write",
+     "groups:write",
+     "im:write",
+     "mpim:write"
+    ]
+   }
+  ],
+  "note": "NOT READY FOR THE PUBLIC: only Slack Marketplace apps and apps used inside one workspace may use this server. Slack's Marketplace rules refuse apps that offer only an MCP connection without real features inside Slack, and ask for existing usage first (10 active workspaces or 20 monthly users). Slack names only slack_get_file_upload_url and slack_complete_file_upload on its MCP page; the other 30 names come from the matching action names in Slack's audit log reference, so check them against the live tool list. Slack also describes tools for drafting messages and for Salesforce records without publishing their names. Uploading a file can also post it to a channel."
+ },
+ {
+  "slug": "microsoft-365",
+  "name": "Microsoft 365",
+  "description": "Outlook mail and calendar, Teams, OneDrive and SharePoint, with a work or school account.",
+  "category": "Email and calendar",
+  "source_url": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview",
+  "url": "https://workiq.svc.cloud.microsoft/mcp",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://login.microsoftonline.com/organizations/v2.0",
+  "setup": {
+   "url": "https://entra.microsoft.com/",
+   "steps": [
+    "In Entra ID > App registrations, register an app that accepts accounts in any organizational directory (multitenant).",
+    "Add a Web redirect address: the callback address above, then create a client secret and copy it with the application (client) ID.",
+    "Under API permissions add the Work IQ delegated permissions WorkIQ.Read, WorkIQ.Act and WorkIQAgent.Ask. If Work IQ is not listed, enable it in your tenant first.",
+    "Each customer's Global Administrator must turn on Work IQ, grant consent to your app, and set up usage-based billing (Copilot Credits) for the people who will use it.",
+    "Each customer's administrator must also change the Work IQ policy to allow writing, because creating, changing, deleting and sending are blocked by default."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read anything you can open in Microsoft 365",
+    "tools": [
+     "fetch",
+     "fetch_blob",
+     "call_function",
+     "get_schema",
+     "search_paths"
+    ],
+    "scopes": [
+     "api://workiq.svc.cloud.microsoft/WorkIQ.Read"
+    ]
+   },
+   {
+    "id": "ask",
+    "name": "Ask Copilot",
+    "description": "Ask Microsoft 365 Copilot and its agents questions",
+    "tools": [
+     "ask",
+     "retrieve",
+     "list_agents"
+    ],
+    "scopes": [
+     "api://workiq.svc.cloud.microsoft/WorkIQAgent.Ask"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Create and edit",
+    "description": "Create and change items anywhere in Microsoft 365",
+    "tools": [
+     "create_entity",
+     "update_entity"
+    ],
+    "scopes": [
+     "api://workiq.svc.cloud.microsoft/WorkIQ.Act"
+    ]
+   },
+   {
+    "id": "send",
+    "name": "Send and act",
+    "description": "Send messages and take other actions as you",
+    "tools": [
+     "do_action"
+    ],
+    "scopes": [
+     "api://workiq.svc.cloud.microsoft/WorkIQ.Act"
+    ]
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete items anywhere in Microsoft 365",
+    "tools": [
+     "delete_entity"
+    ],
+    "scopes": [
+     "api://workiq.svc.cloud.microsoft/WorkIQ.Act"
+    ]
+   }
+  ],
+  "note": "Work or school accounts only: outlook.com, hotmail.com and live.com accounts cannot sign in. Microsoft has one server for all of Microsoft 365, so Outlook, Teams, OneDrive and SharePoint cannot be separated: every tool takes a path. Each customer’s administrator must turn on Work IQ, grant consent, pay by use (Copilot Credits) and allow writing, which is off at first. Microsoft does not publish which permission each tool needs. Sign-in was never tested: try it yourself before you add it."
+ },
+ {
+  "slug": "github",
+  "name": "GitHub",
+  "description": "Read and change repositories, issues, pull requests and workflows.",
+  "category": "Code and data",
+  "source_url": "https://github.com/github/github-mcp-server",
+  "url": "https://api.githubcopilot.com/mcp/x/all",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://github.com/login/oauth",
+  "setup": {
+   "url": "https://github.com/settings/applications/new",
+   "steps": [
+    "Create the OAuth app, best under your company account (Organization settings, Developer settings, OAuth Apps).",
+    "Enter a name and homepage, and set the authorization callback URL to the callback address above.",
+    "Select Register application, then Generate a new client secret.",
+    "Copy the client ID and client secret into Silicon Connect. No review is needed, but customers' company owners may have to approve the app."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read code, issues, pull requests, projects and alerts",
+    "tools": [
+     "actions_get",
+     "actions_list",
+     "get_job_logs",
+     "get_code_quality_finding",
+     "list_code_quality_findings",
+     "get_code_scanning_alert",
+     "list_code_scanning_alerts",
+     "get_me",
+     "get_team_members",
+     "get_teams",
+     "get_dependabot_alert",
+     "list_dependabot_alerts",
+     "get_discussion",
+     "get_discussion_comments",
+     "list_discussion_categories",
+     "list_discussions",
+     "get_gist",
+     "list_gists",
+     "get_repository_tree",
+     "get_label",
+     "issue_read",
+     "list_issue_fields",
+     "list_issue_types",
+     "list_issues",
+     "search_issues",
+     "list_label",
+     "get_notification_details",
+     "list_notifications",
+     "search_orgs",
+     "projects_get",
+     "projects_list",
+     "list_pull_requests",
+     "pull_request_read",
+     "search_pull_requests",
+     "get_commit",
+     "get_file_blame",
+     "get_file_contents",
+     "get_latest_release",
+     "get_release_by_tag",
+     "get_tag",
+     "list_branches",
+     "list_commits",
+     "list_releases",
+     "list_repository_collaborators",
+     "list_tags",
+     "search_code",
+     "search_commits",
+     "search_repositories",
+     "get_secret_scanning_alert",
+     "list_secret_scanning_alerts",
+     "get_global_security_advisory",
+     "list_global_security_advisories",
+     "list_org_repository_security_advisories",
+     "list_repository_security_advisories",
+     "list_starred_repositories",
+     "search_users",
+     "get_copilot_space",
+     "list_copilot_spaces",
+     "github_support_docs_search"
+    ],
+    "scopes": [
+     "notifications",
+     "read:org",
+     "read:project",
+     "repo",
+     "security_events"
+    ]
+   },
+   {
+    "id": "comment",
+    "name": "Comment and review",
+    "description": "Comment on issues and review pull requests",
+    "tools": [
+     "add_issue_comment",
+     "update_issue_comment",
+     "discussion_comment_write",
+     "add_comment_to_pending_review",
+     "add_reply_to_pull_request_comment",
+     "pull_request_review_write",
+     "request_copilot_review"
+    ],
+    "scopes": [
+     "repo"
+    ]
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Change code, issues, pull requests, projects and gists",
+    "tools": [
+     "create_branch",
+     "create_or_update_file",
+     "create_repository",
+     "fork_repository",
+     "push_files",
+     "issue_write",
+     "sub_issue_write",
+     "update_issue_status",
+     "label_write",
+     "create_pull_request",
+     "update_pull_request",
+     "update_pull_request_branch",
+     "projects_write",
+     "create_gist",
+     "update_gist"
+    ],
+    "scopes": [
+     "gist",
+     "project",
+     "repo",
+     "workflow"
+    ]
+   },
+   {
+    "id": "run",
+    "name": "Merge and run",
+    "description": "Merge pull requests, run workflows, assign Copilot and close alerts",
+    "tools": [
+     "merge_pull_request",
+     "actions_run_trigger",
+     "assign_copilot_to_issue",
+     "assign_copilot_to_issue_with_intent",
+     "create_pull_request_with_copilot",
+     "update_code_scanning_alert",
+     "update_dependabot_alert",
+     "update_secret_scanning_alert"
+    ],
+    "scopes": [
+     "repo",
+     "security_events"
+    ]
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete files and whole repositories",
+    "tools": [
+     "delete_file",
+     "delete_repository"
+    ],
+    "scopes": [
+     "delete_repo",
+     "repo",
+     "workflow"
+    ]
+   }
+  ],
+  "ungrouped": [
+   "custom_properties_read",
+   "custom_properties_write",
+   "repository_ruleset_read",
+   "create_repository_ruleset",
+   "ui_get",
+   "dismiss_notification",
+   "manage_notification_subscription",
+   "manage_repository_notification_subscription",
+   "mark_all_notifications_read",
+   "star_repository",
+   "unstar_repository"
+  ],
+  "note": "The address ending in /x/all lists every tool; the plain address https://api.githubcopilot.com/mcp/ lists only the basic set. GitHub has no read-only permission for private code: repo also allows writing, so read-only access is enforced only by the tool list, or by the address ending in /x/all/readonly. A company may have to approve the app before its private code can be reached. delete_repository needs the extra delete_repo permission. Copilot tools need a Copilot plan."
+ },
+ {
+  "slug": "linear",
+  "name": "Linear",
+  "description": "Find, create and update issues, projects and comments.",
+  "category": "Tasks and projects",
+  "source_url": "https://linear.app/docs/mcp",
+  "url": "https://mcp.linear.app/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read issues, projects, documents and comments",
+    "tools": [
+     "list_issues",
+     "get_issue",
+     "list_my_issues",
+     "list_comments",
+     "list_cycles",
+     "list_documents",
+     "get_document",
+     "list_issue_labels",
+     "list_issue_statuses",
+     "get_issue_status",
+     "list_milestones",
+     "get_milestone",
+     "list_project_labels",
+     "list_projects",
+     "get_project",
+     "list_teams",
+     "get_team",
+     "list_users",
+     "get_user",
+     "list_initiatives",
+     "get_initiative",
+     "get_status_updates",
+     "get_attachment",
+     "extract_images",
+     "list_diffs",
+     "get_diff",
+     "get_diff_threads",
+     "search_documentation"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "comment",
+    "name": "Comment",
+    "description": "Write comments and project updates",
+    "tools": [
+     "save_comment",
+     "create_comment",
+     "save_status_update"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Create and change issues, projects and documents",
+    "tools": [
+     "save_issue",
+     "create_issue",
+     "update_issue",
+     "save_project",
+     "create_project",
+     "update_project",
+     "save_milestone",
+     "save_initiative",
+     "create_document",
+     "update_document",
+     "save_document",
+     "create_issue_label",
+     "create_attachment"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete comments, updates and attachments",
+    "tools": [
+     "delete_comment",
+     "delete_attachment",
+     "delete_status_update"
+    ],
+    "scopes": []
+   }
+  ],
+  "note": "Linear does not publish its tool names. These come from public catalogs that list its server; compare them with a real connection."
+ },
+ {
+  "slug": "google-docs",
+  "name": "Google Docs",
+  "description": "Read your Google Docs and write or edit their text.",
+  "category": "Files and notes",
+  "source_url": "https://developers.google.com/workspace/docs/api/guides/configure-mcp-server",
+  "url": "https://docsmcp.googleapis.com/mcp/v1",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://accounts.google.com",
+  "setup": {
+   "url": "https://console.cloud.google.com/auth/clients/create",
+   "steps": [
+    "Create or pick a project in Google Cloud. For every service you want to offer, enable its normal API and its MCP API: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat, and the People API for contacts.",
+    "On the Branding and Audience pages choose External, and fill in the app name, support email, home page and privacy policy.",
+    "On the Data Access page add the scopes that the permissions of each service list (Admin, Services).",
+    "On Clients, create a client of the type Web application. Tick “Use this client for an AI-powered agent”: without it Google rejects the sign-ins. Add the callback address above.",
+    "Copy the client ID and secret here. Google Chat also needs a Chat app: Google Chat API, Manage, Configuration.",
+    "Submit the app for verification. Until Google approves it, only the test users you list can connect. Reading mail, Drive and Chat also needs a security assessment every year."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Read a document",
+    "tools": [
+     "read_doc"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/documents.readonly"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Edit",
+    "description": "Change the text and layout of a document",
+    "tools": [
+     "update_doc"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/documents"
+    ]
+   }
+  ],
+  "note": "It cannot search for documents or create new ones; pair it with Google Drive. Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now."
+ },
+ {
+  "slug": "google-sheets",
+  "name": "Google Sheets",
+  "description": "Read your spreadsheets and add, change or clear their contents.",
+  "category": "Files and notes",
+  "source_url": "https://developers.google.com/workspace/sheets/api/guides/configure-mcp-server",
+  "url": "https://sheetsmcp.googleapis.com/mcp/v1",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://accounts.google.com",
+  "setup": {
+   "url": "https://console.cloud.google.com/auth/clients/create",
+   "steps": [
+    "Create or pick a project in Google Cloud. For every service you want to offer, enable its normal API and its MCP API: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat, and the People API for contacts.",
+    "On the Branding and Audience pages choose External, and fill in the app name, support email, home page and privacy policy.",
+    "On the Data Access page add the scopes that the permissions of each service list (Admin, Services).",
+    "On Clients, create a client of the type Web application. Tick “Use this client for an AI-powered agent”: without it Google rejects the sign-ins. Add the callback address above.",
+    "Copy the client ID and secret here. Google Chat also needs a Chat app: Google Chat API, Manage, Configuration.",
+    "Submit the app for verification. Until Google approves it, only the test users you list can connect. Reading mail, Drive and Chat also needs a security assessment every year."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Read cells and spreadsheet details",
+    "tools": [
+     "get_values",
+     "get_spreadsheet"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/spreadsheets.readonly"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Edit",
+    "description": "Add and change values, formulas, rows and sheets",
+    "tools": [
+     "append_values",
+     "update_values",
+     "update_formulas",
+     "update_spreadsheet",
+     "insert_dimension",
+     "copy_sheet_to_another_spreadsheet"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/spreadsheets"
+    ]
+   },
+   {
+    "id": "clear",
+    "name": "Clear cells",
+    "description": "Erase the values in cells",
+    "tools": [
+     "batch_clear_values"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/spreadsheets"
+    ]
+   }
+  ],
+  "note": "It cannot search for spreadsheets; pair it with Google Drive. Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now."
+ },
+ {
+  "slug": "google-slides",
+  "name": "Google Slides",
+  "description": "Read your presentations and change their slides.",
+  "category": "Files and notes",
+  "source_url": "https://developers.google.com/workspace/slides/api/guides/configure-mcp-server",
+  "url": "https://slidesmcp.googleapis.com/mcp/v1",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://accounts.google.com",
+  "setup": {
+   "url": "https://console.cloud.google.com/auth/clients/create",
+   "steps": [
+    "Create or pick a project in Google Cloud. For every service you want to offer, enable its normal API and its MCP API: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat, and the People API for contacts.",
+    "On the Branding and Audience pages choose External, and fill in the app name, support email, home page and privacy policy.",
+    "On the Data Access page add the scopes that the permissions of each service list (Admin, Services).",
+    "On Clients, create a client of the type Web application. Tick “Use this client for an AI-powered agent”: without it Google rejects the sign-ins. Add the callback address above.",
+    "Copy the client ID and secret here. Google Chat also needs a Chat app: Google Chat API, Manage, Configuration.",
+    "Submit the app for verification. Until Google approves it, only the test users you list can connect. Reading mail, Drive and Chat also needs a security assessment every year."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Read presentations and see their slides",
+    "tools": [
+     "read_presentation",
+     "read_slide_page",
+     "read_slide_page_thumbnail"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/presentations.readonly"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Edit",
+    "description": "Change slides, text and pictures",
+    "tools": [
+     "update_presentation"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/presentations"
+    ]
+   }
+  ],
+  "note": "It cannot search for presentations or create new ones; pair it with Google Drive. Tool names were read from the live server."
+ },
+ {
+  "slug": "google-tasks",
+  "name": "Google Tasks",
+  "description": "See your to-dos, add new ones and check them off.",
+  "category": "Tasks and projects",
+  "source_url": "https://developers.google.com/workspace/tasks/guides/configure-mcp-server",
+  "url": "https://tasksmcp.googleapis.com/mcp/v1",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://accounts.google.com",
+  "setup": {
+   "url": "https://console.cloud.google.com/auth/clients/create",
+   "steps": [
+    "Create or pick a project in Google Cloud. For every service you want to offer, enable its normal API and its MCP API: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat, and the People API for contacts.",
+    "On the Branding and Audience pages choose External, and fill in the app name, support email, home page and privacy policy.",
+    "On the Data Access page add the scopes that the permissions of each service list (Admin, Services).",
+    "On Clients, create a client of the type Web application. Tick “Use this client for an AI-powered agent”: without it Google rejects the sign-ins. Add the callback address above.",
+    "Copy the client ID and secret here. Google Chat also needs a Chat app: Google Chat API, Manage, Configuration.",
+    "Submit the app for verification. Until Google approves it, only the test users you list can connect. Reading mail, Drive and Chat also needs a security assessment every year."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "See your task lists and tasks",
+    "tools": [
+     "list_task_lists",
+     "list_tasks",
+     "get_task"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/tasks.readonly"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Add and change",
+    "description": "Add, change, move and complete tasks and lists",
+    "tools": [
+     "create_task",
+     "update_task",
+     "move_task",
+     "complete_task",
+     "uncomplete_task",
+     "undelete_task",
+     "create_task_list",
+     "update_task_list"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/tasks"
+    ]
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete tasks",
+    "tools": [
+     "delete_task"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/tasks"
+    ]
+   }
+  ],
+  "note": "Tool names were read from the live server."
+ },
+ {
+  "slug": "google-contacts",
+  "name": "Google Contacts",
+  "description": "Look up people in your contacts and your work directory.",
+  "category": "Chat and meetings",
+  "source_url": "https://developers.google.com/people/v1/configure-mcp-server",
+  "url": "https://people.googleapis.com/mcp/v1",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://accounts.google.com",
+  "setup": {
+   "url": "https://console.cloud.google.com/auth/clients/create",
+   "steps": [
+    "Create or pick a project in Google Cloud. For every service you want to offer, enable its normal API and its MCP API: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat, and the People API for contacts.",
+    "On the Branding and Audience pages choose External, and fill in the app name, support email, home page and privacy policy.",
+    "On the Data Access page add the scopes that the permissions of each service list (Admin, Services).",
+    "On Clients, create a client of the type Web application. Tick “Use this client for an AI-powered agent”: without it Google rejects the sign-ins. Add the callback address above.",
+    "Copy the client ID and secret here. Google Chat also needs a Chat app: Google Chat API, Manage, Configuration.",
+    "Submit the app for verification. Until Google approves it, only the test users you list can connect. Reading mail, Drive and Chat also needs a security assessment every year."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "profile",
+    "name": "Your profile",
+    "description": "See your own name and profile",
+    "tools": [
+     "get_user_profile"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/userinfo.profile"
+    ]
+   },
+   {
+    "id": "contacts",
+    "name": "Your contacts",
+    "description": "Search the contacts you have saved",
+    "tools": [
+     "search_contacts"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/contacts.readonly"
+    ]
+   },
+   {
+    "id": "directory",
+    "name": "Work directory",
+    "description": "Search the people in your organization",
+    "tools": [
+     "search_directory_people"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/directory.readonly"
+    ]
+   }
+  ],
+  "note": "Read only: Google offers no tool to change contacts. The work directory only has results for work accounts."
+ },
+ {
+  "slug": "google-chat",
+  "name": "Google Chat",
+  "description": "Read your Google Chat conversations and send messages.",
+  "category": "Chat and meetings",
+  "source_url": "https://developers.google.com/workspace/chat/api/guides/configure-mcp-server",
+  "url": "https://chatmcp.googleapis.com/mcp/v1",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://accounts.google.com",
+  "setup": {
+   "url": "https://console.cloud.google.com/auth/clients/create",
+   "steps": [
+    "Create or pick a project in Google Cloud. For every service you want to offer, enable its normal API and its MCP API: Gmail, Calendar, Drive, Docs, Sheets, Slides, Tasks, Chat, and the People API for contacts.",
+    "On the Branding and Audience pages choose External, and fill in the app name, support email, home page and privacy policy.",
+    "On the Data Access page add the scopes that the permissions of each service list (Admin, Services).",
+    "On Clients, create a client of the type Web application. Tick “Use this client for an AI-powered agent”: without it Google rejects the sign-ins. Add the callback address above.",
+    "Copy the client ID and secret here. Google Chat also needs a Chat app: Google Chat API, Manage, Configuration.",
+    "Submit the app for verification. Until Google approves it, only the test users you list can connect. Reading mail, Drive and Chat also needs a security assessment every year."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read conversations, messages and member lists",
+    "tools": [
+     "list_messages",
+     "search_messages",
+     "search_conversations",
+     "list_memberships"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/chat.messages.readonly",
+     "https://www.googleapis.com/auth/chat.spaces.readonly",
+     "https://www.googleapis.com/auth/chat.memberships.readonly",
+     "https://www.googleapis.com/auth/chat.users.readstate.readonly"
+    ]
+   },
+   {
+    "id": "status",
+    "name": "Read status and notifications",
+    "description": "Mark chats read or unread and change your notifications",
+    "tools": [
+     "mark_as_read",
+     "mark_as_unread",
+     "get_notification_settings",
+     "update_notification_settings"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/chat.users.readstate",
+     "https://www.googleapis.com/auth/chat.users.spacesettings"
+    ]
+   },
+   {
+    "id": "send",
+    "name": "Send messages",
+    "description": "Send messages and add reactions as you",
+    "tools": [
+     "send_message",
+     "add_reaction"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/chat.messages.create",
+     "https://www.googleapis.com/auth/chat.messages.reactions.create"
+    ]
+   },
+   {
+    "id": "manage",
+    "name": "Manage conversations",
+    "description": "Start conversations and add or remove people",
+    "tools": [
+     "create_conversation",
+     "add_membership",
+     "update_membership",
+     "remove_membership"
+    ],
+    "scopes": [
+     "https://www.googleapis.com/auth/chat.spaces.create",
+     "https://www.googleapis.com/auth/chat.memberships"
+    ]
+   }
+  ],
+  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now. Tools that write need a Chat app in the Google Cloud project."
+ },
+ {
+  "slug": "google-meet",
+  "name": "Google Meet",
+  "description": "Read what was said and decided in your Google Meet calls.",
+  "category": "Chat and meetings",
+  "auth": "oauth",
+  "note": "Google already answers at https://meetmcp.googleapis.com/mcp/v1, but on 25 December 2026 that server had no tools and no documentation. When it has, enter the address here."
+ },
+ {
+  "slug": "google-keep",
+  "name": "Google Keep",
+  "description": "Read and write your Google Keep notes.",
+  "category": "Files and notes",
+  "auth": "oauth",
+  "note": "Google already answers at https://keepmcp.googleapis.com/mcp/v1, but on 25 December 2026 that server had no tools and no documentation. When it has, enter the address here."
+ },
+ {
+  "slug": "figma",
+  "name": "Figma",
+  "description": "Read Figma designs and create or edit files from your instructions.",
+  "category": "Design and websites",
+  "source_url": "https://developers.figma.com/docs/figma-mcp-server/",
+  "url": "https://mcp.figma.com/mcp",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://api.figma.com",
+  "setup": {
+   "url": "https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/",
+   "steps": [
+    "Open the page and follow the waitlist link for developers who want to connect a new MCP client.",
+    "Fill in Figma's form for Silicon Connect, giving the redirect address the callback address above.",
+    "Wait for Figma to approve the app and add it to its MCP catalog. Figma publishes no timeline.",
+    "After approval, use the client details Figma gives you, or try automatic registration again."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Look at designs, comments, libraries and screenshots",
+    "tools": [
+     "get_design_context",
+     "get_metadata",
+     "get_screenshot",
+     "get_variable_defs",
+     "get_motion_context",
+     "get_figjam",
+     "get_comments",
+     "get_libraries",
+     "search_design_system",
+     "get_code_connect_map",
+     "get_code_connect_suggestions",
+     "get_context_for_code_connect",
+     "download_assets",
+     "export_video",
+     "list_generative_plugins",
+     "get_generative_plugin",
+     "list_shaders",
+     "list_file_shaders",
+     "get_shader",
+     "whoami"
+    ],
+    "scopes": [
+     "mcp:connect"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Create and edit",
+    "description": "Create files and add, change or delete things in your designs",
+    "tools": [
+     "use_figma",
+     "create_new_file",
+     "create_branch",
+     "save_file_version",
+     "upload_assets",
+     "generate_diagram",
+     "generate_figma_design",
+     "html_to_figma",
+     "send_code_to_figma",
+     "generate_image",
+     "generate_vector_illustration",
+     "set_comment_resolved_state",
+     "add_code_connect_map",
+     "send_code_connect_mappings",
+     "create_generative_plugin",
+     "update_generative_plugin",
+     "create_shader",
+     "update_shader"
+    ],
+    "scopes": [
+     "mcp:connect"
+    ]
+   },
+   {
+    "id": "weave",
+    "name": "Run Figma Weave",
+    "description": "Run Weave tools and models, which spend your Weave credits",
+    "tools": [
+     "weave_list_tools",
+     "weave_get_tool_inputs",
+     "weave_find_model",
+     "weave_get_tool_run_output",
+     "weave_get_model_run_output",
+     "weave_upload_asset",
+     "weave_run_tool",
+     "weave_run_model",
+     "weave_cancel_tool_run"
+    ],
+    "scopes": [
+     "mcp:connect"
+    ]
+   }
+  ],
+  "ungrouped": [
+   "send_feedback"
+  ],
+  "note": "Figma's server advertises automatic registration, but its documentation says only apps in the Figma MCP catalog can connect, so this needs approval first. Registration was not tried. Figma has one scope for everything, so Connect must block tools itself to enforce the groups. use_figma can delete as well as edit. generate_figma_design is only shown to some clients. There is no self-service app page. Approval is through the waitlist form https://form.asana.com/?k=kBG-ejRQTdY8x_H6a4vM3Q&d=10497086658021"
+ },
+ {
+  "slug": "canva",
+  "name": "Canva",
+  "description": "Find, create, edit, comment on and export your Canva designs.",
+  "category": "Design and websites",
+  "source_url": "https://www.canva.dev/docs/apps/mcp/",
+  "url": "https://api.canva.com/connect/v1/mcp",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://www.canva.com",
+  "setup": {
+   "url": "https://www.canva.com/developers/apps",
+   "steps": [
+    "Create an app and choose Anyone on Canva. This choice cannot be changed later.",
+    "Open Outside Canva, click Start integrating, and under Configuration turn on Canva MCP.",
+    "Under Credentials copy the client ID, click Generate secret and copy the secret. It is shown once.",
+    "Under Outside Canva > Redirect URLs add the callback address above.",
+    "Submit the app for Canva's review and release it so the public can connect. Canva may ask for a test login, a video demo and a questionnaire."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Find, read and export designs, templates, folders and comments",
+    "tools": [
+     "search-designs",
+     "get-design",
+     "get-design-pages",
+     "get-design-content",
+     "get-presenter-notes",
+     "get-export-formats",
+     "export-design",
+     "resolve-shortlink",
+     "search-folders",
+     "list-folder-items",
+     "get-assets",
+     "list-brand-kits",
+     "search-brand-templates",
+     "get-brand-template-dataset",
+     "get-design-dataset",
+     "list-comments",
+     "list-replies"
+    ],
+    "scopes": [
+     "design:meta:read",
+     "design:content:read",
+     "folder:read",
+     "asset:read",
+     "brandkit:read",
+     "brandtemplate:meta:read",
+     "brandtemplate:content:read",
+     "comment:read"
+    ]
+   },
+   {
+    "id": "comment",
+    "name": "Comment",
+    "description": "Add comments and reply to them",
+    "tools": [
+     "comment-on-design",
+     "reply-to-comment"
+    ],
+    "scopes": [
+     "comment:read",
+     "comment:write"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Create and edit",
+    "description": "Create, copy, resize and edit designs and images",
+    "tools": [
+     "generate-design",
+     "create-design",
+     "create-design-from-candidate",
+     "get-create-design-async-job",
+     "copy-design",
+     "merge-designs",
+     "resize-design",
+     "import-design-from-url",
+     "create-design-from-brand-template",
+     "create-brand-template-draft",
+     "autofill-design",
+     "upload-asset-from-url",
+     "create-upload-url",
+     "generate-image",
+     "get-generate-image-job",
+     "remove-background",
+     "separate-image-layers",
+     "get-separate-image-layers-job",
+     "start-editing-transaction",
+     "perform-editing-operations",
+     "commit-editing-transaction",
+     "cancel-editing-transaction",
+     "get-design-thumbnail"
+    ],
+    "scopes": [
+     "design:meta:read",
+     "design:content:read",
+     "design:content:write",
+     "asset:read",
+     "asset:write",
+     "brandtemplate:meta:read",
+     "brandtemplate:content:read",
+     "brandkit:read"
+    ]
+   },
+   {
+    "id": "organize",
+    "name": "Organize",
+    "description": "Create folders and move items between them",
+    "tools": [
+     "create-folder",
+     "move-item-to-folder"
+    ],
+    "scopes": [
+     "folder:read",
+     "folder:write"
+    ]
+   },
+   {
+    "id": "publish",
+    "name": "Publish templates",
+    "description": "Publish a design as a brand template for your team",
+    "tools": [
+     "publish-brand-template"
+    ],
+    "scopes": [
+     "brandtemplate:content:write"
+    ]
+   }
+  ],
+  "ungrouped": [
+   "help"
+  ],
+  "note": "Use this address, not https://mcp.canva.com/mcp: the older one advertises automatic registration but refuses apps Canva has not approved, while this one is documented for apps created in the Developer Portal. Canva documents the scope only for list-brand-kits and publish-brand-template; the other scopes are matched by name from the list the server publishes, so check them when connecting. Canva does not say plainly whether an app that is still in review can be used by others. Resizing, autofill, brand kits and brand templates need Canva Pro or higher. Approval is self-service now: create the app in the Developer Portal, then submit it for Canva's app review. No separate request for registration access is needed."
+ },
+ {
+  "slug": "atlassian",
+  "name": "Jira and Confluence",
+  "description": "Find and update Jira issues and Confluence pages (Atlassian).",
+  "category": "Tasks and projects",
+  "source_url": "https://github.com/atlassian/atlassian-mcp-server",
+  "url": "https://mcp.atlassian.com/v2/mcp?tools=all",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read Jira issues and Confluence pages",
+    "tools": [
+     "atlassianUserInfo",
+     "getAccessibleAtlassianResources",
+     "getContentFormatGuide",
+     "getJiraIssue",
+     "listJiraProjects",
+     "listJiraProjectIssueTypesMetadata",
+     "getJiraIssueTypeMetaWithFields",
+     "listJiraIssueTransitions",
+     "listJiraIssueLinkTypes",
+     "listJiraIssueRemoteIssueLinks",
+     "listJiraIssueWorklogs",
+     "lookupJiraAccountId",
+     "listJiraIssueAssignableUsers",
+     "listJiraIssueComments",
+     "listJiraIssueChangelogs",
+     "getJiraCurrentUser",
+     "getJiraUser",
+     "listJiraStatuses",
+     "listJiraProjectComponents",
+     "getJiraProjectVersions",
+     "getJiraProjectVersionRelatedWork",
+     "listJiraBoards",
+     "getJiraBoardConfig",
+     "getJiraBoardIssueData",
+     "getJiraBoardSprintData",
+     "listJiraBoardSprints",
+     "listJiraFilters",
+     "listJiraDashboards",
+     "getJiraEntityProperty",
+     "downloadJiraIssueAttachment",
+     "searchJiraIssuesUsingJql",
+     "getConfluenceContent",
+     "listConfluenceContent",
+     "listConfluenceSpaces",
+     "getConfluenceSpace",
+     "getConfluenceSpaceInstructions",
+     "getConfluencePersonalSpace",
+     "listConfluenceComments",
+     "getConfluenceComment",
+     "getConfluenceContentSuggestions",
+     "getConfluenceContentLabels",
+     "listConfluenceAvailableContentStatuses",
+     "listConfluenceContentVersions",
+     "getConfluenceContentVersion",
+     "diffConfluenceContentVersions",
+     "listConfluenceAttachments",
+     "getConfluenceAttachment",
+     "downloadConfluenceAttachment",
+     "exportConfluenceContent",
+     "getConfluenceContentPermissions",
+     "getConfluenceContentRestrictionState",
+     "getConfluencePublicLinkStatus",
+     "getConfluenceReactions",
+     "getConfluenceTask",
+     "listConfluenceTasks",
+     "listConfluenceTemplates",
+     "getConfluenceTemplate",
+     "resolveConfluenceContentMacros",
+     "getConfluenceMauiApp",
+     "getConfluenceApproval",
+     "getConfluenceContentAnalytics",
+     "searchConfluence"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "comment",
+    "name": "Comment",
+    "description": "Comment on issues and pages, react, suggest changes and log work",
+    "tools": [
+     "addOrEditJiraIssueComment",
+     "addOrEditJiraIssueWorklog",
+     "createConfluenceComment",
+     "updateConfluenceComment",
+     "updateConfluenceCommentResolution",
+     "addConfluenceContentSuggestions",
+     "addConfluenceReaction",
+     "removeConfluenceReaction"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Create and change issues, sprints, boards, pages and spaces",
+    "tools": [
+     "createJiraIssue",
+     "editJiraIssue",
+     "transitionJiraIssue",
+     "createJiraIssueLink",
+     "manageJiraProjectVersion",
+     "manageJiraProjectVersionRelatedWork",
+     "manageJiraSprint",
+     "createJiraBoard",
+     "watchJiraIssue",
+     "uploadAttachmentToJiraIssue",
+     "editJiraEntityProperty",
+     "createJiraIssueRemoteIssueLink",
+     "convertJiraIssueHierarchy",
+     "createConfluenceContent",
+     "updateConfluenceContent",
+     "createConfluenceSpace",
+     "setConfluenceSpaceInstructions",
+     "copyConfluenceContent",
+     "moveConfluenceContent",
+     "archiveConfluenceContent",
+     "unarchiveConfluenceContent",
+     "restoreConfluenceContentVersion",
+     "convertConfluenceContentMode",
+     "setConfluenceContentStatus",
+     "createConfluenceAttachment",
+     "addLabelsToConfluenceContent",
+     "completeConfluenceTask",
+     "reopenConfluenceTask",
+     "starConfluenceContent",
+     "unstarConfluenceContent",
+     "starConfluenceSpace",
+     "unstarConfluenceSpace",
+     "watchConfluenceContent",
+     "unwatchConfluenceContent",
+     "watchConfluenceSpace",
+     "unwatchConfluenceSpace",
+     "watchConfluenceLabel",
+     "unwatchConfluenceLabel",
+     "createConfluenceInfographicForPage",
+     "editConfluenceInfographicForPage",
+     "createConfluenceMauiApp",
+     "editConfluenceMauiApp",
+     "manageConfluenceApproval"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "admin",
+    "name": "Sharing and project setup",
+    "description": "Change who can see pages, public links, and Jira project settings",
+    "tools": [
+     "addConfluenceContentPermissions",
+     "removeConfluenceContentPermissions",
+     "replaceConfluenceContentPermissions",
+     "setConfluenceContentRestrictionState",
+     "enableConfluencePublicLink",
+     "disableConfluencePublicLink",
+     "createJiraProject",
+     "updateJiraProject",
+     "getJiraWorkflows",
+     "getJiraWorkflowEditorLink",
+     "getJiraScreen",
+     "updateJiraScreen"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete Jira issues, comments and attachments",
+    "tools": [
+     "deleteJiraIssue",
+     "deleteJiraComment",
+     "deleteJiraIssueAttachment"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "getArtifact",
+   "listArtifacts",
+   "createArtifactsUpload",
+   "publishArtifact",
+   "shareArtifact",
+   "revokeArtifactShare",
+   "createArtifactThumbnailUpload",
+   "getJsmOpsAlerts",
+   "getJsmOpsScheduleInfo",
+   "getJsmOpsTeamInfo",
+   "getJsmRequestResolverPlans",
+   "searchJsmRequests",
+   "getJsmRequest",
+   "getJsmRequestActionMetadata",
+   "getJsmRequestCreationOptions",
+   "getJsmRequestTypeFields",
+   "getJsmAgentAvailability",
+   "updateJsmOpsAlert",
+   "approveJsmRequestResolverPlans",
+   "transitionJsmRequest",
+   "createJsmRequest",
+   "decideJsmRequestApproval",
+   "setJsmAgentAvailability",
+   "listBitbucketWorkspaces",
+   "getBitbucketWorkspace",
+   "listBitbucketRepositories",
+   "getBitbucketRepository",
+   "getBitbucketRepoDefaultReviewers",
+   "getBitbucketRepoFileContent",
+   "getBitbucketRepoBranch",
+   "getBitbucketRepoCommit",
+   "listBitbucketRepoCommitReports",
+   "getBitbucketRepoCommitReport",
+   "getBitbucketRepoCommitReportAnnotations",
+   "listBitbucketRepoPullRequests",
+   "getBitbucketRepoPullRequest",
+   "getBitbucketRepoPullRequestDiff",
+   "listBitbucketRepoPullRequestComments",
+   "listBitbucketRepoPullRequestTasks",
+   "listBitbucketRepoPipelines",
+   "getBitbucketRepoPipeline",
+   "listBitbucketRepoPipelineSteps",
+   "getBitbucketRepoPipelineStep",
+   "getBitbucketRepoPipelineStepLog",
+   "listBitbucketRepoDeployments",
+   "getBitbucketRepoDeployment",
+   "listBitbucketRepoEnvironments",
+   "getBitbucketRepoEnvironment",
+   "listBitbucketWorkspaceProjects",
+   "listBitbucketRepoCommits",
+   "listBitbucketRepoCommitPullRequests",
+   "listBitbucketWorkspacePullRequests",
+   "listMyBitbucketPullRequests",
+   "listBitbucketRepoPipelineStepTestCases",
+   "createBitbucketRepoPullRequest",
+   "updateBitbucketRepoPullRequest",
+   "mergeBitbucketRepoPullRequest",
+   "approveBitbucketRepoPullRequest",
+   "requestChangesOnBitbucketRepoPullRequest",
+   "addBitbucketRepoPullRequestComment",
+   "resolveBitbucketRepoPullRequestComment",
+   "reopenBitbucketRepoPullRequestComment",
+   "createBitbucketRepoPullRequestTask",
+   "setBitbucketRepoPullRequestTaskState",
+   "createBitbucketRepoBranch",
+   "createBitbucketRepoCommit",
+   "runBitbucketRepoPipeline",
+   "declineBitbucketRepoPullRequest",
+   "updateBitbucketRepoPullRequestComment",
+   "getTeamworkGraphContext",
+   "getTeamworkGraphObject",
+   "getPeopleInfo",
+   "getWorkPortfolio",
+   "getWorkActivity",
+   "getPullRequests",
+   "getCollaborators",
+   "addTeamworkGraphContext",
+   "search",
+   "searchCode",
+   "getCodeFile",
+   "listCodeDirectory",
+   "scanCodeRepo",
+   "getCodeSymbol",
+   "diffCodeSymbols",
+   "getAssetsObject",
+   "getAssetsObjectsById",
+   "getAssetsObjectSchema",
+   "getAssetsObjectType",
+   "getAssetsServiceObjectsById",
+   "listAssetsObjectSchemas",
+   "listAssetsObjectTypeAttributes",
+   "queryAssetsObjects",
+   "queryAssetsObjectSchemaAttributes",
+   "queryAssetsObjectsUsingAql",
+   "queryAssetsObjectTypes",
+   "queryAssetsReferenceTypes",
+   "searchAssetsObjects",
+   "getLoomObjectsContent",
+   "listLoomObjects",
+   "getLoomVideoDownloadUrl",
+   "listLoomObjectFolders",
+   "createLoomObjectUpload",
+   "publishLoomObject",
+   "updateLoomObjectMetadata",
+   "updateLoomObjectVisibility",
+   "shareLoomObject",
+   "addLoomInteraction",
+   "createLoomObjectFolder",
+   "moveLoomObjectToFolder",
+   "recoverLoomVideo",
+   "searchGoals",
+   "getGoal",
+   "getGoalUpdate",
+   "getGoalTypes",
+   "searchGoalMetrics",
+   "searchGoalCustomFieldDefinitions",
+   "createGoal",
+   "updateGoal",
+   "createGoalMetric",
+   "createGoalUpdate",
+   "editGoalUpdate",
+   "createGoalComment",
+   "addConnectionsToGoals",
+   "removeConnectionsFromGoals",
+   "manageGoalAccess",
+   "searchProjects",
+   "getProject",
+   "getProjectUpdate",
+   "searchProjectCustomFieldDefinitions",
+   "createProject",
+   "updateProject",
+   "createProjectUpdate",
+   "editProjectUpdate",
+   "createProjectComment",
+   "addConnectionsToProjects",
+   "removeConnectionsFromProjects",
+   "manageProjectAccess",
+   "searchTeams",
+   "getTeam",
+   "createTeam",
+   "updateTeam",
+   "searchFocusAreas",
+   "getFocusArea",
+   "getFocusAreaTypes",
+   "getFocusAreaStatuses",
+   "getFocusAreaCustomFields",
+   "generateFocusAreaStatusUpdateSummary",
+   "getAsk",
+   "getAskConfiguration",
+   "searchAsks",
+   "createFocusArea",
+   "updateFocusArea",
+   "createFocusAreaStatusUpdate",
+   "linkToFocusArea",
+   "manageStarred",
+   "manageFollowers",
+   "createAsk",
+   "duplicateAsk",
+   "updateAsk",
+   "addFocusComment",
+   "manageFocusComment",
+   "getTalentUser",
+   "getTalentFields",
+   "searchTalentPositions",
+   "getTalentPosition",
+   "getTalentPositionsByEntity",
+   "getTalentGroupMetrics",
+   "searchTalentSkillTaxonomy",
+   "createTalentSkill",
+   "updateTalentWorkerSkillMappings",
+   "updateTalentPositionFocusAreaMappings",
+   "getCapacityPlanAllocations",
+   "searchCapacityPlanNonProjectWork",
+   "updateCapacityPlanAllocation",
+   "createCapacityPlanNonProjectWork",
+   "updateCapacityPlanNonProjectWork",
+   "getJiraAlignTerminology",
+   "describeJiraAlignItemType",
+   "getJiraAlignItem",
+   "getJiraAlignAcceptanceCriteria",
+   "getJiraAlignBenefitsAndApprovers",
+   "listJiraAlignItems",
+   "createJiraAlignItem",
+   "updateJiraAlignItem",
+   "searchInsightsResources",
+   "getInsightsResource",
+   "getInsightsResourceLineage",
+   "queryInsightsSql",
+   "submitMcpFeedback",
+   "discover",
+   "executeRead",
+   "executeWrite",
+   "executeDestructive"
+  ],
+  "note": "Each customer's Atlassian admin must first add https://api.connect.teamofsilicons.com/** as a trusted domain in Atlassian Administration (Rovo MCP server settings), because only domains on Atlassian's own list are allowed by default. The older /v1/mcp address moves to v2 on 1 March 2027. The ?tools=all ending lists every tool; without it most tools hide behind discover and the execute tools. The delete_jira and manage_jira tools stay off until an admin turns them on. The search tool, the infographic tools and a few others use paid Rovo credits. Ungrouped tools belong to other Atlassian products (Bitbucket, Loom, Goals, service desk and more) and need their own permissions."
+ },
+ {
+  "slug": "asana",
+  "name": "Asana",
+  "description": "Find, create and update tasks, projects and portfolios.",
+  "category": "Tasks and projects",
+  "source_url": "https://developers.asana.com/docs/using-asanas-mcp-server",
+  "url": "https://mcp.asana.com/v2/mcp",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://app.asana.com",
+  "setup": {
+   "url": "https://app.asana.com/0/my-apps",
+   "steps": [
+    "Select Create new app, enter a name and choose the app type MCP app.",
+    "Open the OAuth tab and add the redirect URL the callback address above.",
+    "Open Manage distribution, choose Any workspace and save, so people outside your own workspace can connect.",
+    "Copy the client ID and client secret into Silicon Connect. Asana documents no review step."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read tasks, projects, portfolios, tables and people",
+    "tools": [
+     "search_objects",
+     "search_tasks",
+     "search_tasks_preview",
+     "get_task",
+     "get_task_stories",
+     "get_tasks",
+     "get_my_tasks",
+     "get_notifications",
+     "get_project",
+     "get_projects",
+     "get_portfolio",
+     "get_portfolios",
+     "get_items_for_portfolio",
+     "get_status_overview",
+     "get_attachments",
+     "get_user",
+     "get_me",
+     "get_users",
+     "get_teams",
+     "get_agent",
+     "get_workspace_agents",
+     "get_table",
+     "get_tables",
+     "get_record",
+     "get_records",
+     "search_records"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "comment",
+    "name": "Comment",
+    "description": "Add comments and project status updates",
+    "tools": [
+     "add_comment",
+     "add_record_comment",
+     "create_project_status_update"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Create and change tasks, projects and tables",
+    "tools": [
+     "create_tasks",
+     "create_task_preview",
+     "create_project",
+     "create_project_preview",
+     "create_task_from_template",
+     "create_project_from_template",
+     "update_project",
+     "update_tasks",
+     "update_notifications",
+     "create_table",
+     "update_table",
+     "create_records",
+     "update_records"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete tasks and table records",
+    "tools": [
+     "delete_task",
+     "delete_record"
+    ],
+    "scopes": []
+   }
+  ],
+  "note": "Each connection covers one Asana workspace. search_tasks needs a paid Asana plan. Asana fixes the permission itself, so do not ask for scopes. A workspace admin can block the app."
+ },
+ {
+  "slug": "trello",
+  "name": "Trello",
+  "description": "Find and update boards, lists, cards, checklists and your Inbox.",
+  "category": "Tasks and projects",
+  "source_url": "https://github.com/atlassian/trello-mcp-server",
+  "url": "https://mcp.trello.com/v1",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read boards, lists, cards and checklists",
+    "tools": [
+     "trelloSearch",
+     "trelloReadBoard",
+     "trelloReadList",
+     "trelloReadCard",
+     "trelloReadChecklist",
+     "trelloReadMember"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Create and change boards, lists, cards and checklists",
+    "tools": [
+     "trelloWriteBoard",
+     "trelloWriteList",
+     "trelloWriteCard",
+     "trelloWriteChecklist"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "personal",
+    "name": "Inbox and planner",
+    "description": "Read and change your private Inbox cards and planner events",
+    "tools": [
+     "trelloReadInbox",
+     "trelloWriteInbox",
+     "trelloReadPlanner",
+     "trelloWritePlanner"
+    ],
+    "scopes": []
+   }
+  ],
+  "note": "Atlassian publishes no full tool list; these names come from its official usage guide for the server, so more may exist. The address ends in /v1, not /mcp. Each connection covers one Trello workspace; permanent delete and comments are not offered yet; some planner features need Premium. Which permission each tool needs is inferred from the names. Trello uses the same sign-in service as Jira, so a company's Atlassian admin may also have to allow our domain (not confirmed)."
+ },
+ {
+  "slug": "clickup",
+  "name": "ClickUp",
+  "description": "Find and update tasks, docs, comments, chat and time entries.",
+  "category": "Tasks and projects",
+  "source_url": "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server",
+  "url": "https://mcp.clickup.com/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read tasks, docs, comments, chat and time records",
+    "tools": [
+     "clickup_get_task",
+     "clickup_filter_tasks",
+     "clickup_get_custom_fields",
+     "clickup_get_current_time_entry",
+     "clickup_get_time_entries",
+     "clickup_get_task_time_in_status",
+     "clickup_get_bulk_tasks_time_in_status",
+     "clickup_download_task_attachment",
+     "clickup_get_task_comments",
+     "clickup_get_threaded_comments",
+     "clickup_list_document_pages",
+     "clickup_get_document_pages",
+     "clickup_list_document_page_attachments",
+     "clickup_download_document_page_attachment",
+     "clickup_get_chat_channels",
+     "clickup_get_chat_channel_messages",
+     "clickup_get_chat_message_replies",
+     "clickup_get_list",
+     "clickup_get_folder",
+     "clickup_search_reminders",
+     "clickup_get_workspace_hierarchy",
+     "clickup_get_workspace_members",
+     "clickup_find_member_by_name",
+     "clickup_resolve_assignees",
+     "clickup_get_user",
+     "clickup_search",
+     "clickup_get_operators",
+     "clickup_get_schema"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "comment",
+    "name": "Comment and chat",
+    "description": "Post and edit comments and chat messages",
+    "tools": [
+     "clickup_create_comment",
+     "clickup_create_task_comment",
+     "clickup_update_comment",
+     "clickup_send_chat_message",
+     "clickup_update_chat_message",
+     "clickup_react_to_chat_message"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Create and change tasks, lists, folders, docs, reminders and time entries",
+    "tools": [
+     "clickup_create_task",
+     "clickup_update_task",
+     "clickup_move_task",
+     "clickup_add_task_to_list",
+     "clickup_remove_task_from_list",
+     "clickup_add_task_dependency",
+     "clickup_remove_task_dependency",
+     "clickup_add_task_link",
+     "clickup_remove_task_link",
+     "clickup_create_space_tag",
+     "clickup_add_tag_to_task",
+     "clickup_remove_tag_from_task",
+     "clickup_start_time_tracking",
+     "clickup_stop_time_tracking",
+     "clickup_add_time_entry",
+     "clickup_attach_task_file",
+     "clickup_request_attachment_upload",
+     "clickup_create_document",
+     "clickup_create_document_page",
+     "clickup_update_document_page",
+     "clickup_create_list",
+     "clickup_create_list_in_folder",
+     "clickup_update_list",
+     "clickup_create_folder",
+     "clickup_update_folder",
+     "clickup_create_reminder",
+     "clickup_update_reminder"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "delete",
+    "name": "Delete and bulk changes",
+    "description": "Delete or merge tasks, delete comments, and run bulk operations",
+    "tools": [
+     "clickup_delete_task",
+     "clickup_delete_comment",
+     "clickup_merge_tasks",
+     "clickup_execute_operator"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "clickup_ask_brain",
+   "clickup_get_brain_response",
+   "clickup_get_brain_controls",
+   "clickup_prepare_brain_upload",
+   "clickup_get_brain_upload_part",
+   "clickup_complete_brain_upload",
+   "clickup_get_brain_upload",
+   "clickup_cancel_brain_upload"
+  ],
+  "note": "ClickUp limits calls per person each day by plan (100 a day on Free). clickup_execute_operator can run many kinds of bulk change, so it sits with the riskiest tools. The ungrouped tools use ClickUp's own AI. ClickUp's developer docs say custom apps can register by themselves, but its blog still speaks of a list of approved apps, so try one real connection first."
+ },
+ {
+  "slug": "monday",
+  "name": "monday.com",
+  "description": "Read and update boards, items, docs, forms and dashboards.",
+  "category": "Tasks and projects",
+  "source_url": "https://github.com/mondaycom/mcp",
+  "url": "https://mcp.monday.com/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read boards, items, docs, forms and meeting notes",
+    "tools": [
+     "search",
+     "get_board_info",
+     "get_board_items_page",
+     "get_board_activity",
+     "board_insights",
+     "get_column_type_info",
+     "list_workspaces",
+     "workspace_info",
+     "read_docs",
+     "all_widgets_schema",
+     "get_form",
+     "get_user_context",
+     "list_users_and_teams",
+     "get_updates",
+     "get_assets",
+     "list_automations",
+     "agent_catalog",
+     "get_notetaker_meetings",
+     "get_monday_dev_sprints_boards",
+     "get_sprints_metadata",
+     "get_sprint_summary",
+     "get_graphql_schema",
+     "get_type_details",
+     "show_table",
+     "show_chart",
+     "show_battery",
+     "show_assign"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "comment",
+    "name": "Comment",
+    "description": "Post updates on items and send notifications",
+    "tools": [
+     "create_update",
+     "create_notification"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Create and change boards, items, docs, forms and dashboards",
+    "tools": [
+     "create_board",
+     "create_group",
+     "create_column",
+     "create_item",
+     "change_item_column_values",
+     "create_workspace",
+     "update_workspace",
+     "create_folder",
+     "update_folder",
+     "move_object",
+     "create_doc",
+     "update_doc",
+     "create_dashboard",
+     "create_widget",
+     "create_view",
+     "update_view",
+     "create_view_table",
+     "update_view_table",
+     "create_form",
+     "update_form",
+     "form_questions_editor",
+     "create_form_submission",
+     "get_asset_upload_url",
+     "finalize_asset_upload"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "automate",
+    "name": "Automations and agents",
+    "description": "Set up automations, workflows and monday AI agents",
+    "tools": [
+     "manage_automations",
+     "create_automation",
+     "plan_workflow",
+     "create_workflow",
+     "update_workflow",
+     "publish_workflow",
+     "manage_agent",
+     "manage_agent_triggers",
+     "manage_agent_skills",
+     "manage_agent_knowledge"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "full",
+    "name": "Anything, including delete",
+    "description": "Run any monday.com command, including deleting data",
+    "tools": [
+     "all_monday_api"
+    ],
+    "scopes": []
+   }
+  ],
+  "note": "all_monday_api can make any change, including deletes, so keep it off unless the person wants full control. monday.com publishes no sign-in permissions. A workspace admin may need to install the monday MCP app first: https://monday.com/marketplace/listing/10000806/monday-mcp."
+ },
+ {
+  "slug": "todoist",
+  "name": "Todoist",
+  "description": "Find, add, complete and organize tasks and projects.",
+  "category": "Tasks and projects",
+  "source_url": "https://github.com/todoist/todoist-mcp",
+  "url": "https://ai.todoist.net/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read tasks, projects, comments and activity",
+    "tools": [
+     "find-tasks",
+     "find-tasks-by-date",
+     "find-completed-tasks",
+     "find-projects",
+     "find-folders",
+     "find-sections",
+     "find-comments",
+     "find-reminders",
+     "view-attachment",
+     "find-project-collaborators",
+     "find-activity",
+     "get-productivity-stats",
+     "get-project-health",
+     "get-project-activity-stats",
+     "get-workspace-insights",
+     "get-overview",
+     "fetch-object",
+     "user-info",
+     "get-user-status",
+     "find-labels",
+     "find-filters",
+     "find-templates",
+     "list-workspaces",
+     "search",
+     "fetch"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "comment",
+    "name": "Comment",
+    "description": "Add and edit comments",
+    "tools": [
+     "add-comments",
+     "update-comments"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Add, change, complete and move tasks, projects and labels",
+    "tools": [
+     "add-tasks",
+     "complete-tasks",
+     "uncomplete-tasks",
+     "update-tasks",
+     "reschedule-tasks",
+     "add-projects",
+     "update-projects",
+     "project-management",
+     "project-move",
+     "add-folders",
+     "update-folders",
+     "add-sections",
+     "update-sections",
+     "add-reminders",
+     "update-reminders",
+     "manage-assignments",
+     "analyze-project-health",
+     "reorder-objects",
+     "set-user-status",
+     "add-labels",
+     "update-labels",
+     "add-filters",
+     "update-filters",
+     "export-project",
+     "import-into-project",
+     "add-template",
+     "update-template"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete tasks, projects and other items",
+    "tools": [
+     "delete-object"
+    ],
+    "scopes": []
+   }
+  ],
+  "note": "Todoist offers one sign-in permission that covers reading and changing, so read-only access is enforced only by the tool list."
+ },
+ {
+  "slug": "miro",
+  "name": "Miro",
+  "description": "Read your Miro boards and add, change, comment on or share them.",
+  "category": "Tasks and projects",
+  "source_url": "https://developers.miro.com/docs/miro-mcp",
+  "url": "https://mcp.miro.com/",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read boards, spaces, comments and images",
+    "tools": [
+     "content_search",
+     "board_search_boards",
+     "board_show",
+     "board_get_space",
+     "canvas_search",
+     "canvas_read_as_svg",
+     "canvas_get_canvas_composer_skill",
+     "canvas_load_format_skill",
+     "content_item_list_roles",
+     "space_list",
+     "space_list_boards",
+     "space_list_children",
+     "blog_post_list",
+     "table_get_latest_update_history",
+     "comment_list_comments",
+     "image_get_data",
+     "image_get_url",
+     "get_brand_context",
+     "user_who_am_i",
+     "user_search_organization_users"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "comment",
+    "name": "Comment",
+    "description": "Add, answer and resolve comments",
+    "tools": [
+     "comment_create",
+     "comment_reply",
+     "comment_resolve"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "edit",
+    "name": "Create and edit",
+    "description": "Create boards and spaces, and add, change or remove what is on them",
+    "tools": [
+     "canvas_create_from_svg",
+     "canvas_update_from_svg",
+     "canvas_get_html_upload_url",
+     "board_create",
+     "board_create_format",
+     "board_move",
+     "board_move_to_team",
+     "board_restore",
+     "board_update_metadata",
+     "space_create",
+     "space_update_metadata",
+     "section_create",
+     "section_update_metadata",
+     "section_delete",
+     "blog_post_create",
+     "blog_post_update",
+     "image_get_upload_url",
+     "image_create",
+     "import-claude-design-from-url"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "share",
+    "name": "Share",
+    "description": "Give people access to boards and spaces and change their role",
+    "tools": [
+     "board_share",
+     "board_role_update",
+     "space_share",
+     "space_role_update"
+    ],
+    "scopes": []
+   }
+  ],
+  "note": "A person can have only one Miro connection at a time: Miro says connecting another AI app, or another team, drops the earlier one. Registration is automatic according to Miro's documentation and metadata; it was not tried. Miro does not publish the scope for each tool; these follow Miro's own Read and Write labels. canvas_update_from_svg can delete items, and board_search_boards is deprecated. Enterprise admins must allow it, and daily limits depend on the plan."
+ },
+ {
+  "slug": "zoom",
+  "name": "Zoom",
+  "description": "Search meetings, read summaries and recordings, and schedule meetings.",
+  "category": "Chat and meetings",
+  "source_url": "https://developers.zoom.us/docs/mcp/zoom/",
+  "url": "https://mcp.zoom.us/mcp/zoom/streamable",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://zoom.us",
+  "setup": {
+   "url": "https://marketplace.zoom.us/",
+   "steps": [
+    "In the Zoom App Marketplace choose Develop > Build App > General App > Create.",
+    "Under Basic Information set the OAuth redirect address to the callback address above and copy the client ID and client secret.",
+    "Under Scopes add only the scopes for the groups you will offer.",
+    "To test with people outside your Zoom account, use Beta Test > Request to Share. Zoom reviews it in 3 to 4 business days and asks for security scan results and a privacy policy.",
+    "To offer it to everyone, submit the app for Zoom Marketplace review and publish it."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search meetings and read summaries, transcripts, recordings, notes and documents",
+    "tools": [
+     "search",
+     "search_describe_capabilities",
+     "search_meetings",
+     "ask",
+     "get_meeting_assets",
+     "recordings_list",
+     "get_recording_resource",
+     "my_notes_get_note_content",
+     "get_file_content",
+     "hub_get_file_content",
+     "canvas_list_file_collaborators"
+    ],
+    "scopes": [
+     "agentic_search:read:search",
+     "agentic_search:read:ask",
+     "meeting:read:search",
+     "meeting:read:assets",
+     "cloud_recording:read:list_user_recordings",
+     "cloud_recording:read:content",
+     "my_notes:read:content",
+     "docs:read:export",
+     "hub:read:content",
+     "docs:read:list_file_collaborators"
+    ]
+   },
+   {
+    "id": "documents",
+    "name": "Create documents",
+    "description": "Create new Zoom documents and files",
+    "tools": [
+     "create_new_file_with_markdown",
+     "hub_create_file_from_content"
+    ],
+    "scopes": [
+     "docs:write:import",
+     "hub:write:content"
+    ]
+   },
+   {
+    "id": "meetings",
+    "name": "Schedule and run meetings",
+    "description": "Create and change meetings, and control live ones",
+    "tools": [
+     "meeting_create",
+     "meeting_update",
+     "in_meeting_control"
+    ],
+    "scopes": [
+     "meeting:write:meeting",
+     "meeting:update:meeting",
+     "meeting:update:in_meeting_controls"
+    ]
+   },
+   {
+    "id": "share",
+    "name": "Share documents",
+    "description": "Add, change or remove people on a document",
+    "tools": [
+     "canvas_add_file_collaborators",
+     "canvas_modify_file_collaborator_role",
+     "canvas_remove_file_collaborator"
+    ],
+    "scopes": [
+     "docs:write:collaborator",
+     "docs:update:collaborator",
+     "docs:delete:collaborator"
+    ]
+   },
+   {
+    "id": "delete",
+    "name": "Delete meetings",
+    "description": "Delete scheduled meetings",
+    "tools": [
+     "meeting_delete"
+    ],
+    "scopes": [
+     "meeting:delete:meeting"
+    ]
+   }
+  ],
+  "ungrouped": [
+   "capabilities_discover",
+   "capabilities_describe",
+   "capabilities_invoke_read",
+   "capabilities_invoke_write"
+  ],
+  "note": "People need a paid Zoom Workplace plan (Pro or higher) with meeting summaries or smart recording on; ask also needs a ZoomMate licence or AI credits. The four ungrouped tools are a doorway to other Zoom Workflows tools, so allowing capabilities_invoke_write allows actions that cannot be listed in advance. in_meeting_control can start and stop recording and invite people."
+ },
+ {
+  "slug": "fireflies",
+  "name": "Fireflies",
+  "description": "Search meeting transcripts and summaries, and share or organize meetings.",
+  "category": "Chat and meetings",
+  "source_url": "https://docs.fireflies.ai/getting-started/mcp-configuration",
+  "url": "https://api.fireflies.ai/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read meetings, transcripts, summaries and team details",
+    "tools": [
+     "fireflies_search",
+     "fireflies_get_transcripts",
+     "fireflies_get_transcript",
+     "fireflies_fetch",
+     "fireflies_get_summary",
+     "fireflies_get_active_meetings",
+     "fireflies_get_analytics",
+     "fireflies_list_channels",
+     "fireflies_get_channel",
+     "fireflies_get_soundbites",
+     "fireflies_get_user",
+     "fireflies_get_usergroups",
+     "fireflies_get_user_contacts",
+     "fireflies_get_rule_executions",
+     "fireflies_open_app",
+     "fireflies_show_meeting"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "edit",
+    "name": "Organize",
+    "description": "Rename and move meetings and save clips",
+    "tools": [
+     "fireflies_update_meeting_title",
+     "fireflies_move_meeting",
+     "fireflies_create_soundbite"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "upload",
+    "name": "Upload",
+    "description": "Add recordings and transcripts as new meetings",
+    "tools": [
+     "fireflies_create_upload_url",
+     "fireflies_confirm_upload",
+     "fireflies_create_meeting_from_transcript",
+     "fireflies_add_transcript_part",
+     "fireflies_get_transcript_parts"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "share",
+    "name": "Share",
+    "description": "Share meetings, remove access and change who can see them",
+    "tools": [
+     "fireflies_share_meeting",
+     "fireflies_revoke_meeting_access",
+     "fireflies_update_meeting_privacy"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "fred",
+    "name": "Ask Fred",
+    "description": "Let the Fireflies assistant answer questions and act in your connected apps",
+    "tools": [
+     "fred_session_create",
+     "fred_session_interact",
+     "fred_session_search",
+     "fred_session_events",
+     "fred_session_gather",
+     "fred_session_attachments",
+     "fred_session_nest"
+    ],
+    "scopes": []
+   }
+  ],
+  "note": "Fred can send messages, book meetings and change records in other apps connected to Fireflies, and a reply counts as consent, so treat it as the riskiest group. Fireflies documents meetings.write.user and meetings.write.team for changing meeting privacy, but its sign-in server does not list them, so they are left out and fireflies_update_meeting_privacy may be refused. No scope is documented for the other organizing and sharing tools. fireflies_search and fireflies_fetch are experimental and upload tools need a paid plan, so the live list varies by person. Automatic registration is documented and advertised but was not tried."
+ },
+ {
+  "slug": "granola",
+  "name": "Granola",
+  "description": "Search and read your Granola meeting notes, and edit or share them.",
+  "category": "Files and notes",
+  "source_url": "https://docs.granola.ai/help-center/sharing/integrations/mcp",
+  "url": "https://mcp.granola.ai/mcp",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://mcp-auth.granola.ai",
+  "setup": {
+   "url": "https://docs.granola.ai/help-center/sharing/integrations/mcp",
+   "steps": [
+    "Write to Granola through its app or website and ask them to allow Silicon Connect, giving the redirect address the callback address above.",
+    "Mention that their documentation says any AI tool, including your own, can register automatically.",
+    "Enter the client details they give you, or try automatic registration again once they confirm."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read notes, transcripts, folders and templates",
+    "tools": [
+     "search_meetings",
+     "search_transcripts",
+     "get_meetings",
+     "get_meeting_transcript",
+     "get_meeting_attachment",
+     "list_meeting_folders",
+     "list_templates",
+     "get_agent_brief",
+     "get_account_info"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "edit",
+    "name": "Create and edit",
+    "description": "Create notes from transcripts, edit notes, and organize folders",
+    "tools": [
+     "create_meeting_note_from_transcript",
+     "update_meeting_title",
+     "update_private_notes",
+     "update_summary",
+     "generate_summary",
+     "create_folder",
+     "update_folder",
+     "add_note_to_folder",
+     "remove_note_from_folder"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "share",
+    "name": "Share",
+    "description": "Share a note with other people",
+    "tools": [
+     "share_meeting",
+     "confirm_share_meeting"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "switch_workspace",
+   "give_feedback",
+   "sign_out"
+  ],
+  "note": "CONFLICT TO RESOLVE: Granola's documentation says any app registers itself and needs no client ID, but earlier work found it refuses apps it has not approved. This entry follows the earlier finding; it was not re-tested. There are no per-tool permissions (the server advertises one scope, mcp), so Connect must block tools itself. Free plans reach only the last 30 days and have no transcript or editing tools. switch_workspace also changes the person's Granola app. The sharing tools appear only in some clients. Older names list_meetings and query_granola_meetings may still appear. Granola publishes no app page, no approval process and no contact for this, so writing to them directly is a suggestion, not a documented route. Its server also accepts a published client metadata address as the client ID, which has not been tried."
+ },
+ {
+  "slug": "calendly",
+  "name": "Calendly",
+  "description": "Check availability, book and cancel meetings, and manage event types.",
+  "category": "Email and calendar",
+  "source_url": "https://developer.calendly.com/docs/mcp/supported-tools",
+  "url": "https://mcp.calendly.com",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read schedule",
+    "description": "See event types, free times, meetings, guests, forms and team details",
+    "tools": [
+     "event_types-list_event_types",
+     "event_types-get_event_type",
+     "event_types-list_event_type_available_times",
+     "event_types-list_event_type_availability_schedule",
+     "locations-list_user_meeting_locations",
+     "meetings-list_events",
+     "meetings-get_event",
+     "meetings-list_event_invitees",
+     "meetings-get_event_invitee",
+     "meetings-get_invitee_no_show",
+     "availability-list_user_availability_schedules",
+     "availability-get_user_availability_schedule",
+     "availability-list_user_busy_times",
+     "routing_forms-list_routing_forms",
+     "routing_forms-get_routing_form",
+     "routing_forms-list_routing_form_submissions",
+     "routing_forms-get_routing_form_submission",
+     "users-get_current_user",
+     "users-get_user",
+     "organizations-get_organization",
+     "organizations-list_organization_memberships",
+     "organizations-get_organization_membership",
+     "organizations-list_organization_invitations",
+     "list_calendly_skills",
+     "load_calendly_skill"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "notes",
+    "name": "Read meeting recaps",
+    "description": "See meeting recaps and transcripts",
+    "tools": [
+     "notetaker-list_recaps",
+     "notetaker-get_recap",
+     "notetaker-get_recap_transcript"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "contacts",
+    "name": "Contacts",
+    "description": "See, add, change and permanently delete contacts, lists and notes",
+    "tools": [
+     "contacts-list_contacts",
+     "contacts-get_contact",
+     "contacts-list_custom_fields",
+     "contacts-create_custom_field",
+     "contacts-create_contact",
+     "contacts-update_contact",
+     "contacts-delete_contact",
+     "contact_lists-get_contact_lists",
+     "contact_lists-create_contact_list",
+     "contact_lists-update_contact_list",
+     "contact_lists-add_contacts_to_list",
+     "contact_lists-remove_contacts_from_list",
+     "notes-get_notes",
+     "notes-create_note"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "book",
+    "name": "Book and change",
+    "description": "Book meetings, make links, and change event types and availability",
+    "tools": [
+     "event_types-create_event_type",
+     "event_types-update_event_type",
+     "event_types-update_event_type_availability_schedule",
+     "meetings-create_invitee",
+     "meetings-create_invitee_no_show",
+     "meetings-delete_invitee_no_show",
+     "scheduling_links-create_single_use_scheduling_link",
+     "shares-create_share"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "cancel",
+    "name": "Cancel and manage team",
+    "description": "Cancel meetings, and invite people to the team or withdraw invitations",
+    "tools": [
+     "meetings-cancel_event",
+     "organizations-create_organization_invitation",
+     "organizations-revoke_organization_invitation"
+    ],
+    "scopes": []
+   }
+  ],
+  "note": "Accepts only apps that register automatically; a hand-made client ID will not work. Routing forms need a Teams plan and recaps need Notetaker. The Contacts group includes contacts-delete_contact, which cannot be undone. The setup guide names only the two scheduling permissions, while the live server also lists contacts and notetaker ones; the live list is used here, and the match between tools and permissions is inferred from the names."
+ },
+ {
+  "slug": "dropbox",
+  "name": "Dropbox",
+  "description": "Find and read your Dropbox files, and create, move or share them.",
+  "category": "Files and notes",
+  "source_url": "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
+  "url": "https://mcp.dropbox.com/mcp",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://www.dropbox.com",
+  "setup": {
+   "url": "https://www.dropbox.com/developers/apps",
+   "steps": [
+    "Create an app with Scoped access and Full Dropbox, and give it a unique name.",
+    "Under Permissions turn on the scopes for the groups you will offer.",
+    "Under Settings add the OAuth 2 redirect address the callback address above.",
+    "Copy the App key and App secret into Connect as the client ID and client secret.",
+    "Under Settings click Enable additional users so people other than you can test.",
+    "Click Apply for production. After 50 people connect you have two weeks to be approved, or new people are blocked."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read files, history, links and file requests",
+    "tools": [
+     "ListFolder",
+     "GetFileMetadata",
+     "GetFileContent",
+     "Search",
+     "ListFileRevisions",
+     "ListRestoreEvents",
+     "GetTranscript",
+     "GetMarkdown",
+     "DownloadLink",
+     "ListSharedLinks",
+     "GetSharedLinkMetadata",
+     "GetFileRequest",
+     "ListFileRequests",
+     "GetUsageAndQuota",
+     "WhoAmI",
+     "CheckJobStatus"
+    ],
+    "scopes": [
+     "account_info.read",
+     "files.metadata.read",
+     "files.content.read",
+     "sharing.read",
+     "file_requests.read"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Create and edit",
+    "description": "Create, copy, move and restore files and folders",
+    "tools": [
+     "CreateFile",
+     "CreateFolder",
+     "Copy",
+     "Move",
+     "RestoreFileRevision",
+     "RestoreFolder",
+     "CheckJobStatus"
+    ],
+    "scopes": [
+     "files.metadata.read",
+     "files.content.read",
+     "files.content.write"
+    ]
+   },
+   {
+    "id": "share",
+    "name": "Share",
+    "description": "Create shared links and ask others to upload files",
+    "tools": [
+     "CreateSharedLink",
+     "CreateFileRequest"
+    ],
+    "scopes": [
+     "files.metadata.read",
+     "sharing.write",
+     "file_requests.write"
+    ]
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Move files and folders to Deleted files",
+    "tools": [
+     "Delete",
+     "CheckJobStatus"
+    ],
+    "scopes": [
+     "files.metadata.read",
+     "files.content.write"
+    ]
+   }
+  ],
+  "note": "TOOL NAMES NEED A CHECK: Dropbox's help page writes names like ListFolder, but a Dropbox community report shows this server sending list_folder. Match names ignoring capitals and underscores until the live list is seen. The server is in beta. Dropbox does not publish which scope each tool needs; the scopes here are matched by meaning. It also describes Dropbox Sign tools without naming them, and Paper tools that work only in Claude Code, Cursor and Codex; these will appear as unknown tools. Automatic registration is only for apps Dropbox trusts; ask for Silicon Connect to be added through Dropbox Support. Creating your own app, as above, does not need that."
+ },
+ {
+  "slug": "box",
+  "name": "Box",
+  "description": "Find, read, organize and share your Box files, and ask Box AI about them.",
+  "category": "Files and notes",
+  "source_url": "https://developer.box.com/guides/box-mcp",
+  "url": "https://mcp.box.com",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://api.box.com",
+  "setup": {
+   "url": "https://app.box.com/developers/console",
+   "steps": [
+    "Create a Platform App of type User (OAuth 2.0).",
+    "Add the redirect address the callback address above and choose the access scopes for the groups you will offer.",
+    "Copy the client ID and client secret into Connect, then publish the app, or submit it to your Box admin for approval.",
+    "Apply to be listed in Box Integrations. Until then customers are charged for calls from your app and the Box agent tools stay off.",
+    "Each customer's Box admin must turn on the Box MCP server and your app in the Admin Console."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read files, folders, comments, tasks and hubs",
+    "tools": [
+     "who_am_i",
+     "get_file_content",
+     "get_file_details",
+     "get_file_preview",
+     "get_preview_page",
+     "get_folder_details",
+     "list_folder_content_by_folder_id",
+     "get_download_url",
+     "search_files_keyword",
+     "search_files_metadata",
+     "search_folders_by_name",
+     "get_metadata_template_schema",
+     "list_metadata_templates",
+     "list_file_comments",
+     "list_item_collaborations",
+     "list_tasks",
+     "list_hubs",
+     "get_hub_details",
+     "get_hub_items"
+    ],
+    "scopes": [
+     "root_readwrite"
+    ]
+   },
+   {
+    "id": "ask-ai",
+    "name": "Ask Box AI",
+    "description": "Ask Box AI about files, which uses paid AI units",
+    "tools": [
+     "ai_qa_single_file",
+     "ai_qa_multi_file",
+     "ai_qa_hub",
+     "ai_extract_freeform",
+     "ai_extract_structured",
+     "ai_extract_structured_from_fields",
+     "ai_extract_structured_from_fields_enhanced",
+     "ai_extract_structured_from_metadata_template",
+     "ai_extract_structured_from_metadata_template_enhanced",
+     "list_custom_agents",
+     "ask_custom_agent",
+     "ask_box_agent"
+    ],
+    "scopes": [
+     "root_readwrite",
+     "ai.readwrite"
+    ]
+   },
+   {
+    "id": "edit",
+    "name": "Create and edit",
+    "description": "Upload, copy, move and change files, folders, comments and hubs",
+    "tools": [
+     "upload_file",
+     "upload_file_version",
+     "get_upload_url",
+     "copy_file",
+     "copy_folder",
+     "create_folder",
+     "create_box_note",
+     "move_file",
+     "move_folder",
+     "update_file_properties",
+     "update_folder_properties",
+     "set_file_metadata",
+     "set_folder_metadata",
+     "update_file_metadata",
+     "update_folder_metadata",
+     "create_metadata_template",
+     "update_metadata_template",
+     "create_file_comment",
+     "create_hub",
+     "copy_hub",
+     "update_hub",
+     "add_items_to_hub"
+    ],
+    "scopes": [
+     "root_readwrite"
+    ]
+   },
+   {
+    "id": "generate",
+    "name": "Generate documents",
+    "description": "Fill in document templates with your data",
+    "tools": [
+     "list_docgen_templates",
+     "get_docgen_template_by_id",
+     "create_docgen_template",
+     "create_docgen_batch"
+    ],
+    "scopes": [
+     "root_readwrite",
+     "docgen.readwrite"
+    ]
+   },
+   {
+    "id": "share",
+    "name": "Share",
+    "description": "Create shared links and invite people to files and folders",
+    "tools": [
+     "add_file_shared_link",
+     "add_folder_shared_link",
+     "create_collaboration",
+     "update_collaboration"
+    ],
+    "scopes": [
+     "root_readwrite"
+    ]
+   }
+  ],
+  "note": "Box documents one read-and-write scope for this server, so Connect must block tools itself to make a connection read only. Many writing and all sharing tools are off until the customer's Box admin turns them on. Document generation needs Enterprise Advanced. Three more tools (upload_file_binary, upload_file_version_binary, download_file) are offered only to Claude, and a few only to ChatGPT, so they are left out. There is no delete tool. Box does not publish the scope for each tool; these follow the scope names."
+ },
+ {
+  "slug": "hubspot",
+  "name": "HubSpot",
+  "description": "Look up and update contacts, companies, deals and marketing.",
+  "category": "Sales and support",
+  "source_url": "https://developers.hubspot.com/ai-tools/mcp",
+  "url": "https://mcp.hubspot.com",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://mcp.hubspot.com",
+  "setup": {
+   "url": "https://app.hubspot.com/l/mcp-auth-apps/",
+   "steps": [
+    "Sign in to a HubSpot account and open Development, then MCP Connectors.",
+    "Select Create MCP connector and enter a name.",
+    "Set the redirect URL to the callback address above and select Create.",
+    "Copy the client ID and client secret into Silicon Connect. HubSpot documents no review for this."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read customer records, conversations, campaigns and reports",
+    "tools": [
+     "get_user_details",
+     "get_organization_details",
+     "discover_hubspot_schema",
+     "search_crm_objects",
+     "get_crm_objects",
+     "query_crm_data",
+     "search_owners",
+     "search_properties",
+     "get_properties",
+     "query_segments",
+     "search_conversations",
+     "get_conversation_channel_metadata",
+     "search_communications",
+     "get_sequences",
+     "get_sequence_enrollments",
+     "get_sales_templates",
+     "get_campaign_attribution_reports",
+     "read_campaign_data",
+     "get_marketing_email_analytics",
+     "get_aeo_metrics",
+     "search_intent_signals",
+     "get_social_channels",
+     "read_social_posts",
+     "get_social_post_analytics",
+     "get_content_analytics_report",
+     "tool_guidance"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "records",
+    "name": "Create and edit records",
+    "description": "Create and change contacts, companies, deals, tickets and notes",
+    "tools": [
+     "manage_crm_objects"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "marketing",
+    "name": "Marketing content",
+    "description": "Create and change campaigns, emails, social posts, landing pages and lists",
+    "tools": [
+     "manage_campaign_objects",
+     "manage_marketing_email",
+     "manage_aeo_prompts",
+     "manage_aeo_recommendations",
+     "manage_social_posts",
+     "manage_landing_page",
+     "manage_segment"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "outreach",
+    "name": "Sales outreach",
+    "description": "Change sales sequences and templates, and enrol people in them",
+    "tools": [
+     "manage_sequences",
+     "manage_sequence_enrollments",
+     "manage_sales_templates"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "setup",
+    "name": "Account setup",
+    "description": "Change fields, pipelines, labels and record types for the whole account",
+    "tools": [
+     "manage_custom_properties",
+     "manage_custom_pipelines",
+     "manage_association_labels",
+     "manage_custom_object_types",
+     "manage_object_type_renames",
+     "manage_object_type_activations"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "manage_onboarding",
+   "submit_feedback"
+  ],
+  "note": "HubSpot sets the permissions itself from what the person approves, so ask for none. Four documented tools work only in HubSpot's own connectors and not in ours: manage_website_page, manage_blog_post, render_asset and manage_saved_reports. Some tools depend on the customer's HubSpot plan."
+ },
+ {
+  "slug": "salesforce",
+  "name": "Salesforce",
+  "description": "Search, read and update records such as accounts, contacts and deals.",
+  "category": "Sales and support",
+  "source_url": "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/references/reference/sobject-all.html",
+  "url": "https://api.salesforce.com/platform/mcp/v1/platform/sobject-all",
+  "auth": "oauth",
+  "needs_app": true,
+  "issuer": "https://login.salesforce.com",
+  "setup": {
+   "url": "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview.html",
+   "steps": [
+    "This is done by each customer's Salesforce admin, inside their own Salesforce account.",
+    "Turn on usage-based billing if it is a live account, and get the Manage Headless Toolkit permission set.",
+    "In Setup, open API Catalog, then MCP Servers, and turn on SObject All (or SObject Reads for read-only).",
+    "In the Headless Toolkit App, register Silicon Connect as an agent with the redirect URL the callback address above.",
+    "Open the agent in Agent Identity, select Consumer Key and Secret, and copy both into Silicon Connect."
+   ]
+  },
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read records and how they are linked",
+    "tools": [
+     "getObjectSchema",
+     "soqlQuery",
+     "find",
+     "getUserInfo",
+     "listRecentSobjectRecords",
+     "getRelatedRecords"
+    ],
+    "scopes": [
+     "mcp_api",
+     "refresh_token"
+    ]
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Create records and change existing ones",
+    "tools": [
+     "createSobjectRecord",
+     "updateSobjectRecord",
+     "updateRelatedRecord"
+    ],
+    "scopes": [
+     "mcp_api",
+     "refresh_token"
+    ]
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete records",
+    "tools": [
+     "deleteSobjectRecord",
+     "deleteRelatedRecord"
+    ],
+    "scopes": [
+     "mcp_api",
+     "refresh_token"
+    ]
+   }
+  ],
+  "note": "One shared app cannot serve every customer: each customer's Salesforce admin must register Silicon Connect in their own account and hand over that account's client ID and secret. Needs Enterprise edition or above (Developer edition also works), and a live account needs Salesforce usage-based billing. The sign-in service lists automatic registration, but Salesforce says its MCP servers do not support it. For a safer connection use the read-only address https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads. Test accounts (sandboxes) use a different address. The Salesforce site refused our reader, so this comes from archived copies of its own pages dated October to December 2026."
+ },
+ {
+  "slug": "intercom",
+  "name": "Intercom",
+  "description": "Search conversations, contacts and help articles, and add notes.",
+  "category": "Sales and support",
+  "source_url": "https://developers.intercom.com/docs/guides/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read conversations, contacts, companies and help articles",
+    "tools": [
+     "search",
+     "fetch",
+     "search_conversations",
+     "get_conversation",
+     "search_contacts",
+     "get_contact",
+     "list_companies",
+     "get_company",
+     "list_articles",
+     "search_articles",
+     "get_article",
+     "list_audiences",
+     "list_admins",
+     "list_teams"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "conversations",
+    "name": "Notes and conversations",
+    "description": "Add private team notes, and close, snooze, reopen or assign conversations",
+    "tools": [
+     "add_internal_note",
+     "update_conversation"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "articles",
+    "name": "Edit help articles",
+    "description": "Create and change help centre articles",
+    "tools": [
+     "create_article",
+     "update_article"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "operator",
+    "name": "Use Fin Operator",
+    "description": "Ask Intercom's AI helper to work in the workspace and apply its changes",
+    "tools": [
+     "send_operator_message",
+     "get_operator_response",
+     "get_proposal_details",
+     "apply_proposals",
+     "reject_proposals"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "submit_mcp_feedback"
+  ],
+  "note": "Once they approved our callback address, enter https://mcp.intercom.com/mcp here; no key is needed. Registration is automatic, but Intercom refuses any return address it has not approved, so nobody can connect until Intercom adds ours. No client ID or secret is involved. The address given is for US accounts; EU accounts need https://mcp.eu.intercom.com/mcp, and Australian accounts are not supported. One approval covers both regions. No tool can reply to a customer. Fin Operator is a paid add-on. What to do: Open the Messenger at the bottom right of that page to reach Intercom Customer Support. Ask for an allowlist entry for your MCP client: give its name and what it does with Intercom data. Give the return address exactly as the callback address from Keys, and say it is for production. Include your Intercom workspace ID and say that you need no wildcard. Wait for their confirmation, then test one connection. App Store review is separate and does not count. https://developers.intercom.com/docs/guides/mcp"
+ },
+ {
+  "slug": "zendesk",
+  "name": "Zendesk",
+  "description": "Search and update support tickets, customers and help articles.",
+  "category": "Sales and support",
+  "source_url": "https://support.zendesk.com/hc/en-us/articles/11400026079130",
+  "auth": "oauth",
+  "note": "There is no single address: each customer has their own, https://THEIR-NAME.zendesk.com/mcp, and it works only after their admin joins Zendesk's early access programme and adds Silicon Connect as a connection. Zendesk says there are more than 400 tools but publishes no list of names, and the admin picks which ones an app may use. Deleting and bulk export are not offered during early access. Sign-in permissions are read and write. Could be offered later if we support an address per customer. What to do: This is done by each customer's Zendesk admin, in their own Admin Center. Open AI, then External AI, and join the early access programme. Create an OAuth client with the redirect URL the callback address from Keys and leave Allowed scopes blank. Back in External AI, select Add connection, then Bring your own provider, and choose that OAuth client. Pick the tools and groups allowed, save, and copy the MCP server URL from the Setup tab. To avoid a client per customer, ask Zendesk for a global OAuth client. https://support.zendesk.com/hc/en-us/articles/11400026079130"
+ },
+ {
+  "slug": "mailchimp",
+  "name": "Mailchimp",
+  "description": "See campaign results, manage audiences, and draft and schedule emails.",
+  "category": "Sales and support",
+  "source_url": "https://mailchimp.com/developer/mcp/available-tools/core-catalog",
+  "url": "https://mcp.mailchimp.com/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "See campaigns, results, audiences, contacts and store sales",
+    "tools": [
+     "mailchimp_get_search_campaigns",
+     "mailchimp_get_campaigns",
+     "mailchimp_get_campaigns_id",
+     "mailchimp_get_campaigns_id_content",
+     "mailchimp_get_reports_id",
+     "mailchimp_get_reports_id_click_details",
+     "mailchimp_get_reports_id_open_details",
+     "mailchimp_get_reports_id_domain_performance",
+     "mailchimp_get_lists_id_growth_history",
+     "mailchimp_get_lists_id_activity",
+     "mailchimp_get_lists",
+     "mailchimp_get_lists_id",
+     "mailchimp_list_segments",
+     "mailchimp_list_all_segments",
+     "mailchimp_get_segment_contacts",
+     "mailchimp_get_lists_id_segments_id",
+     "mailchimp_get_search_members",
+     "mailchimp_get_list_member_tags",
+     "mailchimp_search_tags_by_name",
+     "mailchimp_get_templates",
+     "mailchimp_get_templates_id",
+     "mailchimp_get_campaigns_id_send_checklist",
+     "mailchimp_get_ecommerce_stores_id_products",
+     "mailchimp_get_reports_id_ecommerce_product_activity",
+     "mailchimp_search_tools"
+    ],
+    "scopes": [
+     "accounts:read",
+     "audiences:read",
+     "campaigns:read",
+     "contacts:read",
+     "content:read",
+     "ecommerce:read",
+     "reports:read",
+     "segments:read"
+    ]
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Create and change audience segments and email drafts",
+    "tools": [
+     "mailchimp_get_advanced_segment_contacts",
+     "mailchimp_post_lists_id_segments",
+     "mailchimp_patch_lists_id_segments_id",
+     "mailchimp_post_campaigns",
+     "mailchimp_patch_campaigns_id",
+     "mailchimp_put_campaigns_id_content"
+    ],
+    "scopes": [
+     "accounts:read",
+     "audiences:read",
+     "campaigns:read",
+     "contacts:read",
+     "content:read",
+     "ecommerce:read",
+     "reports:read",
+     "segments:read",
+     "segments:create",
+     "segments:update",
+     "segments:snapshot",
+     "campaigns:create",
+     "campaigns:update",
+     "content:create",
+     "content:update"
+    ]
+   },
+   {
+    "id": "send",
+    "name": "Send and schedule",
+    "description": "Send test emails, and schedule or unschedule campaigns",
+    "tools": [
+     "mailchimp_post_campaigns_id_actions_test",
+     "mailchimp_post_campaigns_id_actions_schedule",
+     "mailchimp_post_campaigns_id_actions_unschedule"
+    ],
+    "scopes": [
+     "accounts:read",
+     "audiences:read",
+     "campaigns:read",
+     "contacts:read",
+     "content:read",
+     "ecommerce:read",
+     "reports:read",
+     "segments:read",
+     "campaigns:send"
+    ]
+   }
+  ],
+  "ungrouped": [
+   "mailchimp_call_tool"
+  ],
+  "note": "Only Mailchimp's main tools have published names. The rest are found with mailchimp_search_tools and run with mailchimp_call_tool, which can read, change or send, so it is left ungrouped; Mailchimp still limits it to what the person allowed. Read is on by default and the person turns on Write and Send at sign-in. Every change shows a preview first, and nothing can be sent at once, only scheduled. Which permission each tool needs is inferred from the names."
+ },
+ {
+  "slug": "stripe",
+  "name": "Stripe",
+  "description": "Look up payments and customers, and create invoices, links and refunds.",
+  "category": "Payments and shops",
+  "source_url": "https://docs.stripe.com/mcp",
+  "url": "https://mcp.stripe.com",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "lookup",
+    "name": "Look up",
+    "description": "See payments, customers, invoices, balances and reports",
+    "tools": [
+     "stripe_api_search",
+     "stripe_api_details",
+     "stripe_api_read",
+     "get_stripe_account_info",
+     "get_balance_summary",
+     "stripe_analytics",
+     "stripe_directory_search",
+     "search_stripe_documentation",
+     "stripe_implementation_planner"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "change",
+    "name": "Create, change and refund",
+    "description": "Create customers, invoices and payment links, and issue refunds",
+    "tools": [
+     "stripe_api_write"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "money",
+    "name": "Move money",
+    "description": "Send, transfer and convert money, and set up who receives it",
+    "tools": [
+     "setup_recipient",
+     "convert_currency",
+     "transfer_money",
+     "send_money"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "atlas_company_formation",
+   "send_stripe_feedback"
+  ],
+  "note": "Refunds cannot be separated from invoices and links: they all go through one tool, stripe_api_write. The person can narrow access on Stripe's own consent page, and Stripe asks for confirmation before a refund. The connection ends after 14 days and must be made again."
+ },
+ {
+  "slug": "paypal",
+  "name": "PayPal",
+  "description": "Look up payments and disputes, and send invoices and refunds.",
+  "category": "Payments and shops",
+  "source_url": "https://www.paypal.ai/",
+  "url": "https://mcp.paypal.com/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "lookup",
+    "name": "Look up",
+    "description": "See payments, invoices, disputes, products, subscriptions and reports",
+    "tools": [
+     "list_transaction",
+     "get_merchant_insights",
+     "get_order",
+     "get_refund",
+     "list_invoices",
+     "get_invoice",
+     "list_disputes",
+     "get_dispute",
+     "list_product",
+     "show_product_details",
+     "get_shipment_tracking",
+     "list_subscription_plans",
+     "show_subscription_plan_details",
+     "show_subscription_details"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "invoices",
+    "name": "Invoices and products",
+    "description": "Create, send, remind about and cancel invoices, and add products and tracking",
+    "tools": [
+     "create_invoice",
+     "send_invoice",
+     "send_invoice_reminder",
+     "cancel_sent_invoice",
+     "generate_invoice_qr_code",
+     "create_product",
+     "create_shipment_tracking",
+     "update_shipment_tracking"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "charge",
+    "name": "Take payments",
+    "description": "Create and collect orders, and start, change or cancel subscriptions",
+    "tools": [
+     "create_order",
+     "pay_order",
+     "create_subscription_plan",
+     "create_subscription",
+     "update_subscription",
+     "cancel_subscription"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "refund",
+    "name": "Refund",
+    "description": "Refund a payment or accept a customer's dispute",
+    "tools": [
+     "create_refund",
+     "accept_dispute_claim"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "search_product",
+   "create_cart",
+   "checkout_cart"
+  ],
+  "note": "PayPal's docs give the address ending in /http, but that one answers \"not found\"; /mcp is the one that answers and the one Claude's directory uses. The docs list 30 tools while Claude's directory counts 28, so two may be missing. The three ungrouped tools sell gift cards and appear only with a special header. Which permission each tool needs is inferred from the names; nothing clearly covers products, tracking or subscriptions."
+ },
+ {
+  "slug": "square",
+  "name": "Square",
+  "description": "Look up sales, items and customers, and manage orders and invoices.",
+  "category": "Payments and shops",
+  "source_url": "https://developer.squareup.com/docs/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "lookup",
+    "name": "Look up",
+    "description": "See sales, orders, items, stock, customers and invoices",
+    "tools": [
+     "get_service_info",
+     "get_type_info",
+     "make_api_request"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "sell",
+    "name": "Create and edit",
+    "description": "Create and change items, customers, orders and invoices",
+    "tools": [
+     "get_service_info",
+     "get_type_info",
+     "make_api_request"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "money",
+    "name": "Take payments and refund",
+    "description": "Take payments and give refunds",
+    "tools": [
+     "get_service_info",
+     "get_type_info",
+     "make_api_request"
+    ],
+    "scopes": []
+   }
+  ],
+  "note": "Once they approved our callback address, enter https://mcp.squareup.com/mcp here; no key is needed. Cannot be offered yet: Square refuses return addresses it has not approved, and its staff said on 9 December 2026 that approvals are paused with no date. The same three tools do everything, so the groups differ only by the permissions asked for at sign-in, which Square enforces. The tool names come from Square's own code project; the hosted server's list is not published separately. It works on real business accounts only, not test accounts, and is in beta. What to do: Fill in Square's MCP allowlist request form. Give the return address the callback address from Keys and the domain api.connect.teamofsilicons.com. Use an email address you check: Square sends its decision there. Wait for approval (paused as of 9 December 2026), then test one connection. There is no client ID or secret to copy. https://forms.gle/tFJLDX4skizJMp9X8"
+ },
+ {
+  "slug": "shopify",
+  "name": "Shopify",
+  "description": "Set up and manage a store, its products and its orders.",
+  "category": "Payments and shops",
+  "source_url": "https://shopify.dev/docs/api/shopify-mcp",
+  "auth": "oauth",
+  "note": "Shopify runs an official server, but other companies can use it only by request (early access). Shopify says a direct connection can only create and set up a new store, while managing an existing store needs an approved connector. It publishes no tool names and says they may change. For later: the server answers at https://setup.shopify.com/mcp and accepts apps that publish a metadata document. What to do: Fill in Shopify's early access request form, which is linked from its Shopify MCP page. Ask to manage existing stores, and give the return address the callback address from Keys. Wait for Shopify to approve partner access, then ask it for the address and tool list to use. https://docs.google.com/forms/d/e/1FAIpQLSd58sbAYWnZPtTIXY0xwmq13Gy0XVvsog22Yqt38n15YgIdvQ/viewform"
+ },
+ {
+  "slug": "quickbooks",
+  "name": "QuickBooks",
+  "description": "Look up and update invoices, customers, bills and reports.",
+  "category": "Payments and shops",
+  "source_url": "https://quickbooks.intuit.com/ai-integrations/",
+  "auth": "oauth",
+  "note": "Intuit runs a hosted server for its own connections to Claude, ChatGPT and a few others, but documents no way for another company's app to use it. The server it publishes for developers (intuit/quickbooks-online-mcp-server) runs only on the developer's own computer. A search result described an invitation-only pilot for Intuit partners, but its page is now gone. What to do: Nothing can be set up today: Intuit publishes no sign-up page for its hosted server. Ask Intuit through its developer site for partner access to the hosted QuickBooks MCP server, giving the return address the callback address from Keys. https://developer.intuit.com/app/developer/homepage"
+ },
+ {
+  "slug": "airtable",
+  "name": "Airtable",
+  "description": "Search, read and update records, tables and interfaces.",
+  "category": "Code and data",
+  "source_url": "https://support.airtable.com/articles/9897799762-using-the-airtable-mcp-server",
+  "url": "https://mcp.airtable.com/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read bases, tables, records, forms and automations",
+    "tools": [
+     "list_bases",
+     "search_bases",
+     "list_workspaces",
+     "list_tables_for_base",
+     "get_table_schema",
+     "list_views_for_table",
+     "list_records_for_table",
+     "search_records",
+     "display_records_for_table",
+     "search_candidate_linked_records",
+     "list_pages_for_base",
+     "get_page_layout",
+     "list_records_for_page",
+     "get_record_for_page",
+     "describe_page_element",
+     "describe_page_type",
+     "describe_custom_element",
+     "get_custom_element_documentation",
+     "get_form_schema",
+     "list_automations",
+     "get_automation",
+     "get_create_automation_instructions",
+     "fetch_automation_input_data",
+     "list_permission_sets",
+     "list_external_accounts"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "records",
+    "name": "Add and edit records",
+    "description": "Add and change records, send forms and undo a change",
+    "tools": [
+     "create_records_for_table",
+     "update_records_for_table",
+     "submit_form",
+     "revert_action"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "build",
+    "name": "Build and change setup",
+    "description": "Create and change bases, tables, fields, pages and automations",
+    "tools": [
+     "create_base",
+     "create_table",
+     "update_table",
+     "create_field",
+     "update_field",
+     "create_interface",
+     "create_page",
+     "update_page",
+     "create_custom_element",
+     "update_custom_element_config",
+     "build_custom_element",
+     "create_automation",
+     "update_automation",
+     "test_automation_webhook_trigger"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete records, tables, pages, interfaces and automations",
+    "tools": [
+     "delete_records_for_table",
+     "delete_table",
+     "delete_page",
+     "delete_interface",
+     "delete_automation"
+    ],
+    "scopes": []
+   }
+  ],
+  "note": "Airtable says apps that identify themselves with a metadata document can be turned away at sign-in, and that automatic registration (DCR) should be used instead. Silicon Connect tries the metadata document first, so test this one and switch Airtable to automatic registration if sign-in fails. Companies that restrict third-party apps must allow it in their admin panel. Which permission each writing tool needs is inferred from the names."
+ },
+ {
+  "slug": "discord",
+  "name": "Discord",
+  "description": "Not available yet: Discord has no published connection for AI apps.",
+  "category": "Chat and meetings",
+  "source_url": "https://docs.discord.com/developers/intro",
+  "auth": "oauth",
+  "note": "Discord publishes no MCP server that can read or send a person's messages; its only documented one (https://docs.discord.com/mcp) just searches developer docs. https://mcp.discord.com/mcp does answer and names https://discord.com as its sign-in, but Discord documents neither it, its permissions nor its tools, and offers no registration, so do not offer it yet. needs_app and auth are placeholders because there is no usable server."
+ },
+ {
+  "slug": "webflow",
+  "name": "Webflow",
+  "description": "Edit pages, content, design and settings on your websites.",
+  "category": "Design and websites",
+  "source_url": "https://developers.webflow.com/mcp/reference/overview",
+  "url": "https://mcp.webflow.com/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "See sites, pages, form entries, visitor numbers and site checks",
+    "tools": [
+     "data_sites_read_tool",
+     "data_pages_read_tool",
+     "data_forms_read_tool",
+     "data_workspaces_tool",
+     "data_analyze_tool",
+     "data_optimize_tool",
+     "data_aeo_tool",
+     "performance_audits_tool",
+     "audit_tools",
+     "get_asset_preview",
+     "element_snapshot_tool",
+     "ask_webflow_ai",
+     "webflow_guide_tool",
+     "get_more_tools"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "content",
+    "name": "Edit content",
+    "description": "Change and delete pages, collection items, images, form entries, comments and translations",
+    "tools": [
+     "data_pages_write_tool",
+     "data_cms_tool",
+     "data_assets_tool",
+     "asset_tool",
+     "data_comments_tool",
+     "data_localization_tool",
+     "data_sitemap_tool",
+     "data_forms_write_tool"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "design",
+    "name": "Edit design",
+    "description": "Change and delete page elements, styles, components, fonts, scripts and animations",
+    "tools": [
+     "data_element_builder",
+     "data_element_tool",
+     "data_element_settings_tool",
+     "data_whtml_builder",
+     "data_component_builder",
+     "data_component_tool",
+     "data_component_props_tool",
+     "data_component_variants_tool",
+     "data_style_tool",
+     "data_variable_tool",
+     "data_fonts_tool",
+     "data_interactions_tool",
+     "data_scripts_tool",
+     "data_libraries_tool",
+     "designer_tool"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "publish",
+    "name": "Publish",
+    "description": "Put sites, content, campaigns and apps live, or take them down",
+    "tools": [
+     "data_publish_tool",
+     "data_campaigns_tool",
+     "data_apps_tool"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "admin",
+    "name": "Manage site and people",
+    "description": "Change members, security rules, webhooks, AI instructions and backups",
+    "tools": [
+     "data_members_tool",
+     "data_enterprise_tool",
+     "data_webhook_tool",
+     "data_agent_instructions_tool",
+     "data_site_backups_tool",
+     "data_site_restore_tool"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "data_forms_tool",
+   "data_pages_tool",
+   "data_sites_tool"
+  ],
+  "note": "Most Webflow tools mix reading, changing and deleting in one tool, so there is no separate delete group. data_cms_tool in the content group can also publish items. Only a site owner or admin can connect a site, and each connection covers one workspace. The three ungrouped tools are old versions that Webflow will remove. Some tools need paid add-ons or the Designer window open. Webflow publishes no sign-in permissions."
+ },
+ {
+  "slug": "wix",
+  "name": "Wix",
+  "description": "Build and manage Wix sites and search the docs.",
+  "category": "Design and websites",
+  "source_url": "https://dev.wix.com/docs/sdk/articles/use-the-wix-mcp/about-the-wix-mcp",
+  "url": "https://mcp.wix.com/mcp",
+  "auth": "oauth"
+ },
+ {
+  "slug": "vercel",
+  "name": "Vercel",
+  "description": "Look at projects, deployments and logs, and deploy and manage sites.",
+  "category": "Design and websites",
+  "source_url": "https://vercel.com/docs/agent-resources/vercel-mcp",
+  "url": "https://mcp.vercel.com",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "See projects, deployments, logs, domains and visitor numbers",
+    "tools": [
+     "list_access_group_members",
+     "list_access_group_projects",
+     "list_access_groups",
+     "read_access_group",
+     "read_access_group_project",
+     "get_agent_run",
+     "get_agent_run_trace",
+     "list_agent_run_projects",
+     "list_agent_runs",
+     "get_domain_order",
+     "get_purchase_quote",
+     "list_billing_charges",
+     "artifact_query",
+     "get_remote_cache_status",
+     "get_deployment",
+     "get_deployment_build_logs",
+     "get_deployment_feature_flags",
+     "get_deployment_file_contents",
+     "get_git_deployment_context",
+     "list_deployment_events",
+     "list_deployment_files",
+     "list_deployments",
+     "open_deployments",
+     "ui_get_build_log_excerpt",
+     "web_fetch_vercel_url",
+     "search_vercel_documentation",
+     "check_domain_availability_and_price",
+     "get_bulk_availability",
+     "get_bulk_price",
+     "get_cert_by_id",
+     "get_contact_info_schema",
+     "get_domain",
+     "get_domain_availability",
+     "get_domain_config",
+     "get_domain_contact_verification",
+     "get_domain_price",
+     "get_domain_project_domains",
+     "get_domain_verification_record",
+     "get_domains_records_by_record_id",
+     "get_order",
+     "get_records",
+     "get_tld",
+     "get_tld_price",
+     "list_certs",
+     "list_domains",
+     "list_supported_tlds",
+     "search_domains",
+     "get_drain",
+     "list_drains",
+     "get_drive",
+     "list_drives",
+     "get_custom_environment",
+     "list_project_custom_environments",
+     "get_flag",
+     "get_flag_segment",
+     "get_flag_settings",
+     "list_feature_flag_sdk_keys",
+     "list_flag_segments",
+     "list_flag_versions",
+     "list_flags",
+     "list_flags_v2",
+     "list_team_flag_settings",
+     "list_team_flags",
+     "list_team_flags_v2",
+     "list_flags_project_connections",
+     "get_flags_project_disconnection_link",
+     "get_active_attack_status",
+     "get_bypass_ip",
+     "get_firewall_config",
+     "list_team_firewall_configs",
+     "get_team_firewall_config",
+     "get_team_firewall_config_projects",
+     "get_page_integrity_config",
+     "get_page_integrity_script_src_preview",
+     "list_page_integrity_items",
+     "list_suggested_script_approval_patterns",
+     "list_suggested_connect_src_patterns",
+     "get_edge_config",
+     "get_edge_config_backup",
+     "get_edge_config_backups",
+     "get_edge_config_item",
+     "get_edge_config_items",
+     "get_edge_configs",
+     "get_configuration",
+     "get_webhooks",
+     "list_integration_billing_plans",
+     "list_integration_configuration_products",
+     "list_integration_configurations",
+     "search_repo",
+     "get_kms_issuer",
+     "list_kms_issuers",
+     "get_microfrontends_config",
+     "get_microfrontends_config_for_project",
+     "get_connector",
+     "get_connector_project_connection",
+     "list_connector_project_connections",
+     "list_connectors",
+     "list_project_connector_connections",
+     "get_observability_configuration_projects",
+     "get_observability_schema",
+     "get_project_trace",
+     "get_runtime_errors",
+     "get_runtime_logs",
+     "list_observability_metrics",
+     "query_observability_metrics",
+     "get_project",
+     "get_project_deletion_link",
+     "get_project_deployment_protection",
+     "get_project_domain",
+     "git_namespaces",
+     "list_project_domains",
+     "list_projects",
+     "get_rolling_release",
+     "get_rolling_release_billing_status",
+     "get_rolling_release_config",
+     "list_promote_aliases",
+     "get_alias",
+     "list_aliases",
+     "list_bulk_redirect_versions",
+     "list_bulk_redirects",
+     "list_deployment_aliases",
+     "list_project_route_versions",
+     "list_project_routes",
+     "get_named_sandbox",
+     "get_session",
+     "get_session_command",
+     "get_session_command_logs",
+     "get_session_snapshot",
+     "list_named_sandboxes",
+     "list_session_commands",
+     "list_session_snapshots",
+     "list_sessions",
+     "get_storage_stores_by_id",
+     "get_auth_user",
+     "get_team",
+     "list_event_types",
+     "list_team_members",
+     "list_teams",
+     "list_user_events",
+     "get_toolbar_thread",
+     "list_toolbar_threads",
+     "get_vercel_ci_invocation",
+     "get_vercel_ci_invocation_logs",
+     "get_vercel_ci_invocation_tree",
+     "get_vercel_ci_job_definition",
+     "get_vercel_ci_job_run",
+     "get_vercel_ci_job_run_logs",
+     "get_vercel_ci_task_logs",
+     "get_vercel_ci_task_run_logs",
+     "list_vercel_ci_invocation_attempts",
+     "list_vercel_ci_invocations",
+     "list_vercel_ci_job_definitions",
+     "list_vercel_ci_job_runs",
+     "list_vercel_ci_task_definitions",
+     "list_vercel_ci_task_runs",
+     "aggregate_events",
+     "aggregate_pageviews",
+     "count_events",
+     "count_pageviews",
+     "get_web_analytics"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "deploy",
+    "name": "Deploy",
+    "description": "Publish, promote and roll back sites, and reply to feedback",
+    "tools": [
+     "create_deployment",
+     "deploy_to_vercel",
+     "upload_file",
+     "cancel_deployment",
+     "import-claude-design-from-url",
+     "request_promote",
+     "request_rollback",
+     "approve_rolling_release_stage",
+     "complete_rolling_release",
+     "start_rolling_release",
+     "rerequest_check",
+     "retry_vercel_ci_invocation",
+     "invalidate_by_src_images",
+     "invalidate_by_tags",
+     "add_toolbar_reaction",
+     "change_toolbar_thread_resolve_status",
+     "edit_toolbar_message",
+     "reply_to_toolbar_thread"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "settings",
+    "name": "Change settings and see secrets",
+    "description": "Change projects, domains, routing and firewall, and read secret values",
+    "tools": [
+     "get_access_to_vercel_url",
+     "create_record",
+     "issue_cert",
+     "replace_domain_dns_records",
+     "update_record",
+     "create_drain",
+     "test_drain",
+     "update_drain",
+     "fork_drive",
+     "get_or_create_drive",
+     "create_project_env",
+     "edit_project_env",
+     "filter_project_envs",
+     "get_project_env",
+     "get_shared_env_var",
+     "create_flag",
+     "create_sdk_key",
+     "update_flag",
+     "update_flag_segment",
+     "update_flag_settings",
+     "create_flags_project_connection",
+     "add_bypass_ip",
+     "put_firewall_config",
+     "remove_bypass_ip",
+     "update_attack_challenge_mode",
+     "update_firewall_config",
+     "modify_team_firewall_config_draft",
+     "activate_team_firewall_config",
+     "update_team_firewall_config",
+     "put_team_firewall_config",
+     "put_page_integrity_config",
+     "approve_page_integrity_item",
+     "reject_page_integrity_item",
+     "batch_approve_page_integrity_items",
+     "batch_reject_page_integrity_items",
+     "create_edge_config",
+     "create_edge_config_token",
+     "get_edge_config_token",
+     "get_edge_config_tokens",
+     "patch_edge_config_items",
+     "restore_edge_config_backup",
+     "update_edge_config",
+     "activate_kms_signing_key",
+     "create_kms_issuer",
+     "create_kms_issuer_policy",
+     "create_kms_signing_key",
+     "update_kms_issuer",
+     "update_kms_issuer_policy",
+     "update_connector",
+     "upsert_connector_project_connection",
+     "create_trace_session",
+     "add_project_domain",
+     "create_git_project",
+     "create_project",
+     "unpause_project",
+     "update_project",
+     "update_project_deployment_protection",
+     "update_project_protection_bypass",
+     "verify_project_domain",
+     "update_rolling_release_config",
+     "add_route",
+     "assign_alias",
+     "edit_route",
+     "generate_route",
+     "patch_url_protection_bypass",
+     "restore_redirects",
+     "stage_redirects",
+     "stage_routes",
+     "update_bulk_redirect_version",
+     "update_route_versions",
+     "create_storage_stores_blob",
+     "enable_web_analytics"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "risky",
+    "name": "Buy, delete and transfer",
+    "description": "Buy domains, delete things, pause sites and move projects",
+    "tools": [
+     "buy_domain",
+     "buy_domains",
+     "buy_single_domain",
+     "create_or_transfer_domain",
+     "delete_drive",
+     "batch_delete_page_integrity_items",
+     "clear_page_integrity_inventory",
+     "revoke_kms_signing_key",
+     "accept_project_transfer_request",
+     "pause_project"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "delete_ai_gateway_virtual_model",
+   "generate_ai_gateway_decision",
+   "generate_ai_gateway_extraction",
+   "generate_ai_gateway_image",
+   "generate_ai_gateway_text",
+   "create_sandboxes_sessions_by_session_id_snapshot_v2",
+   "create_sandboxes_sessions_by_session_id_snapshot_v3",
+   "create_sandboxes_v2",
+   "create_sandboxes_v3",
+   "create_sandboxes_v4",
+   "create_session_directory",
+   "extend_session_timeout",
+   "kill_session_command",
+   "read_session_file",
+   "run_session_command",
+   "stop_session",
+   "update_sandbox",
+   "update_session_network_policy",
+   "write_session_files",
+   "submit_feedback",
+   "use_vercel_cli",
+   "create_observability_query",
+   "record_events",
+   "upload_artifact"
+  ],
+  "note": "Vercel accepts only apps that publish a client metadata document over https (which Silicon Connect does) or that Vercel has reviewed (form: https://forms.gle/FQ3nYPbovoHvbfmz9); the app logo must be a PNG or JPEG under 100 KB. Vercel publishes about 280 tools and says a connection may show fewer. It publishes no permissions per tool, so the groups are our own sorting by tool name. The buy tools spend real money. Ungrouped tools run code in sandboxes, call paid AI models or are for developers."
+ },
+ {
+  "slug": "netlify",
+  "name": "Netlify",
+  "description": "Create, deploy and manage sites.",
+  "category": "Design and websites",
+  "source_url": "https://docs.netlify.com/build/build-with-ai/netlify-mcp-server/",
+  "url": "https://netlify-mcp.netlify.app/mcp",
+  "auth": "oauth"
+ },
+ {
+  "slug": "cloudflare",
+  "name": "Cloudflare",
+  "description": "Look up and manage websites, domains, storage and Workers.",
+  "category": "Code and data",
+  "source_url": "https://developers.cloudflare.com/agents/model-context-protocol/cloudflare/servers-for-cloudflare/",
+  "url": "https://mcp.cloudflare.com/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "lookup",
+    "name": "Look up",
+    "description": "Search the documentation and the list of commands, and see who is signed in",
+    "tools": [
+     "search",
+     "docs",
+     "whoami"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "full",
+    "name": "Use your account",
+    "description": "Run any Cloudflare command the person allowed when signing in, including changes",
+    "tools": [
+     "execute"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "submit_feedback"
+  ],
+  "note": "One tool, execute, does everything from reading to deleting, so reading and changing cannot be separated by tool. The only real limit is what the person ticks on Cloudflare's own consent page. The listed scopes are the two Cloudflare names for this server; its sign-in service offers hundreds more, one set per product. Adding ?codemode=false lists about 2,600 separate tools instead, which is too many for most AI apps."
+ },
+ {
+  "slug": "supabase",
+  "name": "Supabase",
+  "description": "Look at and change your database, functions, storage and projects.",
+  "category": "Code and data",
+  "source_url": "https://supabase.com/docs/guides/ai-tools/mcp",
+  "url": "https://mcp.supabase.com/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "See tables, logs, functions, storage settings and project details",
+    "tools": [
+     "list_tables",
+     "list_extensions",
+     "list_migrations",
+     "query_logs",
+     "get_issues",
+     "get_advisors",
+     "get_project_url",
+     "get_publishable_keys",
+     "generate_typescript_types",
+     "list_edge_functions",
+     "get_edge_function",
+     "list_projects",
+     "get_project",
+     "list_organizations",
+     "get_organization",
+     "get_cost",
+     "search_docs",
+     "list_branches",
+     "list_storage_buckets",
+     "get_storage_config",
+     "list_notebooks",
+     "get_notebook"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "database",
+    "name": "Change the database",
+    "description": "Run database commands that can read, change or delete data",
+    "tools": [
+     "execute_sql",
+     "apply_migration",
+     "create_notebook",
+     "run_notebook"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "projects",
+    "name": "Change projects and functions",
+    "description": "Create projects and branches, publish functions and change storage settings",
+    "tools": [
+     "create_project",
+     "pause_project",
+     "restore_project",
+     "confirm_cost",
+     "create_branch",
+     "merge_branch",
+     "rebase_branch",
+     "deploy_edge_function",
+     "create_edge_function_secret",
+     "update_storage_config"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "delete",
+    "name": "Delete and reset",
+    "description": "Delete branches and notebooks, and reset a branch",
+    "tools": [
+     "delete_branch",
+     "reset_branch",
+     "delete_notebook"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "submit_feedback",
+   "delete_feedback"
+  ],
+  "note": "execute_sql can delete data, so treat it as risky. Adding ?read_only=true to the address makes the database read-only, and ?features= limits the areas. Storage tools are off by default. Supabase describes this as a tool for developers and advises against pointing it at live customer data. Which permission each tool needs is inferred from the names."
+ },
+ {
+  "slug": "sentry",
+  "name": "Sentry",
+  "description": "Look into errors, slow pages and releases, and manage alerts.",
+  "category": "Code and data",
+  "source_url": "https://docs.sentry.io/product/sentry-mcp/",
+  "url": "https://mcp.sentry.dev/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Look up",
+    "description": "Search and read errors, traces, logs, dashboards and releases",
+    "tools": [
+     "find_alert_rules",
+     "find_dashboards",
+     "find_dropped_events",
+     "find_metric_monitors",
+     "find_monitors",
+     "find_organizations",
+     "find_project_members",
+     "find_projects",
+     "find_related_issues",
+     "find_releases",
+     "find_teams",
+     "find_uptime_monitors",
+     "get_agent_conversation_details",
+     "get_alert_options",
+     "get_alert_rule",
+     "get_dashboard_details",
+     "get_doc",
+     "get_event_attachment",
+     "get_event_stacktrace",
+     "get_explore_saved_query",
+     "get_issue_activity",
+     "get_issue_breadcrumbs",
+     "get_issue_details",
+     "get_issue_tag_values",
+     "get_issue_user_reports",
+     "get_latest_base_snapshot",
+     "get_metric_monitor_details",
+     "get_monitor_details",
+     "get_profile",
+     "get_profile_details",
+     "get_release_details",
+     "get_replay_details",
+     "get_sentry_mcp_info",
+     "get_sentry_resource",
+     "get_snapshot",
+     "get_snapshot_image",
+     "get_span_details",
+     "get_trace_details",
+     "get_uptime_monitor_details",
+     "render_issue_chart",
+     "render_sentry_chart",
+     "search_agent_conversations",
+     "search_agent_names",
+     "search_attributes",
+     "search_docs",
+     "search_errors",
+     "search_issue_events",
+     "search_issues",
+     "search_logs",
+     "search_metrics",
+     "search_profiles",
+     "search_replays",
+     "search_traces",
+     "whoami",
+     "find_dsns"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "triage",
+    "name": "Handle issues",
+    "description": "Add notes, change issue status and ask Sentry's AI for the cause",
+    "tools": [
+     "add_issue_note",
+     "link_issue",
+     "unlink_issue",
+     "update_issue",
+     "analyze_issue_with_seer",
+     "approve_snapshot"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "manage",
+    "name": "Create and edit",
+    "description": "Create and change projects, teams, alerts and dashboards",
+    "tools": [
+     "add_team_to_project",
+     "create_alert_rule",
+     "create_dashboard",
+     "create_dsn",
+     "create_explore_saved_query",
+     "create_metric_monitor",
+     "create_monitor",
+     "create_project",
+     "create_team",
+     "create_uptime_monitor",
+     "update_alert_rule",
+     "update_dashboard",
+     "update_dsn",
+     "update_explore_saved_query",
+     "update_metric_monitor",
+     "update_project",
+     "update_uptime_monitor"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete alerts, monitors and dashboards, and remove teams from projects",
+    "tools": [
+     "delete_alert_rule",
+     "delete_dashboard",
+     "delete_metric_monitor",
+     "delete_monitor_environment",
+     "delete_uptime_monitor",
+     "remove_team_from_project"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "submit_feedback_to_sentry_team",
+   "onboarding_status_update"
+  ],
+  "note": "Names come from Sentry's published source code. Sentry also asks the person to choose areas of access on its own consent page. Its code says many tools need event:read, project:read and team:read, but its sign-in service does not list these, so check that a connection with only the Look up permissions can really see issues. Adding ?access=inspect,triage to the address limits the tools."
+ },
+ {
+  "slug": "gitlab",
+  "name": "GitLab",
+  "description": "Read and change projects, issues, merge requests and pipelines.",
+  "category": "Code and data",
+  "source_url": "https://docs.gitlab.com/user/model_context_protocol/mcp_server/",
+  "url": "https://gitlab.com/api/v4/mcp",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Search and read projects, code, issues, merge requests and pipelines",
+    "tools": [
+     "get_mcp_server_version",
+     "get_project",
+     "get_user",
+     "get_group",
+     "list_groups",
+     "list_projects",
+     "list_project_members",
+     "list_todos",
+     "list_user_events",
+     "list_milestones",
+     "search",
+     "search_labels",
+     "semantic_search",
+     "get_pages_content",
+     "get_merge_request",
+     "list_merge_requests",
+     "get_work_item",
+     "get_work_item_types",
+     "get_saved_view_work_items",
+     "list_work_item_saved_views",
+     "list_work_items",
+     "list_branches",
+     "get_repository_file",
+     "list_repository_tree",
+     "get_commit",
+     "list_commits",
+     "list_releases",
+     "list_tags",
+     "get_pipeline",
+     "get_job",
+     "get_artifact_file",
+     "list_pipelines",
+     "list_pipeline_schedules",
+     "list_environments",
+     "get_environment",
+     "list_deployments",
+     "get_deployment",
+     "validate_ci_file",
+     "list_duo_agents_and_flows",
+     "list_duo_sessions",
+     "get_duo_session",
+     "list_project_memories",
+     "get_project_memory"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "comment",
+    "name": "Comment and review",
+    "description": "Write comments and review merge requests",
+    "tools": [
+     "save_note",
+     "save_merge_request_review",
+     "apply_suggestion"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "write",
+    "name": "Create and edit",
+    "description": "Change code, issues, merge requests and project settings",
+    "tools": [
+     "save_project",
+     "save_todo",
+     "save_merge_request",
+     "link_work_items",
+     "save_work_item",
+     "save_work_item_saved_view",
+     "add_branch",
+     "fork_repository",
+     "add_commit",
+     "save_project_memory"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "run",
+    "name": "Merge and run",
+    "description": "Merge changes and start or stop pipelines",
+    "tools": [
+     "accept_merge_request",
+     "save_pipeline",
+     "save_pipeline_job"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "delete",
+    "name": "Delete",
+    "description": "Delete pipelines and saved project notes",
+    "tools": [
+     "delete_pipeline",
+     "delete_project_memory"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "start_duo_session",
+   "send_duo_session_input",
+   "list_wiki_pages",
+   "list_wiki_page_versions",
+   "get_wiki_page",
+   "list_vulnerabilities",
+   "get_vulnerability",
+   "save_vulnerability",
+   "attach_scan_profile",
+   "query_graph",
+   "get_orbit_context",
+   "list_observability_fields",
+   "get_observability_aggregates"
+  ],
+  "note": "This address covers gitlab.com only; a self-hosted GitLab has its own address ending in /api/v4/mcp. GitLab has one sign-in permission for everything, so the groups are enforced only by the tool list. The two duo_session tools use GitLab's AI agents. The other ungrouped tools appear only when the request header X-Gitlab-Enabled-Mcp-Server-Toolsets turns them on, and GitLab adds further Orbit tools whose names it does not fix."
+ },
+ {
+  "slug": "posthog",
+  "name": "PostHog",
+  "description": "Ask questions about product usage, errors, experiments and feature flags.",
+  "category": "Code and data",
+  "source_url": "https://posthog.com/docs/model-context-protocol",
+  "url": "https://mcp.posthog.com/mcp?split_writes=true",
+  "auth": "oauth",
+  "permissions": [
+   {
+    "id": "read",
+    "name": "Read",
+    "description": "Look up any PostHog data; PostHog refuses changes made this way",
+    "tools": [
+     "exec-read"
+    ],
+    "scopes": []
+   },
+   {
+    "id": "write",
+    "name": "Create, edit and delete",
+    "description": "Run any PostHog command, including changes and deletes",
+    "tools": [
+     "exec-write"
+    ],
+    "scopes": []
+   }
+  ],
+  "ungrouped": [
+   "render-ui"
+  ],
+  "note": "PostHog documents 1,405 tools, but most AI apps get one tool, exec, that runs them all. The ?split_writes=true ending replaces it with exec-read (refuses changes) and exec-write (can do anything), which gives a clean read-only choice. Using ?mode=tools lists all tools one by one instead, which is too many for most AI apps. PostHog chooses the mode by looking at the app, so check that these two names appear on a real connection. Its sign-in service lists only write permissions, so no scopes are given here."
+ },
+ {
+  "slug": "neon",
+  "name": "Neon",
+  "description": "Manage Postgres projects and branches, and run SQL.",
+  "category": "Code and data",
+  "source_url": "https://neon.com/docs/ai/neon-mcp-server",
+  "url": "https://mcp.neon.tech/mcp",
+  "auth": "oauth"
+ },
+ {
+  "slug": "prisma",
+  "name": "Prisma",
+  "description": "Create and manage Prisma Postgres databases.",
+  "category": "Code and data",
+  "source_url": "https://www.prisma.io/docs/ai/tools/mcp-server",
+  "url": "https://mcp.prisma.io/mcp",
+  "auth": "oauth"
+ },
+ {
+  "slug": "hugging-face",
+  "name": "Hugging Face",
+  "description": "Search models, datasets, Spaces and papers.",
+  "category": "Code and data",
+  "source_url": "https://huggingface.co/docs/hub/agents-mcp",
+  "url": "https://huggingface.co/mcp",
+  "auth": "oauth"
+ },
+ {
+  "slug": "exa",
+  "name": "Exa",
+  "description": "Search the web and read pages.",
+  "category": "Search and docs",
+  "source_url": "https://exa.ai/docs/get-started/exa-mcp",
+  "url": "https://mcp.exa.ai/mcp",
+  "auth": "oauth"
+ },
+ {
+  "slug": "tavily",
+  "name": "Tavily",
+  "description": "Search, extract and crawl the web.",
+  "category": "Search and docs",
+  "source_url": "https://docs.tavily.com/documentation/mcp",
+  "url": "https://mcp.tavily.com/mcp",
+  "auth": "oauth"
+ },
+ {
+  "slug": "context7",
+  "name": "Context7",
+  "description": "Get current documentation and code examples for libraries.",
+  "category": "Search and docs",
+  "source_url": "https://github.com/upstash/context7",
+  "url": "https://mcp.context7.com/mcp",
+  "auth": "none"
+ },
+ {
+  "slug": "deepwiki",
+  "name": "DeepWiki",
+  "description": "Ask questions about public GitHub repositories. No sign-in needed.",
+  "category": "Search and docs",
+  "source_url": "https://docs.devin.ai/work-with-devin/deepwiki-mcp",
+  "url": "https://mcp.deepwiki.com/mcp",
+  "auth": "none"
+ },
+ {
+  "slug": "microsoft-learn",
+  "name": "Microsoft Learn",
+  "description": "Search Microsoft's technical documentation. No sign-in needed.",
+  "category": "Search and docs",
+  "source_url": "https://learn.microsoft.com/en-us/training/support/mcp",
+  "url": "https://learn.microsoft.com/api/mcp",
+  "auth": "none"
+ },
+ {
+  "slug": "aws-knowledge",
+  "name": "AWS Knowledge",
+  "description": "Search AWS documentation and guides. No sign-in needed.",
+  "category": "Search and docs",
+  "source_url": "https://awslabs.github.io/mcp/servers/aws-knowledge-mcp-server",
+  "url": "https://knowledge-mcp.global.api.aws",
+  "auth": "none"
+ },
+ {
+  "slug": "cloudflare-docs",
+  "name": "Cloudflare Docs",
+  "description": "Search the Cloudflare documentation. No sign-in needed.",
+  "category": "Search and docs",
+  "source_url": "https://github.com/cloudflare/mcp-server-cloudflare",
+  "url": "https://docs.mcp.cloudflare.com/mcp",
+  "auth": "none"
+ }
+]

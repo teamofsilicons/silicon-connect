@@ -71,7 +71,7 @@ On a Mac with Apple silicon:
 
 ```sh
 cargo build --locked --release -p silicon-connect-cli
-scripts/package-apps.sh 0.1.0 macos-aarch64 target/release/silicon-connect
+scripts/package-apps.sh 0.2.0 macos-aarch64 target/release/silicon-connect
 ```
 
 A Linux archive from any machine, built static with Zig (on a Mac the script cannot run
@@ -81,7 +81,7 @@ the Linux binary, says so and packs it; CI runs the checks on Linux):
 python3 -m pip install 'cargo-zigbuild==0.25.1' 'ziglang==0.15.2'
 rustup target add x86_64-unknown-linux-musl
 cargo zigbuild --locked --release -p silicon-connect-cli --target x86_64-unknown-linux-musl
-scripts/package-apps.sh 0.1.0 linux-x86_64 target/x86_64-unknown-linux-musl/release/silicon-connect
+scripts/package-apps.sh 0.2.0 linux-x86_64 target/x86_64-unknown-linux-musl/release/silicon-connect
 ```
 
 ## Release workflow
@@ -118,13 +118,13 @@ Sign in to Silicon Apps as an author of `silicon-connect`, then, from the downlo
 
 ```sh
 sha256sum -c SHA256SUMS
-silicon-apps upload silicon-connect --target linux-x86_64 silicon-connect-0.1.0-linux-x86_64.tar.gz
-silicon-apps upload silicon-connect --target linux-i686 silicon-connect-0.1.0-linux-i686.tar.gz
-silicon-apps upload silicon-connect --target linux-aarch64 silicon-connect-0.1.0-linux-aarch64.tar.gz
-silicon-apps upload silicon-connect --target linux-armv7hf silicon-connect-0.1.0-linux-armv7hf.tar.gz
+silicon-apps upload silicon-connect --target linux-x86_64 silicon-connect-0.2.0-linux-x86_64.tar.gz
+silicon-apps upload silicon-connect --target linux-i686 silicon-connect-0.2.0-linux-i686.tar.gz
+silicon-apps upload silicon-connect --target linux-aarch64 silicon-connect-0.2.0-linux-aarch64.tar.gz
+silicon-apps upload silicon-connect --target linux-armv7hf silicon-connect-0.2.0-linux-armv7hf.tar.gz
 silicon-apps packages silicon-connect
-silicon-apps release silicon-connect --version 0.1.0 --package <id> --package <id> --package <id> --package <id>
-silicon-apps promote silicon-connect <development-release-id> --version 0.1.0
+silicon-apps release silicon-connect --version 0.2.0 --package <id> --package <id> --package <id> --package <id>
+silicon-apps promote silicon-connect <development-release-id> --version 0.2.0
 ```
 
 Every upload is validated again on its target's worker. A development release installs

@@ -1,6 +1,6 @@
 /** The public catalog for the server-rendered pages. It needs no sign-in, and a missing service is an empty list. */
 import "server-only";
-import type { Entry } from "../connect";
+import type { Entry, Service } from "../connect";
 import { serverEnv } from "./env";
 
 async function read<T>(path: string): Promise<{ status: number; data: T | null }> {
@@ -11,5 +11,6 @@ async function read<T>(path: string): Promise<{ status: number; data: T | null }
     return { status: 0, data: null };
   }
 }
+export const publicServices = () => read<Service[]>("/services");
 export const publicCatalog = () => read<Entry[]>("/catalog");
 export const publicEntry = (id: string) => read<Entry>(`/catalog/${encodeURIComponent(id)}`);

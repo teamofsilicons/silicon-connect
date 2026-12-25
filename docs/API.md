@@ -1,6 +1,6 @@
 # Silicon Connect API
 
-API version **0.1.0** (`GET /health` and `GET /api/v1/discovery` report it as `version`). Paths below start with
+API version **0.2.0** (`GET /health` and `GET /api/v1/discovery` report it as `version`). Paths below start with
 `/api/v1` unless they say otherwise. A machine-readable copy is [openapi.yaml](openapi.yaml).
 
 - Success is `{ "data": value }`. Errors use an HTTP failure status and
@@ -63,7 +63,7 @@ reached. An account can look up 30 ids per minute; more answers 429 `too_many_lo
 | Method and path | Answer |
 |---|---|
 | GET `/discovery` | Public. `{app_id, accounts_url, client_id, backend_url, website_url, repository_url, docs_url, package_url, install_url, version}`. |
-| GET `/me` | `{uuid, id, kind, display_name, pfp_url?, custodian, expires_at, reviewer}`. `custodian` is set for Silicons; `reviewer` is true for accounts that review public releases. |
+| GET `/me` | `{uuid, id, kind, display_name, pfp_url?, custodian, expires_at, admin}`. `custodian` is set for Silicons; `admin` is true for the accounts that run this deployment. |
 
 ## Who owns, manages and uses a connection
 
@@ -89,6 +89,45 @@ sees it:
 - **Tool switches win.** A tool that is switched off for everyone, or for one account, cannot be used, whatever was
   granted or approved.
 
+## Services
+
+A service is something people connect by name, such as `gmail`. Silicon Connect knows its official MCP server, how to sign
+in to it, and its **permissions**: groups of tools in plain words, such as Read, Draft and Send.
+
+| Method and path | Behaviour |
+|---|---|
+| GET `/services` | **Public, no sign-in.** `Service[]`. With a token, `requested` says what the caller waits for. |
+| GET `/services/{service}` | **Public, no sign-in.** One service. |
+| GET `/services/{service}/status?from=` | Whether an account connected it and what the caller may do with it: `{service, from, connected, connection_id, allowed_tools, request_id}`. `from` defaults to a Silicon's custodian. |
+| POST `/services/{service}/connect` | `{another?, owner?, client_id?, client_secret?}` → `{connection, authorization_url}`. Open `authorization_url` to sign in; it is `null` when the service is connected already. |
+| POST `/service-requests` | `{service}` or `{name}`, and `note?` → `Service`. Wait for a service that is not ready or not listed. A Ting tells you when it is. |
+| DELETE `/service-requests/{service}` | Stop waiting. |
+
+`Service`: `{slug, name, description, category, source_url, ready, own_app, permissions:[{id, name, description, tools,
+scopes}], requested}`.
+
+- `ready: false` answers `connect` with 409 `service_not_ready`, unless you send the `client_id` (and `client_secret`) of
+  an OAuth app of your own and `own_app` is true.
+- `another: true` connects one more account. `owner` connects it for an organization or team, whose members alone can
+  use it.
+- **Permissions as tools.** Wherever a list of tools gives access, `group:{id}` stands for a permission: `{"account":
+  "si:scout", "tools": ["group:read"]}`. It always covers the tools that the service lists for it now. Tools that belong
+  to no permission are together in `group:other`. A tool can be in several permissions.
+- Any signed-in account can check any account's `status`. It says whether the service is connected; everything else stays
+  hidden until access is given.
+
+**Admins** (the accounts in `CONNECT_ADMINS`; everybody else gets 403):
+
+| Method and path | Behaviour |
+|---|---|
+| GET `/admin` | Every service with who waits for it, whether it has its OAuth app, and the tools its connections really have; the OAuth apps, without their secrets. |
+| PUT `/admin/apps` | `{issuer, client_id, client_secret?}`. One app covers every service that signs in at that issuer. |
+| DELETE `/admin/apps` | `?issuer=`. |
+| PUT `/admin/services/{service}` | Add or change a service and its permissions, for everybody who has them. |
+| POST `/admin/services/{service}/answer` | `{add, note?}` opens or closes it. Everybody who waited gets a Ting. |
+
+An OAuth app is used only for a connection to the exact address of a service that names its issuer.
+
 ## Connections
 
 | Method and path | Behaviour |
@@ -105,7 +144,8 @@ HTTP needs a `url`; stdio needs a host the caller registered and an absolute `co
 connection belongs to the caller. Names are unique per owner.
 
 `Connection`: `{id, name, description, owner, transport, url, host_id, command, args, auth_mode, visibility, status,
-can_manage, access, allowed_tools, account, created_at, updated_at, version}`. `allowed_tools` lists the only tools the
+can_manage, access, allowed_tools, account, service, service_name, permissions, created_at, updated_at, version}`.
+`service` and `permissions` are set for a connection of a service. `allowed_tools` lists the only tools the
 caller may use; `null` means every enabled tool. The URL, command and arguments are shown to managers only.
 
 Names: an exact ID wins, then your own connection with that name, then one you can use. Several candidates answer 409
@@ -143,20 +183,34 @@ await connect("/connections/crm/access", "POST", { account: "c:ada", role: "mana
 
 ## Permission requests
 
-Instead of waiting to be invited, a Carbon or Silicon can ask for the tools it needs. The people who manage the
-connection get a Ting and approve or reject each tool.
+Instead of waiting to be invited, a Carbon or Silicon can ask. It asks a person for a **service**, whether or not they
+connected it yet, or it asks for tools of one **connection** that it can find. Whoever decides gets a Ting.
 
 | Method and path | Behaviour |
 |---|---|
 | GET `/requestable` | Connections the caller can ask for: `[{id, name, description, owner, tools:[{name, description, read_only}], allowed_tools}]`. `tools` is empty until a manager has listed the connection's tools once. |
-| GET `/requests` | Requests the caller sent, and those on connections it manages. |
-| POST `/requests` | `{connection, tools, reason}` → `PermissionRequest`. |
+| GET `/requests` | Requests the caller sent, and those it can answer. |
+| POST `/requests` | `{service, from?, permissions?, reason}` or `{connection, tools, reason}` → `PermissionRequest`. |
 | GET `/requests/{id}` | One request. |
-| POST `/requests/{id}/decision` | Managers. `{decisions: {tool: boolean}, note?}` → `PermissionRequest`. |
+| POST `/requests/{id}/decision` | `{decisions: {tool: boolean}, note?, connection?, block?}` → `PermissionRequest`. |
 | DELETE `/requests/{id}` | The account that sent it → the request with status `cancelled`. |
 
-`PermissionRequest`: `{id, connection_id, connection_name, owner, requester, tools:[{tool, status, description,
-read_only}], reason, status, note, decided_by, created_at, updated_at, can_decide}`.
+`PermissionRequest`: `{id, url, service, connection_id, connection_name, owner, requester, tools:[{tool, name, status,
+description, read_only}], reason, status, note, decided_by, created_at, updated_at, can_decide}`.
+
+**For a service**
+
+- **Any Silicon can ask any Carbon or Silicon**, also outside its own circle. `from` is whose service it is (default: the
+  Silicon's custodian); a custodian answers for its Silicon. Carbons can ask too.
+- `permissions` are the service's permission ids; leave them out for all of them. The request then has the tools
+  `group:read` and so on, and those are the keys of `decisions`.
+- Send `url` to the person. On that page they connect the service if they have not, and allow the request. An approval
+  without a connected service answers 409 `service_not_connected`. `connection` picks one of several.
+- `block: true`, together with a rejection, refuses what that account asks later, until it is given access directly.
+- One request per person and service can wait (409 `request_pending`), 20 in all, and 10 a day to the same person.
+- A service of an organization stays with its members: it cannot be asked for this way.
+
+**For a connection**
 
 - **Who can ask.** The owner's circle; members of the organization the connection belongs to; and accounts that already
   have some of its tools. Everybody else gets 404.
@@ -168,13 +222,12 @@ read_only}], reason, status, note, decided_by, created_at, updated_at, can_decid
 - **Result.** Approved tools are added to the requester's access. Remove them again with `DELETE …/access/{account}`.
 
 ```js
-const [gmail] = await connect("/requestable");
 const request = await connect("/requests", "POST", {
-  connection: gmail.id, tools: ["search_threads", "send_message"], reason: "I answer customer mail every morning"
+  service: "gmail", from: "c:ada", permissions: ["read", "send"], reason: "I answer customer mail every morning"
 });
-// Later, as a manager of the connection:
+// Give request.url to Ada. Later, as Ada:
 await connect("/requests/" + request.id + "/decision", "POST", {
-  decisions: { search_threads: true, send_message: false }, note: "Drafts only for now"
+  decisions: { "group:read": true, "group:send": false }, note: "Drafts only for now"
 });
 ```
 
@@ -224,8 +277,8 @@ from an entry copies its settings; later edits to the entry change no connection
 | DELETE `/directory/{id}/access/{account}` | Stop sharing. |
 | POST `/directory/{id}/release` | Its creator. `{message?}` asks for a public release of the entry as it is now. |
 | DELETE `/directory/{id}/release` | Withdraw the request, or take the published copy out of the catalog. |
-| GET `/reviews` | Reviewers. Submitted entries, waiting ones first. |
-| POST `/directory/{id}/review` | Reviewers. `{approve, version, note?}` → `Release`. |
+| GET `/reviews` | Admins. Submitted entries, waiting ones first. |
+| POST `/directory/{id}/review` | Admins. `{approve, version, note?}` → `Release`. |
 
 `DirectoryInput`: `{name, description?, category?, source_url?, template?}` with `DirectoryTemplate`
 `{transport, url?, command?, args?, auth_mode}`. URLs cannot contain credentials, a query or a fragment.
@@ -233,7 +286,7 @@ from an entry copies its settings; later edits to the entry change no connection
 release?, version, created_at, updated_at}`.
 
 **Public releases.** An entry needs a description of at least 20 characters, a source or documentation link, and a
-complete setup (an HTTP URL that is reachable publicly, or a command). The reviewers get a Ting and answer for the exact
+complete setup (an HTTP URL that is reachable publicly, or a command). The admins get a Ting and answer for the exact
 version that was submitted; `note` is required to reject. After approval everyone finds that copy in the catalog. Later
 edits stay personal, and the published copy stays as it is, until a newer version is approved. `release` shows
 `{status:"requested"|"approved"|"rejected", message, note, requested_at, reviewed_at, reviewed_by, live}` to the
@@ -250,13 +303,14 @@ manager); or `per-user` (each caller connects their own; it never falls back to 
 | GET `/connections/{connection}/account?account=` | `{connected, account, label, kind}`, never secrets. `account=` names a Silicon the caller looks after. |
 | POST `/connections/{connection}/account` | `{kind:"bearer"|"header", secret, label?, header_name?}`. A custom header must start with `X-`. |
 | DELETE `/connections/{connection}/account?account=` | `{disconnected:true}`. A custodian can disconnect its Silicon's account, but never connect one for it. |
-| POST `/connections/{connection}/account/authorize` | `{client_id?, client_secret?}` → `{authorization_url, state}`. Starts the provider's OAuth sign-in. |
+| POST `/connections/{connection}/account/authorize` | `{client_id?, client_secret?, default_app?}` → `{authorization_url, state}`. Starts the provider's OAuth sign-in. |
 
 Open `authorization_url` within ten minutes. It first shows a page that names the account, then goes to the provider.
 Silicon Connect identifies itself to the provider with the first of these that is available:
 
-1. the `client_id` (and `client_secret`) in the request;
-2. an OAuth app that this deployment registered for the provider;
+1. the `client_id` (and `client_secret`) in the request, or the one sent before for this account. `default_app: true`
+   forgets it;
+2. the OAuth app that the admins entered for the provider, for a service that uses it;
 3. its Client ID Metadata Document, `/oauth/client-metadata.json`;
 4. dynamic client registration.
 
@@ -316,9 +370,10 @@ Silicon Connect sends its notices through [Silicon Ting](https://ting.teamofsili
 |---|---|---|
 | `silicon-connect.connectionShared` | The account | It got access to a connection |
 | `silicon-connect.directoryEntryShared` | The account | An entry was shared with it |
-| `silicon-connect.permissionRequested` | The managers of the connection | Somebody asks for tools |
+| `silicon-connect.permissionRequested` | Whoever can answer | Somebody asks for a service or for tools |
 | `silicon-connect.permissionDecided` | The requester | Its request was answered |
-| `silicon-connect.releaseRequested` | The reviewers | An entry waits for review |
+| `silicon-connect.serviceAnswered` | Everybody who waited | A service they asked for was added, or will not be |
+| `silicon-connect.releaseRequested` | The admins | An entry waits for review |
 | `silicon-connect.releaseReviewed` | The creator | Its release was reviewed |
 
 Each carries `{resource_id, name, url, account?, tools?, message?, status?}`; `url` opens the right page on the website.

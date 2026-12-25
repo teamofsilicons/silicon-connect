@@ -59,14 +59,28 @@ with an idempotency key for up to 13 days. It is dropped when the subject has ch
 removed grant, a newer review. Creating a connection or sending a request subscribes the account, unless it turned Tings
 off. Ting being unavailable never delays or fails a request.
 
+## Services
+
+`crates/server/catalog/services.json` describes the services people connect by name: the official MCP server, how to sign
+in, and permissions that group its tools. What an admin changes or adds is stored on top of it. Granted access keeps the
+permission (`group:read`), not its tools, so an edit reaches everybody who has it at once. The provider is asked for the
+access of all permissions when somebody signs in; which of them a Silicon may use is enforced here.
+
+An OAuth app belongs to a provider's issuer and is used only for a connection to the exact address of a service that
+names that issuer. Otherwise any MCP that claims to sign in with Google would receive tokens of our app.
+
+Any Silicon can ask any person for a service. The request names the person and the service, not a connection, so it says
+nothing about what they have; approving it needs a connection of theirs. Limits on waiting and daily requests, and
+blocking, keep this from being a nuisance.
+
 ## Catalog and releases
 
 The catalog has three sources: entries checked by the Silicon Connect team (`featured`), a bundled and attributed
-community list, and releases approved by reviewers. It is public. Personal entries are visible to their creator, the
+community list, and releases approved by admins. It is public. Personal entries are visible to their creator, the
 creator's custodian and the accounts they are shared with.
 
-A release request stores a copy of the entry. Reviewers judge that copy and answer for its version; approving publishes
-the copy. The creator can keep editing without changing what the public sees. Reviewers are the accounts named by the
+A release request stores a copy of the entry. Admins judge that copy and answer for its version; approving publishes
+the copy. The creator can keep editing without changing what the public sees. Admins are the accounts named by the
 deployment.
 
 An entry is only a description. Creating a connection copies its settings, with its own permissions and credentials. A
@@ -79,9 +93,9 @@ absolute path.
 custodian can see and disconnect its Silicon's provider account but not create one.
 
 OAuth starts from the MCP's own metadata: protected-resource discovery, the first advertised authorization server
-(RFC 8414 or OpenID metadata), and the scopes in the provider's challenge. PKCE with S256, the issuer, an exact callback
+(RFC 8414 or OpenID metadata), and the scopes of the service or of the provider's challenge. PKCE with S256, the issuer, an exact callback
 URL and the account are bound to each attempt. Silicon Connect uses, in order: the client ID and secret given for this
-account, a client that the deployment registered for that issuer, its Client ID Metadata Document, and dynamic
+account, the app that the admins entered for that issuer, its Client ID Metadata Document, and dynamic
 registration. Client secrets, access tokens and refresh tokens are encrypted and never returned. An uncertain refresh is
 not retried. Disconnecting or connecting again invalidates sign-ins that are still in progress.
 

@@ -19,9 +19,9 @@ session = ["accounts", "dep:fs2"]
 local = ["dep:silicon-connect-daemon", "dep:silicon-connect-mcp", "dep:serde_json", "dep:thiserror", "dep:fs2", "dep:tokio", "dep:tokio-util"]
 
 [dependencies]
-silicon-connect-api = { path = "../api", version = "0.1.0" }
-silicon-connect-daemon = { path = "../daemon", version = "0.1.0", optional = true }
-silicon-connect-mcp = { path = "../mcp", version = "0.1.0", optional = true }
+silicon-connect-api = { path = "../api", version = "0.2.0" }
+silicon-connect-daemon = { path = "../daemon", version = "0.2.0", optional = true }
+silicon-connect-mcp = { path = "../mcp", version = "0.2.0", optional = true }
 silicon-accounts-client = { version = "0.7.0", optional = true }
 reqwest = { version = "0.13.2", default-features = false, features = ["json", "rustls", "form"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }

@@ -12,7 +12,7 @@ use silicon_connect_client::session::{SessionError, StoredSignIn};
 use silicon_connect_client::{
     AccessInput, AllowanceInput, ApiError, Client, ConnectionInput, ConnectionUpdate,
     DecisionInput, DirectoryEntry, DirectoryInput, DirectoryUpdate, ReleaseInput, RequestContext,
-    RequestInput, ReviewInput, ToolPolicyInput,
+    RequestInput, ReviewInput, ServiceConnectInput, ServiceRequestInput, ToolPolicyInput,
 };
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
@@ -395,26 +395,27 @@ async fn decide(
     id: &str,
     tools: Vec<String>,
     approve: bool,
-    note: String,
+    mut input: DecisionInput,
 ) -> Result<Value> {
-    let tools = if tools.is_empty() {
-        client
-            .permission_request(ctx, id)
-            .await?
-            .tools
+    let asked = client.permission_request(ctx, id).await?.tools;
+    input.decisions = if tools.is_empty() {
+        asked
             .into_iter()
             .filter(|asked| asked.status == "pending")
-            .map(|asked| asked.tool)
+            .map(|asked| (asked.tool, approve))
             .collect()
     } else {
+        // `read` also names the permission `group:read`.
         tools
+            .into_iter()
+            .map(|tool| {
+                let group = format!("group:{tool}");
+                let is_group = asked.iter().any(|asked| asked.tool == group);
+                (if is_group { group } else { tool }, approve)
+            })
+            .collect()
     };
-    let decisions = tools.into_iter().map(|tool| (tool, approve)).collect();
-    value(
-        client
-            .decide_request(ctx, id, &DecisionInput { decisions, note })
-            .await?,
-    )
+    value(client.decide_request(ctx, id, &input).await?)
 }
 
 async fn dispatch(
@@ -832,31 +833,119 @@ async fn dispatch(
                 account,
             } => Ok(client.revoke_access(ctx, &connection, &account).await?),
         },
+        Command::Service(command) => match command {
+            ServiceCommand::Ls { search } => {
+                let word = search.unwrap_or_default().to_lowercase();
+                let mut services = client.services(ctx).await?;
+                services.retain(|s| {
+                    format!("{} {} {}", s.name, s.description, s.category)
+                        .to_lowercase()
+                        .contains(&word)
+                });
+                value(services)
+            }
+            ServiceCommand::Show { service } => value(client.service(ctx, &service).await?),
+            ServiceCommand::Check { service, from } => value(
+                client
+                    .service_status(ctx, &service, from.as_deref())
+                    .await?,
+            ),
+            ServiceCommand::Connect {
+                service,
+                another,
+                client_id,
+            } => {
+                let client_secret = client_id
+                    .is_some()
+                    .then(|| {
+                        rpassword::prompt_password("OAuth client secret (hidden, empty for none): ")
+                    })
+                    .transpose()?
+                    .filter(|secret| !secret.is_empty());
+                let input = ServiceConnectInput {
+                    another,
+                    client_id,
+                    client_secret,
+                    ..Default::default()
+                };
+                value(client.connect_service(ctx, &service, &input).await?)
+            }
+            ServiceCommand::Request { service, note } => {
+                let listed = client
+                    .services(ctx)
+                    .await?
+                    .iter()
+                    .any(|s| s.slug == service);
+                let (service, name) = if listed {
+                    (Some(service), None)
+                } else {
+                    (None, Some(service))
+                };
+                let input = ServiceRequestInput {
+                    service,
+                    name,
+                    note,
+                };
+                value(client.request_service(ctx, &input).await?)
+            }
+            ServiceCommand::Cancel { service } => {
+                Ok(client.cancel_service_request(ctx, &service).await?)
+            }
+        },
         Command::Request(command) => match command {
             RequestCommand::Available => value(client.requestable(ctx).await?),
             RequestCommand::New {
-                connection,
+                target,
+                from,
+                permissions,
                 tools,
                 reason,
-            } => value(
-                client
-                    .request_permission(
-                        ctx,
-                        &RequestInput {
-                            connection,
-                            tools,
-                            reason,
-                        },
-                    )
-                    .await?,
-            ),
+            } => {
+                let input = if tools.is_empty() {
+                    RequestInput {
+                        service: Some(target),
+                        from,
+                        permissions,
+                        reason,
+                        ..Default::default()
+                    }
+                } else {
+                    RequestInput {
+                        connection: target,
+                        tools,
+                        reason,
+                        ..Default::default()
+                    }
+                };
+                value(client.request_permission(ctx, &input).await?)
+            }
             RequestCommand::Ls => value(client.requests(ctx).await?),
             RequestCommand::Show { id } => value(client.permission_request(ctx, &id).await?),
-            RequestCommand::Approve { id, tools, note } => {
-                decide(client, ctx, &id, tools, true, note).await
+            RequestCommand::Approve {
+                id,
+                tools,
+                connection,
+                note,
+            } => {
+                let input = DecisionInput {
+                    connection,
+                    note,
+                    ..Default::default()
+                };
+                decide(client, ctx, &id, tools, true, input).await
             }
-            RequestCommand::Reject { id, tools, note } => {
-                decide(client, ctx, &id, tools, false, note).await
+            RequestCommand::Reject {
+                id,
+                tools,
+                block,
+                note,
+            } => {
+                let input = DecisionInput {
+                    block,
+                    note,
+                    ..Default::default()
+                };
+                decide(client, ctx, &id, tools, false, input).await
             }
             RequestCommand::Cancel { id } => Ok(client.cancel_request(ctx, &id).await?),
         },
@@ -1515,6 +1604,52 @@ mod tests {
                 "--host-home",
                 "/tmp",
             ],
+            vec!["silicon-connect", "service", "ls", "--search", "mail"],
+            vec![
+                "silicon-connect",
+                "service",
+                "check",
+                "gmail",
+                "--from",
+                "c:ada",
+            ],
+            vec![
+                "silicon-connect",
+                "service",
+                "connect",
+                "notion",
+                "--another",
+            ],
+            vec!["silicon-connect", "service", "request", "Acme Mail"],
+            vec![
+                "silicon-connect",
+                "request",
+                "new",
+                "gmail",
+                "--reason",
+                "Mail",
+            ],
+            vec![
+                "silicon-connect",
+                "request",
+                "new",
+                "gmail",
+                "--from",
+                "c:ada",
+                "--permission",
+                "read",
+                "--reason",
+                "Mail",
+            ],
+            vec![
+                "silicon-connect",
+                "request",
+                "approve",
+                "r1",
+                "--permission",
+                "read",
+            ],
+            vec!["silicon-connect", "request", "reject", "r1", "--block"],
             vec!["silicon-connect", "asset", "link", "c1", "0"],
             vec![
                 "silicon-connect",
@@ -1541,13 +1676,18 @@ mod tests {
             vec!["silicon-connect", "--test", "t-1", "connection", "ls"],
             vec!["silicon-connect", "session", "ls"],
             vec!["silicon-connect", "iam"],
+            // A service is asked of a person; single tools are asked of a connection.
             vec![
                 "silicon-connect",
                 "request",
                 "new",
                 "gmail",
+                "--from",
+                "c:ada",
+                "--tool",
+                "search_threads",
                 "--reason",
-                "No tools named",
+                "Mail",
             ],
             vec!["silicon-connect", "directory", "review", "abc", "--reject"],
             vec![

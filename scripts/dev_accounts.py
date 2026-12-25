@@ -22,6 +22,7 @@ Configuration (environment):
   CONNECT_APP_SECRET   silicon-connect's app secret at that stack (default: stack file)
   CONNECT_DEV_BASE     port block base (default 4240: website 4240, service 4241, providers 4242)
   CONNECT_DEV_DIR      state directory (default .local/dev-accounts): server data, logs, pids, webhook secret
+  CONNECT_DEV_ADMINS   Accounts uuids that may use the admin pages, separated by commas (default nobody)
   CONNECT_DEV_PIDS     pid directory (default <dir>/pids)
   CONNECT_SERVER_BIN   silicon-connect-server binary (default $CARGO_TARGET_DIR/debug/silicon-connect-server, else target/debug)
 
@@ -332,6 +333,7 @@ def service_env(cfg, secret):
         CONNECT_APP_ID=APP_ID,
         CONNECT_APP_SECRET=cfg["app_secret"],
         CONNECT_ACCOUNTS_WEBHOOK_SECRET=secret,
+        CONNECT_ADMINS=os.environ.get("CONNECT_DEV_ADMINS", ""),
         CONNECT_DATA_DIR=str(cfg["data"]),
         CONNECT_ALLOWED_UPSTREAM_ORIGINS=cfg["providers_url"],
         ACCOUNTS_URL=cfg["accounts_url"],

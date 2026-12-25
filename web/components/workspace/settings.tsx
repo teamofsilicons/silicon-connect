@@ -43,7 +43,7 @@ export function Settings() {
         <Loaded query={tings}>
           {state => (
             <>
-              <Box><Row title="Send me Tings" note="When somebody asks for a permission, when a request of yours is answered, and about your releases." end={<Switch aria-label="Send me Tings" checked={state.subscribed} disabled={setTings.isPending} onCheckedChange={on => setTings.mutate(on)} />} /></Box>
+              <Box><Row title="Send me Tings" note="When somebody asks for a permission, when a request of yours is answered, and about services and releases you asked for." end={<Switch aria-label="Send me Tings" checked={state.subscribed} disabled={setTings.isPending} onCheckedChange={on => setTings.mutate(on)} />} /></Box>
               <div className={styles.actions}><ButtonLink size="sm" variant="secondary" href={state.manage_url}>Choose how Tings reach you</ButtonLink></div>
             </>
           )}

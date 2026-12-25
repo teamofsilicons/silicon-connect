@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Silicon Connect API
-  version: 0.1.0
+  version: 0.2.0
   summary: One place to connect MCPs, decide who may use which tools, and use them from anywhere.
   description: >
     Success responses are `{"data": …}`; errors are `{"error": ApiError}`. Everyone signs in with Silicon Accounts.
@@ -26,6 +26,7 @@ tags:
   - name: catalog
   - name: directory
   - name: connections
+  - name: services
   - name: requests
   - name: organizations
   - name: people
@@ -64,6 +65,12 @@ components:
         `v1=<hex HMAC-SHA256 of "{X-Accounts-Timestamp}.{raw body}">` keyed by CONNECT_ACCOUNTS_WEBHOOK_SECRET;
         5-minute tolerance.
   parameters:
+    Service:
+      name: service
+      in: path
+      required: true
+      schema: {type: string}
+      description: Short name from GET /services, such as `gmail`.
     Connection:
       name: connection
       in: path
@@ -164,7 +171,7 @@ components:
           properties:
             custodian: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
             expires_at: {type: integer}
-            reviewer: {type: boolean, description: May review public releases.}
+            admin: {type: boolean, description: Runs this deployment.}
     Discovery:
       type: object
       properties:
@@ -203,6 +210,9 @@ components:
         can_manage: {type: boolean}
         access: {type: string, enum: [owner, custodian, group_manager, manager, group_member, circle, invited], description: Why the caller sees it.}
         allowed_tools: {type: [array, 'null'], items: {type: string}, description: The only tools the caller may use; null means every enabled tool.}
+        service: {type: [string, 'null'], description: The service it connects.}
+        service_name: {type: [string, 'null']}
+        permissions: {type: array, items: {$ref: '#/components/schemas/Permission'}}
         account: {$ref: '#/components/schemas/AccountStatus'}
         created_at: {type: integer}
         updated_at: {type: integer}
@@ -269,18 +279,53 @@ components:
         owner: {$ref: '#/components/schemas/AccountRef'}
         tools: {type: array, items: {$ref: '#/components/schemas/ToolSummary'}, description: Empty until a manager has listed the tools once.}
         allowed_tools: {type: [array, 'null'], items: {type: string}}
+    Permission:
+      type: object
+      description: Give or ask for it as the tool `group:{id}`.
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        tools: {type: array, items: {type: string}}
+        scopes: {type: array, items: {type: string}, description: The access its tools need at the provider.}
+    Service:
+      type: object
+      properties:
+        slug: {type: string}
+        name: {type: string}
+        description: {type: string}
+        category: {type: string}
+        source_url: {type: [string, 'null'], format: uri}
+        ready: {type: boolean, description: It can be connected now.}
+        own_app: {type: boolean, description: It can be connected with an OAuth app of your own.}
+        permissions: {type: array, items: {$ref: '#/components/schemas/Permission'}}
+        requested: {type: boolean, description: The caller waits for it.}
+    ServiceStatus:
+      type: object
+      properties:
+        service: {type: string}
+        from: {$ref: '#/components/schemas/AccountRef'}
+        connected: {type: boolean}
+        connection_id: {type: [string, 'null'], description: Set once the caller may use some of it.}
+        allowed_tools: {type: [array, 'null'], items: {type: string}}
+        request_id: {type: [string, 'null'], description: The caller's request that still waits.}
     RequestInput:
       type: object
       additionalProperties: false
-      required: [connection, tools, reason]
+      required: [reason]
+      description: Either `service`, or `connection` and `tools`.
       properties:
+        service: {type: [string, 'null'], description: 'The service (`gmail`).'}
+        from: {type: [string, 'null'], description: 'Whose service: a `c:`/`si:` id or uuid. Default: the calling Silicon''s custodian.'}
+        permissions: {type: array, items: {type: string}, description: 'Permission ids of the service. Default: all of them.'}
         connection: {type: string, description: Connection ID or unambiguous name.}
         tools: {type: array, items: {type: string, maxLength: 256}, minItems: 1, maxItems: 50, description: '`*` asks for every tool, now and later.'}
         reason: {type: string, minLength: 1, maxLength: 1000}
     RequestedTool:
       type: object
       properties:
-        tool: {type: string}
+        tool: {type: string, description: 'A tool, `group:{id}` for a permission, or `*`.'}
+        name: {type: string, description: The permission's name; empty for a single tool.}
         status: {type: string, enum: [pending, approved, rejected]}
         description: {type: string}
         read_only: {type: [boolean, 'null']}
@@ -288,7 +333,9 @@ components:
       type: object
       properties:
         id: {type: string}
-        connection_id: {type: string}
+        url: {type: string, format: uri, description: The page to send to whoever answers it.}
+        service: {type: [string, 'null']}
+        connection_id: {type: string, description: Empty until a request for a service is approved.}
         connection_name: {type: string}
         owner: {$ref: '#/components/schemas/AccountRef'}
         requester: {$ref: '#/components/schemas/AccountRef'}
@@ -309,8 +356,10 @@ components:
           type: object
           minProperties: 1
           additionalProperties: {type: boolean}
-          description: Tool name to true (approve) or false (reject). Tools left out stay pending.
+          description: What was asked for (a tool name, `group:<permission>` or `*`) to true (allow) or false (do not allow). Anything left out stays pending.
         note: {type: string, maxLength: 1000}
+        connection: {type: string, description: 'For a service: which of your connections of it to use. Default: the first one that is signed in.'}
+        block: {type: boolean, default: false, description: Refuse further requests of this account until you give it access yourself.}
     WorkMembership:
       type: object
       properties:
@@ -413,7 +462,7 @@ components:
         owner: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
         can_manage: {type: boolean}
         template: {oneOf: [{$ref: '#/components/schemas/DirectoryTemplate'}, {type: 'null'}]}
-        release: {$ref: '#/components/schemas/Release', description: Only for its managers and reviewers.}
+        release: {$ref: '#/components/schemas/Release', description: Only for its managers and admins.}
         version: {type: integer}
         created_at: {type: integer}
         updated_at: {type: integer}
@@ -649,7 +698,7 @@ paths:
     parameters: [{$ref: '#/components/parameters/Entry'}]
     post:
       tags: [catalog]
-      description: Ask the reviewers to publish the entry as it is now.
+      description: Ask the admins to publish the entry as it is now.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReleaseInput'}}}}
       responses:
         '200': {description: The entry with its release, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}
@@ -698,6 +747,53 @@ paths:
       description: Every connection the caller manages, with who may use it.
       responses:
         '200': {description: Access overview, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/ConnectionAccess'}}}}}}}
+  /api/v1/services:
+    get:
+      tags: [services]
+      security: []
+      description: Every service people connect by name, with its permissions. No sign-in needed.
+      responses:
+        '200': {description: Services, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Service'}}}}}}}
+  /api/v1/services/{service}:
+    parameters: [{$ref: '#/components/parameters/Service'}]
+    get:
+      tags: [services]
+      security: []
+      responses:
+        '200': {description: The service, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Service'}}}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/services/{service}/status:
+    parameters: [{$ref: '#/components/parameters/Service'}]
+    get:
+      tags: [services]
+      description: Whether an account connected the service, and what the caller may do with it.
+      parameters: [{name: from, in: query, schema: {type: string}, description: 'A `c:`/`si:` id or uuid. Default: the calling Silicon''s custodian.'}]
+      responses:
+        '200': {description: The status, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/ServiceStatus'}}}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/services/{service}/connect:
+    parameters: [{$ref: '#/components/parameters/Service'}]
+    post:
+      tags: [services]
+      description: Connect it. Its owner then signs in at `authorization_url`, which is null when there is nothing to sign in to.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, properties: {another: {type: boolean, default: false}, owner: {type: [string, 'null']}, client_id: {type: [string, 'null']}, client_secret: {type: [string, 'null'], writeOnly: true}}}}}}
+      responses:
+        '200': {description: The connection, content: {application/json: {schema: {type: object, properties: {data: {type: object, properties: {connection: {$ref: '#/components/schemas/Connection'}, authorization_url: {type: [string, 'null'], format: uri}}}}}}}}
+        '409': {description: '`service_not_ready`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /api/v1/service-requests:
+    post:
+      tags: [services]
+      description: Wait for a service that is not ready (`service`) or not listed (`name`). A Ting tells you when it is.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, properties: {service: {type: string}, name: {type: string}, note: {type: string}}}}}}
+      responses:
+        '200': {description: The service, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Service'}}}}}}
+  /api/v1/service-requests/{service}:
+    parameters: [{$ref: '#/components/parameters/Service'}]
+    delete:
+      tags: [services]
+      description: Stop waiting.
+      responses:
+        '200': {description: Done}
   /api/v1/requestable:
     get:
       tags: [requests]
@@ -707,12 +803,12 @@ paths:
   /api/v1/requests:
     get:
       tags: [requests]
-      description: Requests the caller sent, and those on connections it manages.
+      description: Requests the caller sent, and those it can answer.
       responses:
         '200': {description: Requests, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/PermissionRequest'}}}}}}}
     post:
       tags: [requests]
-      description: Ask to use tools of a connection. Its managers get a Ting.
+      description: Ask somebody for their service, or for tools of a connection. Whoever decides gets a Ting.
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RequestInput'}}}}
       responses:
         '200': {description: The waiting request, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/PermissionRequest'}}}}}}
@@ -736,14 +832,14 @@ paths:
   /api/v1/requests/{request}/decision:
     post:
       tags: [requests]
-      description: Managers of the connection approve or reject each tool.
+      description: Approve or reject each tool or permission.
       parameters: [{$ref: '#/components/parameters/Request'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DecisionInput'}}}}
       responses:
         '200': {description: The answered request, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/PermissionRequest'}}}}}}
         '400': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
-        '409': {description: '`request_closed`, `tool_disabled`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: '`request_closed`, `tool_disabled`, `service_not_connected`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/connections:
     get:
       tags: [connections]
@@ -838,7 +934,7 @@ paths:
     post:
       tags: [provider-accounts]
       parameters: [{$ref: '#/components/parameters/Connection'}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {client_id: {type: [string, 'null'], maxLength: 2048}, client_secret: {type: [string, 'null'], maxLength: 2048, writeOnly: true}}}}}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {client_id: {type: [string, 'null'], maxLength: 2048}, client_secret: {type: [string, 'null'], maxLength: 2048, writeOnly: true}, default_app: {type: boolean, description: Forget the own app sent before.}}}}}}
       responses:
         '200': {description: '`{authorization_url, state}`'}
         '400': {description: '`registration_required`, `provider_registration_failed`, `pkce_required`, `oauth_not_supported`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}

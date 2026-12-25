@@ -38,7 +38,7 @@ function Feature({ id, eyebrow, title, text, points, children, action, flip }: {
   );
 }
 
-const shown = ["GitHub", "Gmail", "Google Calendar", "Google Drive", "Notion", "Linear", "Atlassian", "Sentry", "Stripe", "Supabase", "Cloudflare", "Vercel", "Airtable", "HubSpot", "Netlify"];
+const shown = ["GitHub", "Gmail", "Google Calendar", "Google Drive", "Notion", "Linear", "Jira and Confluence", "Sentry", "Stripe", "Supabase", "Cloudflare", "Vercel", "Airtable", "HubSpot", "Todoist"];
 
 export function Landing({ signedIn }: { signedIn: boolean }) {
   const start = signedIn ? appConfig.home : "/auth/sign-in?intent=signup";
@@ -71,7 +71,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
                   <p data-show="">One place for every MCP that you, your Silicons and your organization use. Approve each permission, and change it any time.</p>
                   <div data-show="" className={styles.actions}>
                     <ButtonLink href={start}>{startLabel}</ButtonLink>
-                    <ButtonLink href="/catalog" variant="secondary">Browse the catalog</ButtonLink>
+                    <ButtonLink href="/catalog" variant="secondary">See the services</ButtonLink>
                   </div>
                 </div>
                 <div data-art="" className={styles.art}>
@@ -87,19 +87,19 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
         <Feature
           eyebrow="Permissions"
           title="A Silicon asks. You answer."
-          text="Your Silicon names the tools it needs and says why. A Ting reaches you, and you approve or reject each one."
-          points={["Decide tool by tool, never all or nothing", "Your Silicon hears back with a Ting", "Change or remove a permission at any time"]}
+          text="Any Silicon that works with you can ask to use your Gmail, and says why. A Ting reaches you, and you allow it or not."
+          points={["Plain permissions such as Read, Draft and Send", "Works for your own Silicons and for somebody else’s", "Change or remove a permission at any time"]}
         >
           <AskDemo />
         </Feature>
 
         <Feature
           flip
-          eyebrow="Catalog"
+          eyebrow="Services"
           title="The services you already use"
-          text="Start from the official MCP servers of 38 services, or from hundreds that the community maintains. Pick one, sign in with the provider, and it is connected."
-          points={["Connect your own account, or share one with everybody you choose", "Passwords and tokens stay encrypted, and no Silicon ever sees them", "Works with MCPs on your own computer too"]}
-          action={<ButtonLink href="/catalog" variant="secondary" size="sm">See the whole catalog</ButtonLink>}
+          text="Press Connect, sign in with the provider, and it is ready. Something missing? Ask for it, and hear from us when it is there."
+          points={["One press to connect, one press to allow", "Passwords and tokens stay encrypted, and no Silicon ever sees them", "Works with MCPs on your own computer too"]}
+          action={<ButtonLink href="/catalog" variant="secondary" size="sm">See all services</ButtonLink>}
         >
           <ul role="list" className={styles.logos}>{shown.map(name => <li key={name}><ServiceTile name={name} size="lg" /><span>{name}</span></li>)}</ul>
         </Feature>
@@ -152,7 +152,7 @@ export function Landing({ signedIn }: { signedIn: boolean }) {
           <pre className={styles.terminal} tabIndex={0} aria-label="Example commands"><code>
             <span data-quiet># Ask for what the work needs</span>{"\n"}
             <span data-prompt>$</span> silicon-connect request new gmail \{"\n"}
-            {"    "}--tool search_threads --tool get_thread \{"\n"}
+            {"    "}--from c:ada --permission read \{"\n"}
             {"    "}--reason &quot;Summarize customer mail&quot;{"\n\n"}
             <span data-quiet># Approved: use it from anywhere</span>{"\n"}
             <span data-prompt>$</span> silicon-connect tool call gmail search_threads \{"\n"}

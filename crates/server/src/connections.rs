@@ -46,6 +46,9 @@ pub struct ConnectionRecord {
     /// The account that created it (the owner may be an organization or team).
     #[serde(default)]
     pub created_by: String,
+    /// The service it was made for (see `services::of`).
+    #[serde(default)]
+    pub service: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
     pub version: i64,
@@ -78,7 +81,7 @@ pub struct GrantRecord {
     /// `manage`, or anything else for use.
     #[serde(default)]
     pub role: String,
-    /// `None`: every enabled tool.
+    /// `None`: every enabled tool. `group:{id}` is a permission of the service.
     #[serde(default)]
     pub tools: Option<Vec<String>>,
     #[serde(default)]
@@ -261,14 +264,14 @@ pub fn scope(
     if access != Access::Invited {
         return Ok(None);
     }
-    let mut tools = BTreeSet::new();
+    let mut tools = Vec::new();
     for grant in grants_for(app, c, who)? {
         match grant.tools {
             Some(some) => tools.extend(some),
             None => return Ok(None),
         }
     }
-    Ok(Some(tools))
+    crate::services::expand(app, c, tools).map(Some)
 }
 /// Whether `who`, whose `access` was just resolved, may run `method` (and `tool`,
 /// for a tool call) on `c`.
@@ -381,6 +384,7 @@ pub fn account_status(
             account: None,
             label: "No authentication".into(),
             kind: "none".into(),
+            own_app: false,
         });
     }
     let owner = execution_account(c, &account.uuid).to_owned();
@@ -413,23 +417,26 @@ pub fn account_status(
             }
             .into(),
             kind: "host".into(),
+            own_app: false,
         });
     }
-    let grant = app
-        .store
-        .get::<ProviderGrant>("credential", &credential_key(&c.id, &owner))?;
+    let key = credential_key(&c.id, &owner);
+    let own_app = app.store.get::<Value>("own_app", &key)?.is_some();
+    let grant = app.store.get::<ProviderGrant>("credential", &key)?;
     Ok(match grant {
         Some(g) => AccountStatus {
             connected: true,
             account: reference,
             label: g.label,
             kind: g.kind,
+            own_app,
         },
         None => AccountStatus {
             connected: false,
             account: reference,
             label: "Not connected".into(),
             kind: c.auth_mode.clone(),
+            own_app,
         },
     })
 }
@@ -474,6 +481,12 @@ pub fn view(
         "ready"
     };
     let manages = access.manages();
+    let offer = crate::services::of(app, &c)?;
+    let permissions = match &offer {
+        Some(offer) => crate::services::permissions(app, &c, offer)?,
+        None => vec![],
+    };
+    let (service, service_name) = offer.map(|o| (o.def.slug, o.def.name)).unzip();
     Ok(Connection {
         owner: owner_view(app, &c, who),
         status: status.into(),
@@ -491,6 +504,9 @@ pub fn view(
         auth_mode: c.auth_mode,
         visibility: c.visibility,
         allowed_tools: scope,
+        service,
+        service_name,
+        permissions,
         created_at: c.created_at,
         updated_at: c.updated_at,
         version: c.version,
@@ -566,6 +582,17 @@ pub async fn create(
     a: Auth,
     Json(input): Json<ConnectionInput>,
 ) -> Result<Json<Value>> {
+    let (c, access) = make(&app, &a, input, None).await?;
+    let data = view(&app, c, access, &a.account)?;
+    crate::ting::ensure(&app, a);
+    Ok(Json(json!({"data":data})))
+}
+pub async fn make(
+    app: &App,
+    a: &Auth,
+    input: ConnectionInput,
+    service: Option<String>,
+) -> Result<(ConnectionRecord, Access)> {
     validate_name(&input.name)?;
     let group_owner = input
         .owner
@@ -603,7 +630,7 @@ pub async fn create(
         return Err(Error::bad("Connection configuration is too large."));
     }
     let host = if let Some(host) = &input.host_id {
-        Some(crate::hosts::owned(&app, &a.account, host).await?.host.id)
+        Some(crate::hosts::owned(app, &a.account, host).await?.host.id)
     } else {
         None
     };
@@ -634,7 +661,7 @@ pub async fn create(
             ));
         }
         if host.is_none() {
-            crate::execution::network_policy(&app, u).await?;
+            crate::execution::network_policy(app, u).await?;
         }
     }
     let owner = group_owner.unwrap_or(a.uuid()).to_owned();
@@ -651,6 +678,7 @@ pub async fn create(
         auth_mode: input.auth_mode,
         visibility: visibility.into(),
         created_by: a.uuid().into(),
+        service,
         created_at: now(),
         updated_at: now(),
         version: 1,
@@ -668,9 +696,7 @@ pub async fn create(
     } else {
         Access::Owner
     };
-    let data = view(&app, c, access, &a.account)?;
-    crate::ting::ensure(&app, a);
-    Ok(Json(json!({"data":data})))
+    Ok((c, access))
 }
 pub async fn update(
     State(app): State<App>,
@@ -925,6 +951,7 @@ pub async fn invite(
         return Err(owners_only("make somebody a manager"));
     }
     let tools = input.tools.map(|t| tool_names(t, 200)).transpose()?;
+    crate::services::check_names(&app, &c, tools.as_deref().unwrap_or_default())?;
     if manage && tools.is_some() {
         return Err(Error::bad(
             "A manager can use every tool. Leave out tools, or choose the role use.",
@@ -985,6 +1012,11 @@ pub async fn invite(
         return Err(owners_only("change a manager"));
     }
     let grant = give(&app, &c, a.uuid(), proposed, existing, true)?;
+    // Giving access yourself ends an earlier "don't ask again".
+    app.store.delete(
+        "ask_block",
+        &crate::requests::block_key(&c.owner_uuid, &grant.account_uuid),
+    )?;
     Ok(Json(json!({"data":grant_view(&app, &grant)})))
 }
 /// Store a grant, replacing the role and tools of an existing one. The caller holds

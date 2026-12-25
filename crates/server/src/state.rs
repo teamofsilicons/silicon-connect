@@ -57,21 +57,13 @@ pub struct Config {
     pub web_url: String,
     pub data_dir: PathBuf,
     pub upstream_origins: HashSet<String>,
-    /// Account uuids that review requests for a public release.
-    pub reviewers: std::collections::BTreeSet<String>,
-    /// OAuth apps registered with providers that need one, by issuer. Never shown.
-    pub oauth_clients: HashMap<String, OAuthClient>,
+    /// Uuids of the accounts that run Silicon Connect: provider keys, services and
+    /// public releases.
+    pub admins: std::collections::BTreeSet<String>,
     pub postmark_token: Option<String>,
     pub postmark_from: String,
     /// Who bug reports go to, separated by commas.
     pub report_to: String,
-}
-/// `CONNECT_OAUTH_CLIENTS`: `{"https://accounts.google.com":{"client_id":"…","client_secret":"…"}}`.
-#[derive(Clone, serde::Deserialize)]
-pub struct OAuthClient {
-    pub client_id: String,
-    #[serde(default)]
-    pub client_secret: Option<String>,
 }
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -92,8 +84,7 @@ impl std::fmt::Debug for Config {
             .field("web_url", &self.web_url)
             .field("data_dir", &self.data_dir)
             .field("upstream_origins", &self.upstream_origins)
-            .field("reviewers", &self.reviewers)
-            .field("oauth_clients", &self.oauth_clients.keys())
+            .field("admins", &self.admins)
             .field("postmark_token", &redacted(self.postmark_token.is_some()))
             .field("postmark_from", &self.postmark_from)
             .field("report_to", &self.report_to)
@@ -216,7 +207,10 @@ impl Config {
                 )?,
                 contacts_url: checked_url(
                     "CONNECT_CONTACTS_URL",
-                    &env("CONNECT_CONTACTS_URL", "https://contacts.teamofsilicons.com"),
+                    &env(
+                        "CONNECT_CONTACTS_URL",
+                        "https://contacts.teamofsilicons.com",
+                    ),
                     "Silicon Contacts",
                 )?,
                 ting_url: checked_url(
@@ -233,14 +227,11 @@ impl Config {
                     .filter(|s| !s.is_empty())
                     .map(str::to_owned)
                     .collect(),
-                reviewers: env("CONNECT_REVIEWERS", "")
+                admins: env("CONNECT_ADMINS", "")
                     .split(',')
                     .map(|uuid| uuid.trim().to_owned())
                     .filter(|uuid| !uuid.is_empty())
                     .collect(),
-                // The parser's error could quote a secret.
-                oauth_clients: serde_json::from_str(&env("CONNECT_OAUTH_CLIENTS", "{}"))
-                    .map_err(|_| "CONNECT_OAUTH_CLIENTS must be a JSON object of issuer URLs, each with client_id and optional client_secret.".to_owned())?,
                 postmark_token: var("POSTMARK_SERVER_TOKEN"),
                 postmark_from: env("CONNECT_REPORT_FROM", "connect@teamofsilicons.com"),
                 report_to: env("CONNECT_REPORT_TO", "connect@teamofsilicons.com"),
@@ -269,8 +260,7 @@ impl Config {
             web_url: "http://127.0.0.1:4240".into(),
             data_dir: data_dir.into(),
             upstream_origins: HashSet::new(),
-            reviewers: Default::default(),
-            oauth_clients: HashMap::new(),
+            admins: Default::default(),
             postmark_token: None,
             postmark_from: "connect@teamofsilicons.com".into(),
             report_to: "connect@teamofsilicons.com".into(),

@@ -1,1 +1,1 @@
-export { Connections as default } from "@/components/workspace/connections";
+export { Services as default } from "@/components/workspace/services";

@@ -94,8 +94,8 @@ reports, once a Postmark token is set.
 Store only the publishable cell key in the edge's protected environment file.
 
 [service.example.json](service.example.json) contains only public settings.
-`CONNECT_REVIEWERS` lists the Accounts uuids that review public releases, separated by
-commas; without it every release request answers 503 `reviews_unavailable`. Select
+`CONNECT_ADMINS` lists the Accounts uuids that run it, separated by commas: they enter the
+providers' keys, add services and review public releases. Without it nobody can. Select
 the verified manifest digest before deployment. The service name is `silicon-connect`.
 Wait for the actual running instance and verify its health/source revision; an
 accepted deploy response alone is not readiness.

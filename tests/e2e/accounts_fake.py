@@ -560,6 +560,8 @@ class Handler(BaseHTTPRequestHandler):
         if rest == ["stats"] and method == "GET":
             with fake.lock:
                 return 200, dict(fake.stats, deliveries=len(fake.deliveries))
+        if rest == ["accounts", "admin"] and method == "GET":  # the one run.py makes an admin of the service
+            return 200, fake.public_view(next(a for a in fake.accounts.values() if a["id"] == "c:admin"))
         if rest == ["accounts"] and method == "POST":
             return 200, fake.public_view(fake.account(fake.create(body["kind"], body["handle"], body.get("display_name"), body.get("custodian"))["uuid"]))
         if rest == ["slt"] and method == "POST":

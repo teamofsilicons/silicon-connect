@@ -282,6 +282,57 @@ impl Client {
         self.get(ctx, &["me"]).await
     }
 
+    /// Every service people connect by name, with its permissions.
+    pub async fn services(&self, ctx: &RequestContext) -> Result<Vec<Service>, Error> {
+        self.get(ctx, &["services"]).await
+    }
+    pub async fn service(&self, ctx: &RequestContext, service: &str) -> Result<Service, Error> {
+        self.get(ctx, &["services", service]).await
+    }
+    /// Whether somebody connected a service, and what the caller may do with it.
+    /// `from` defaults to the calling Silicon's custodian.
+    pub async fn service_status(
+        &self,
+        ctx: &RequestContext,
+        service: &str,
+        from: Option<&str>,
+    ) -> Result<ServiceStatus, Error> {
+        let query = from.map(|from| vec![("from", from)]).unwrap_or_default();
+        self.request(
+            ctx,
+            Method::GET,
+            &["services", service, "status"],
+            &query,
+            None,
+        )
+        .await
+    }
+    /// Connect a service. Its owner then signs in at the returned address.
+    pub async fn connect_service(
+        &self,
+        ctx: &RequestContext,
+        service: &str,
+        input: &ServiceConnectInput,
+    ) -> Result<ServiceConnected, Error> {
+        self.post(ctx, &["services", service, "connect"], input)
+            .await
+    }
+    /// Ask for a service that is not ready. The caller gets a Ting when it is.
+    pub async fn request_service(
+        &self,
+        ctx: &RequestContext,
+        input: &ServiceRequestInput,
+    ) -> Result<Service, Error> {
+        self.post(ctx, &["service-requests"], input).await
+    }
+    pub async fn cancel_service_request(
+        &self,
+        ctx: &RequestContext,
+        service: &str,
+    ) -> Result<Value, Error> {
+        self.delete(ctx, &["service-requests", service]).await
+    }
+
     /// `GET /allow`: the accounts allowed to share with a Silicon from outside its
     /// circle. `silicon` names a Silicon the caller looks after; `None` is the caller's
     /// own list (the caller must then be a Silicon).
@@ -504,7 +555,7 @@ impl Client {
     ) -> Result<PermissionRequest, Error> {
         self.get(ctx, &["requests", id]).await
     }
-    /// Ask to use named tools of a connection. Its managers get a Ting.
+    /// Ask somebody for their service, or for tools of a connection. They get a Ting.
     pub async fn request_permission(
         &self,
         ctx: &RequestContext,
@@ -1602,6 +1653,7 @@ mod tests {
                     connection: "notes".into(),
                     tools: vec!["search".into()],
                     reason: "Daily summary".into(),
+                    ..Default::default()
                 },
             )
             .await
@@ -1610,7 +1662,7 @@ mod tests {
         let decisions = [("search".to_owned(), true)].into();
         let input = DecisionInput {
             decisions,
-            note: String::new(),
+            ..Default::default()
         };
         client.decide_request(&ctx, "r1", &input).await.unwrap();
         assert!(client.access_overview(&ctx).await.unwrap().is_empty());

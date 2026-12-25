@@ -11,7 +11,7 @@ The Rust package for Silicon Connect. The `silicon-connect` CLI is built on it, 
 - `local`: explicit host registries and the embedded host daemon.
 
 ```toml
-silicon-connect-client = { version = "0.1.0", features = ["session", "local"] }
+silicon-connect-client = { version = "0.2.0", features = ["session", "local"] }
 ```
 
 ## Sign in and call a tool

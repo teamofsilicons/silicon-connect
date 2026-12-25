@@ -46,7 +46,7 @@ pub struct DirectoryRecord {
     pub owner_uuid: String,
     #[serde(default)]
     pub template: Option<DirectoryTemplate>,
-    /// Checked by the Silicon Connect team (`catalog/featured.json`).
+    /// A service of ours (`catalog/services.json`).
     #[serde(default)]
     pub featured: bool,
     pub version: i64,
@@ -118,7 +118,7 @@ struct Snapshot {
     entries: Vec<DirectoryInput>,
 }
 
-fn url(value: &str) -> Result<()> {
+pub fn url(value: &str) -> Result<()> {
     let parsed = url::Url::parse(value)
         .map_err(|_| Error::bad("Directory URLs must be valid HTTP(S) URLs."))?;
     if value.len() > 2048
@@ -468,7 +468,7 @@ fn tell(
         )
     })
 }
-fn message(text: &str) -> Result<String> {
+pub fn message(text: &str) -> Result<String> {
     let text = text.trim();
     if text.len() > 2000 || text.chars().any(|c| c.is_control() && c != '\n') {
         return Err(Error::bad("Keep the message under 2000 characters."));
@@ -509,7 +509,7 @@ pub async fn request_release(
             ));
         }
     }
-    if app.config.reviewers.is_empty() {
+    if app.config.admins.is_empty() {
         return Err(Error::new(
             503,
             "reviews_unavailable",
@@ -545,13 +545,13 @@ pub async fn request_release(
         notification_id: crate::state::id(),
     };
     save_release(&app, &record)?;
-    let reviewers: Vec<String> = app.config.reviewers.iter().cloned().collect();
+    let reviewers: Vec<String> = app.config.admins.iter().cloned().collect();
     tell(
         &app,
         &record,
         a.uuid(),
         "releaseRequested",
-        "review",
+        "admin",
         &reviewers,
     )?;
     let data = view(&app, entry, access)?;
@@ -570,20 +570,9 @@ pub async fn withdraw_release(
     app.store.delete("release", &entry.id)?;
     Ok(Json(json!({"data": view(&app, entry, access)?})))
 }
-fn reviewer(app: &App, a: &Auth) -> Result<()> {
-    if app.config.reviewers.contains(a.uuid()) {
-        return Ok(());
-    }
-    Err(Error::new(
-        403,
-        "access_denied",
-        "Only the Silicon Connect team reviews public releases.",
-        "Ask for a release from your own entry.",
-    ))
-}
 /// Every release a reviewer has seen or has to see, with exactly what was submitted.
 pub async fn reviews(State(app): State<App>, a: Auth) -> Result<Json<Value>> {
-    reviewer(&app, &a)?;
+    crate::services::admin(&app, &a)?;
     let mut out = Vec::new();
     for record in app.store.list::<ReleaseRecord>("release", Some(ENV))? {
         let Some(mut entry) = app
@@ -615,7 +604,7 @@ pub async fn review(
     Path(id): Path<String>,
     Json(input): Json<ReviewInput>,
 ) -> Result<Json<Value>> {
-    reviewer(&app, &a)?;
+    crate::services::admin(&app, &a)?;
     let lock = app.lock(&format!("release:{id}"));
     let _guard = lock.lock().await;
     let mut record = release(&app, &id)?.ok_or_else(Error::missing)?;
@@ -731,8 +720,27 @@ async fn update_entry(
 }
 /// Run once before serving. Catalog entries belong to no account.
 pub fn seed(app: &App) -> Result<()> {
-    let featured: Vec<DirectoryInput> =
-        serde_json::from_str(include_str!("../catalog/featured.json"))?;
+    // The services at an address, so `connection new --from` can set them up too.
+    let featured: Vec<DirectoryInput> = crate::services::BUILTIN
+        .iter()
+        .filter(|def| def.url.is_some() && def.source_url.is_some())
+        .map(|def| DirectoryInput {
+            name: def.name.clone(),
+            description: def.description.clone(),
+            category: def.category.clone(),
+            source_url: def.source_url.clone(),
+            template: Some(DirectoryTemplate {
+                transport: "http".into(),
+                url: def
+                    .url
+                    .as_deref()
+                    .map(|url| crate::services::without_options(url).into()),
+                command: None,
+                args: vec![],
+                auth_mode: if def.auth == "none" { "none" } else { "shared" }.into(),
+            }),
+        })
+        .collect();
     let snapshot: Snapshot = serde_json::from_str(include_str!("../catalog/community.json"))?;
     if snapshot.repository != "https://github.com/wong2/awesome-mcp-servers"
         || snapshot.license != "MIT"
@@ -1141,7 +1149,7 @@ mod tests {
         let github = builtin.iter().find(|entry| entry.name == "GitHub").unwrap();
         assert_eq!(
             github.template.as_ref().unwrap().url.as_deref(),
-            Some("https://api.githubcopilot.com/mcp/")
+            Some("https://api.githubcopilot.com/mcp/x/all")
         );
         assert_eq!(
             resolve(&f.app, &ada.account, &github.id, true)

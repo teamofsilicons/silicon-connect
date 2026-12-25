@@ -23,7 +23,7 @@ test("the sitemap lists the public pages with their date", () => {
 
 test("llms.txt says what the app is, how a Silicon installs it and signs in, and where the docs are", () => {
   const text = llmsTxt(ORIGIN);
-  assert.match(text, /^# Silicon Connect\n\n> One place for every MCP you use\.\n/);
+  assert.match(text, /^# Silicon Connect\n\n> Connect your services once\. Decide who uses them\.\n/);
   assert.ok(text.includes("`silicon-apps install silicon-connect`"));
   assert.ok(text.includes("`silicon-accounts login --app silicon-connect -q | silicon-connect login --slt-stdin`"));
   assert.ok(text.includes("- [Docs](https://connect.example/docs)"));

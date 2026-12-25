@@ -13,7 +13,7 @@ use silicon_accounts_client::types::IssueAppVerification;
 use tokio_util::sync::CancellationToken;
 
 const TING: &str = "ting";
-const TYPES: [(&str, &str); 6] = [
+const TYPES: [(&str, &str); 7] = [
     (
         "connectionShared",
         "A Carbon or Silicon shared a Silicon Connect connection with you.",
@@ -24,7 +24,7 @@ const TYPES: [(&str, &str); 6] = [
     ),
     (
         "permissionRequested",
-        "A Carbon or Silicon asks to use tools of a connection you manage.",
+        "A Carbon or Silicon asks to use a service or connection of yours.",
     ),
     (
         "permissionDecided",
@@ -37,6 +37,10 @@ const TYPES: [(&str, &str); 6] = [
     (
         "releaseReviewed",
         "Your request to publish an MCP was reviewed.",
+    ),
+    (
+        "serviceAnswered",
+        "A service you asked for was added to Silicon Connect, or declined.",
     ),
 ];
 fn unavailable() -> Error {

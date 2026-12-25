@@ -18,10 +18,11 @@ function Cards({ items, base }: { items: CatalogItem[]; base: string }) {
     <ul role="list" className={styles.grid}>
       {items.map(item => (
         <li key={item.id}>
-          <SiliconLink href={base + encodeURIComponent(item.id)} className={styles.item}>
+          <SiliconLink href={item.href ?? base + encodeURIComponent(item.id)} className={styles.item}>
             <ServiceTile name={item.name} service={item.featured ? item.name : ""} />
             <span className={styles.name}>{item.name}</span>
             <p>{item.description || "No description."}</p>
+            {item.note && <span className={styles.meta}>{item.note}</span>}
             {item.owner && <span className={styles.meta}>{item.source === "personal" ? "Shared by" : "Published by"} {item.owner}</span>}
           </SiliconLink>
         </li>
@@ -44,7 +45,7 @@ export function CatalogBrowser({ entries, base, before }: { entries: CatalogItem
     ? [{ title: plural(found.length, "result"), items: found }]
     : [
         { title: "Yours and shared with you", items: found.filter(entry => entry.source === "personal") },
-        { title: "Official servers", items: featured },
+        { title: "Services", items: featured },
         { title: "Published by Carbons and Silicons", items: found.filter(entry => entry.source === "public") },
         { title: "From the community", items: found.filter(entry => entry.source === "community" && !entry.featured) },
       ];

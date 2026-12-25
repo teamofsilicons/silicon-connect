@@ -3,26 +3,29 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, X } from "lucide-react";
 import { Alert } from "@teamofsilicons/silicon-ui/alert";
 import { Badge, type BadgeTone } from "@teamofsilicons/silicon-ui/badge";
 import { Button } from "@teamofsilicons/silicon-ui/button";
 import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { Checkbox } from "@teamofsilicons/silicon-ui/checkbox";
 import { ConfirmMorph } from "@teamofsilicons/silicon-ui/confirm-morph";
+import { CopyButton } from "@teamofsilicons/silicon-ui/copy-button";
 import { EmptyState } from "@teamofsilicons/silicon-ui/empty-state";
 import { Input } from "@teamofsilicons/silicon-ui/input";
 import { Select } from "@teamofsilicons/silicon-ui/select";
 import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
-import { connect, type PermissionRequest, type RequestedTool, type ToolSummary } from "@/lib/connect";
+import { connect, titleOf, type PermissionRequest, type RequestedTool, type ToolSummary } from "@/lib/connect";
 import { plural } from "@/lib/format";
+import { PermissionSwitches, connectService, signInAgain, useSignIn } from "./services";
 import { Ago, Box, ConnectionTile, Failure, Loaded, Notice, Row, Screen, Section, Who, nameOf, styles, useChange } from "./ui";
 
 const STATUS: Record<PermissionRequest["status"], [string, BadgeTone]> = {
-  pending: ["Waiting", "warning"], approved: ["Approved", "success"], partly_approved: ["Partly approved", "info"], rejected: ["Rejected", "neutral"], cancelled: ["Cancelled", "neutral"],
+  pending: ["Waiting", "warning"], approved: ["Allowed", "success"], partly_approved: ["Partly allowed", "info"], rejected: ["Not allowed", "neutral"], cancelled: ["Cancelled", "neutral"],
 };
 const StatusChip = ({ status }: { status: PermissionRequest["status"] }) => <Badge tone={STATUS[status][1]}>{STATUS[status][0]}</Badge>;
-const wants = (tools: RequestedTool[]) => (tools.some(tool => tool.tool === "*") ? "every tool" : plural(tools.length, "tool"));
+const WORDS = { pending: "Waiting", approved: "Allowed", rejected: "Not allowed" };
+/** "Read, Send", or how many tools. */
+const wants = (tools: RequestedTool[]) => (tools.some(tool => tool.tool === "*") ? "Everything" : tools.every(tool => tool.name) ? tools.map(tool => tool.name).join(", ") : plural(tools.length, "tool"));
 
 export function Requests() {
   const query = useQuery({ queryKey: ["requests"], queryFn: connect.requests, refetchInterval: 60_000 });
@@ -31,7 +34,7 @@ export function Requests() {
       <Loaded query={query}>
         {items => {
           const row = (item: PermissionRequest) => (
-            <Row key={item.id} href={`/requests/${item.id}`} lead={<ConnectionTile name={item.connection_name} />} title={`${nameOf(item.requester)} asks to use ${wants(item.tools)} of ${item.connection_name}`} note={item.reason} clamp end={<><StatusChip status={item.status} /><Ago at={item.updated_at} /></>} />
+            <Row key={item.id} href={`/requests/${item.id}`} lead={<ConnectionTile name={item.service ?? item.connection_name} />} title={`${nameOf(item.requester)} asks to use ${item.can_decide ? "your " : ""}${item.connection_name}`} note={`${wants(item.tools)}. ${item.reason}`} clamp end={<><StatusChip status={item.status} /><Ago at={item.updated_at} /></>} />
           );
           const waiting = items.filter(item => item.status === "pending" && item.can_decide);
           const rest = items.filter(item => !waiting.includes(item));
@@ -59,61 +62,74 @@ export function RequestPage() {
   );
 }
 
+/** What is asked for, as one line per switch. */
+const lines = (tools: RequestedTool[]) => tools.map(tool => ({
+  id: tool.tool,
+  name: tool.tool === "*" ? "Everything" : tool.name || tool.tool,
+  description: tool.tool === "*" ? "Every tool, now and later, also those that change or delete things." : `${tool.read_only ? "Reads only. " : ""}${tool.description}`,
+}));
+
 function Answer({ request }: { request: PermissionRequest }) {
   const me = useQuery({ queryKey: ["me"], queryFn: connect.me });
-  const [answers, setAnswers] = useState<Record<string, boolean>>({});
-  const [note, setNote] = useState("");
+  const connections = useQuery({ queryKey: ["connections"], queryFn: connect.connections, enabled: request.service !== null && request.can_decide });
   const pending = request.tools.filter(tool => tool.status === "pending");
   const deciding = request.status === "pending" && request.can_decide;
-  const decide = useChange((decisions: Record<string, boolean>) => connect.decide(request.id, decisions, note.trim()), "Answer sent", true);
+  const [on, setOn] = useState(() => pending.map(tool => tool.tool));
+  const [note, setNote] = useState("");
+  const [picked, setPicked] = useState("");
+  const signIn = useSignIn();
+  // A service is asked for by name: its owner may have to connect it first, or has several accounts to choose from.
+  const own = connections.data?.filter(item => item.service === request.service && item.owner.uuid === request.owner.uuid && item.auth_mode !== "per-user") ?? [];
+  const usable = own.filter(item => item.account?.connected);
+  const missing = deciding && request.service !== null && connections.data !== undefined && usable.length === 0;
+  const decide = useChange(({ allow, block }: { allow: boolean; block?: boolean }) => connect.decide(request.id, {
+    decisions: Object.fromEntries(pending.map(tool => [tool.tool, allow && on.includes(tool.tool)])), note: note.trim(), block,
+    ...(allow && request.service ? { connection: picked || usable[0]?.id } : {}),
+  }), "Answer sent", true);
   const cancel = useChange(() => connect.cancelRequest(request.id), "Request cancelled");
-  const chosen = Object.keys(answers).length;
-  const all = (approve: boolean) => decide.mutate(Object.fromEntries(pending.map(tool => [tool.tool, approve])));
+  const who = nameOf(request.requester);
   return (
     <>
       <div className={styles.head}>
-        <ConnectionTile name={request.connection_name} size="lg" />
+        <ConnectionTile name={request.service ?? request.connection_name} size="lg" />
         <div>
-          <Who account={request.requester} note={`${request.requester.id} asks to use ${wants(request.tools)} of ${request.connection_name}`} />
-          <span className={styles.quiet}><Ago at={request.created_at} />{request.can_decide && <>. <a href={`/connections/${request.connection_id}/access`}>See who can use it now</a></>}</span>
+          <Who account={request.requester} note={`${request.requester.id} asks to use ${request.can_decide ? "your " : ""}${request.connection_name}`} />
+          <span className={styles.quiet}><Ago at={request.created_at} /></span>
         </div>
       </div>
       <blockquote className={styles.quote} style={{ margin: 0 }}>{request.reason}</blockquote>
-      <Section title="Tools" text={deciding ? "Answer each one. What you leave open keeps waiting." : undefined}>
-        <Box>
-          {request.tools.map(tool => (
-            <Row
-              key={tool.tool}
-              title={<>{tool.tool === "*" ? "Every tool, now and later" : <code>{tool.tool}</code>}{tool.read_only && <Badge size="sm">Reads only</Badge>}</>}
-              note={tool.tool === "*" ? "Includes tools that change or delete things. Asking for single tools is safer." : tool.description}
-              end={deciding && tool.status === "pending" ? (
-                <span role="group" aria-label={`Answer for ${tool.tool}`} className={styles.actions}>
-                  <Button size="sm" variant={answers[tool.tool] === false ? "danger" : "secondary"} aria-pressed={answers[tool.tool] === false} onClick={() => setAnswers({ ...answers, [tool.tool]: false })}><X size={14} aria-hidden /> Reject</Button>
-                  <Button size="sm" variant={answers[tool.tool] ? "primary" : "secondary"} aria-pressed={answers[tool.tool] === true} onClick={() => setAnswers({ ...answers, [tool.tool]: true })}><Check size={14} aria-hidden /> Approve</Button>
-                </span>
-              ) : <Badge tone={STATUS[tool.status][1]}>{STATUS[tool.status][0]}</Badge>}
-            />
-          ))}
-        </Box>
+      <Section title={deciding ? `What ${who} may do` : "Permissions"} text={deciding ? "Switch off what you do not want to allow." : undefined}>
+        {deciding ? <PermissionSwitches items={lines(pending)} value={on} onChange={setOn} /> : (
+          <Box>{lines(request.tools).map((line, index) => { const { status } = request.tools[index]!; return <Row key={line.id} title={line.name} note={line.description} end={<Badge tone={STATUS[status][1]}>{WORDS[status]}</Badge>} />; })}</Box>
+        )}
       </Section>
       {deciding && (
         <div className={styles.form}>
+          {missing && (
+            <Notice title={`Connect ${request.connection_name} first`} action={<Button size="sm" loading={signIn.busy !== null} onClick={() => signIn.run("connect", own[0] ? signInAgain(own[0]) : connectService(request.service!))}>Connect {request.connection_name}</Button>}>
+              Sign in once. After that, {who} gets only what is switched on here.
+            </Notice>
+          )}
+          {signIn.note}
+          {signIn.error && <Failure error={signIn.error} />}
+          {usable.length > 1 && <Select label="Which account" value={picked || usable[0]!.id} onValueChange={setPicked} options={usable.map(item => ({ value: item.id, label: item.account?.label ? `${titleOf(item)}, ${item.account.label}` : titleOf(item) }))} />}
           <Input label="Note (optional)" value={note} onChange={event => setNote(event.target.value)} maxLength={1000} placeholder="Ask me before you send anything" />
           {decide.error && <Failure error={decide.error} />}
           <div className={styles.actions}>
-            {chosen > 0 ? <Button loading={decide.isPending} onClick={() => decide.mutate(answers)}>{chosen === pending.length ? "Send answer" : `Send ${plural(chosen, "answer")}`}</Button> : (
-              <>
-                <Button loading={decide.isPending} onClick={() => all(true)}>Approve all</Button>
-                <Button variant="secondary" disabled={decide.isPending} onClick={() => all(false)}>Reject all</Button>
-              </>
-            )}
+            <Button loading={decide.isPending && decide.variables.allow} disabled={decide.isPending || missing || on.length === 0} onClick={() => decide.mutate({ allow: true })}>Allow</Button>
+            <Button variant="secondary" loading={decide.isPending && !decide.variables.allow && !decide.variables.block} disabled={decide.isPending} onClick={() => decide.mutate({ allow: false })}>Don’t allow</Button>
+            <ConfirmMorph label="Block" cancelLabel="Back" confirmLabel="Block" prompt={`Refuse this and everything ${who} asks later?`} onConfirm={() => decide.mutateAsync({ allow: false, block: true })} />
           </div>
-          <p className={styles.quiet}>{nameOf(request.requester)} gets a Ting with your answer. You can change it later under Permissions.</p>
+          <p className={styles.quiet}>{who} gets a Ting with your answer. You can change it at any time.</p>
         </div>
       )}
-      {!deciding && request.decided_by && <Section title="Answer"><Box><Row title={<Who account={request.decided_by} />} note={request.note || undefined} end={<Ago at={request.updated_at} />} /></Box></Section>}
+      {!deciding && request.decided_by && (
+        <Section title="Answer" action={request.can_decide || request.owner.uuid === me.data?.uuid ? request.connection_id && <ButtonLink size="xs" variant="soft" href={`/connections/${request.connection_id}/access`}>Change it</ButtonLink> : undefined}>
+          <Box><Row title={<Who account={request.decided_by} />} note={request.note || undefined} end={<Ago at={request.updated_at} />} /></Box>
+        </Section>
+      )}
       {request.status === "pending" && !request.can_decide && (
-        <Notice title="Waiting for an answer" action={request.requester.uuid === me.data?.uuid && <ConfirmMorph label="Cancel request" cancelLabel="Keep it" confirmLabel="Cancel it" onConfirm={() => cancel.mutateAsync()} />}>{nameOf(request.owner)} was told with a Ting. You get one when they answer.</Notice>
+        <Notice title="Waiting for an answer" action={request.requester.uuid === me.data?.uuid && <><CopyButton value={request.url} label="Copy the link for them" /><ConfirmMorph label="Cancel request" cancelLabel="Keep it" confirmLabel="Cancel it" onConfirm={() => cancel.mutateAsync()} /></>}>{nameOf(request.owner)} answers it on this page. You get a Ting when they do.</Notice>
       )}
     </>
   );
