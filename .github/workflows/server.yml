@@ -1,0 +1,78 @@
+name: Build the server
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**'
+      - 'docs/API.md'
+      - 'docs/openapi.yaml'
+      - '.github/workflows/server.yml'
+permissions:
+  contents: read
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  server:
+    # Its C library is old enough for the server, which runs Amazon Linux 2023 on ARM64.
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CONNECT_BUILD_REVISION: ${{ github.sha }}
+      SERVER: target/release/silicon-connect-server
+    services:
+      postgres:
+        image: postgres:16-bookworm@sha256:e8a07d2c7579b038938cdba6c539e580e5001caf9ea203d397b5cc83e76bd938
+        env:
+          POSTGRES_USER: connect_fixture
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: connect_fixture_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U connect_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup default 1.98.1
+      - name: Test
+        env:
+          CONNECT_TEST_DATABASE_URL: postgresql://connect_fixture:disposable-ci-only@127.0.0.1:5432/connect_fixture_test
+        run: |
+          cargo test --locked -p silicon-connect-server -p silicon-connect-core -p silicon-connect-mcp
+          cargo test --locked -p silicon-connect-server postgres_runtime_contract -- --ignored
+      - run: cargo build --locked --release -p silicon-connect-server
+      - name: Start it twice on Amazon Linux with one data directory, as the server does
+        run: |
+          start() {
+            docker run --detach --network host --volume "$PWD/target/release:/program:ro" --volume "$RUNNER_TEMP/data:/data" \
+              --env CONNECT_DATA_DIR=/data --env CONNECT_APP_SECRET=ci --env ACCOUNTS_URL=http://127.0.0.1:9 \
+              public.ecr.aws/amazonlinux/amazonlinux:2023 /program/silicon-connect-server
+          }
+          for run in first second; do
+            container=$(start)
+            curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:4380/health | tee health.json || { docker logs "$container"; exit 1; }
+            test "$(jq -r .source_revision health.json)" = "$GITHUB_SHA"
+            docker rm --force "$container"
+          done
+      - name: Publish the program
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          build=${GITHUB_SHA::12}
+          line="$build $(sha256sum "$SERVER" | cut -d' ' -f1)"
+          gh release create "server-$build" "$SERVER" --target "$GITHUB_SHA" --latest=false \
+            --title "Server $build" --notes "The service for Linux on ARM64. For deploy/server/files/release: \`$line\`"
+          echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"

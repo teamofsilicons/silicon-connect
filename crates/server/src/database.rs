@@ -1,5 +1,5 @@
-//! The store's deliberately small SQL boundary. SQLite remains available for
-//! local/offline tools; Cells uses real PostgreSQL rows in a private schema.
+//! The store's deliberately small SQL boundary: SQLite, as in production, or
+//! PostgreSQL rows in a private schema.
 //! A dedicated worker owns the PostgreSQL connection, so callers may be inside
 //! a Tokio runtime. There is no cache, shadow SQLite database, or async writeback.
 use rusqlite::{
@@ -100,7 +100,7 @@ impl Connection {
         let mut config: postgres::Config =
             url.parse().map_err(|_| rusqlite::Error::InvalidQuery)?;
         config.connect_timeout(std::time::Duration::from_secs(10));
-        // Only the Cells per-instance loopback gate may use plaintext. Remote
+        // Only a loopback address may use plaintext. Remote
         // SQL gateways always require TLS with certificate/hostname verification,
         // even when a caller's URL asks for prefer or disable.
         if config.get_hosts().is_empty()

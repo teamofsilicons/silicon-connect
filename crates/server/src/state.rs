@@ -37,8 +37,6 @@ pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
 /// secret, Postmark token), so logging a configuration never prints them.
 #[derive(Clone)]
 pub struct Config {
-    /// The backend is running in a Cells isolated persistent service.
-    pub cells_runtime: bool,
     pub database_url: Option<String>,
     pub master_key: Option<[u8; 32]>,
     pub bind: String,
@@ -189,7 +187,6 @@ impl Config {
         }
         Ok((
             Self {
-                cells_runtime: var("CELLS_API_URL").is_some(),
                 database_url: var("DATABASE_URL"),
                 master_key,
                 bind: env("CONNECT_BIND", "127.0.0.1:4380"),
@@ -244,7 +241,6 @@ impl Config {
     #[cfg(test)]
     pub fn local(data_dir: impl Into<PathBuf>, accounts_url: &str) -> Self {
         Self {
-            cells_runtime: false,
             database_url: None,
             master_key: None,
             bind: "127.0.0.1:0".into(),
@@ -282,11 +278,6 @@ pub struct App {
 }
 impl App {
     pub fn new(config: Config) -> Result<Self> {
-        if config.cells_runtime && config.master_key.is_none() {
-            return Err(Error::bad(
-                "Cells requires CONNECT_MASTER_KEY in cell Secrets; a temporary filesystem key cannot preserve encrypted data.",
-            ));
-        }
         std::fs::create_dir_all(&config.data_dir)?;
         #[cfg(unix)]
         {
@@ -315,10 +306,6 @@ impl App {
         };
         let store = if let Some(database_url) = &config.database_url {
             Store::open_postgres(database_url, &key)?
-        } else if config.cells_runtime {
-            return Err(Error::bad(
-                "Cells requires its DATABASE_URL; local SQLite is not durable in the service runtime.",
-            ));
         } else {
             Store::open(&config.data_dir.join("connect.sqlite"), &key)?
         };

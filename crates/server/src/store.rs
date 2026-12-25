@@ -90,7 +90,7 @@ impl Store {
             cipher: Aes256Gcm::new(key.into()),
         })
     }
-    /// Connect to the Cells instance's own PostgreSQL gate. The database worker
+    /// Connect to PostgreSQL. The database worker
     /// retains a session advisory lock for this store's complete lifetime.
     pub fn open_postgres(url: &str, key: &[u8; 32]) -> Result<Self> {
         let mut db = Connection::postgres(url)?;

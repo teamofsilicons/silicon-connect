@@ -10,11 +10,11 @@ Caddy answers HTTPS and passes requests to the service, which keeps everything i
 
 ## Deploy
 
-1. Run the `Build and publish Cells backend` workflow on the commit, and put the image digest from its receipt in
-   [files/release](files/release).
+1. The `Build the server` workflow tests every backend change on `main` and publishes the program as a GitHub release.
+   Put the line it prints, the build and its SHA-256, in [files/release](files/release).
 2. `AWS_PROFILE=silicon-deployment deploy/server/apply.sh`
 
-The server downloads the program out of that image, verified from the digest down, and restarts. Requests wait for the
+The server downloads that program, checks its SHA-256 and restarts. Requests wait for the
 few seconds this takes. The same command applies any other change in `files`. Public settings are in
 [files/service.env](files/service.env). The secrets are environment lines in the SSM parameter `/silicon-connect/secrets`:
 `CONNECT_MASTER_KEY`, `CONNECT_APP_SECRET` and `CONNECT_ACCOUNTS_WEBHOOK_SECRET`.

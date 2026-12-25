@@ -38,7 +38,7 @@ import directory_journey  # noqa: E402
 OPENER = build_opener(ProxyHandler({}))
 # Variables that would point the development stack somewhere else than the fake.
 FOREIGN = ("ACCOUNTS_URL", "ACCOUNTS_API_URL", "CONNECT_APP_SECRET", "CONNECT_TEST_STACK", "CONNECT_DEV_DIR", "CONNECT_DEV_PIDS",
-           "CONNECT_DEV_BASE", "CONNECT_URL", "CONNECT_SERVER_BIN", "POSTMARK_SERVER_TOKEN", "DATABASE_URL", "CELLS_DATABASE_URL", "CELLS_API_URL", "CONNECT_MASTER_KEY", "CONNECT_CELLS_INGRESS_SECRET")
+           "CONNECT_DEV_BASE", "CONNECT_URL", "CONNECT_SERVER_BIN", "POSTMARK_SERVER_TOKEN", "DATABASE_URL", "CONNECT_MASTER_KEY")
 
 
 def free_block(size=4):

@@ -48,7 +48,7 @@ APP_ID = "silicon-connect"
 WEBHOOK_PATH = "/webhooks/accounts"
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 # Never forward live mail credentials or a production key into a development service.
-SCRUBBED = ("POSTMARK_SERVER_TOKEN", "CONNECT_MASTER_KEY", "DATABASE_URL", "CELLS_DATABASE_URL", "CELLS_API_URL", "CONNECT_CELLS_INGRESS_SECRET")
+SCRUBBED = ("POSTMARK_SERVER_TOKEN", "CONNECT_MASTER_KEY", "DATABASE_URL")
 OPENER = build_opener(ProxyHandler({}))
 
 

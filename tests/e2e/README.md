@@ -29,8 +29,8 @@ set `CONNECT_PSQL` to its absolute executable path. The harness passes the datab
 credentials only through the environment, reads the same non-secret indexes, and
 records `storage: "postgresql"` in `result.json`. It does not reset an existing
 database: use a new database and run directory for each journey. Development
-launchers discard inherited production `DATABASE_URL`, Cells runtime variables,
-mail credentials and master keys; only this explicitly selected test database is
+launchers discard inherited production `DATABASE_URL`, mail
+credentials and master keys; only this explicitly selected test database is
 forwarded.
 
 A separate service test checks durable records, replay, the single-writer lock and

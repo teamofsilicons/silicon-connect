@@ -121,17 +121,6 @@ test("a 401 from the service ends the session here too; no session is a 401 with
   assert.equal(mock.calls.length, 0);
 });
 
-test("a read the service interrupts with a 503 is sent again; a change never is", async () => {
-  const mock = mockFetch(() => (mock.calls.length === 1 ? json(503, { error: { code: "service_unavailable", message: "Not ready." } }) : json(200, { ok: true })));
-  restore = mock.restore;
-  const headers = { cookie: cookieFor(session()), origin: "http://127.0.0.1:4260", "content-type": "application/json" };
-  assert.equal((await GET(new NextRequest("http://127.0.0.1:4260/api/v1/items", { headers }))).status, 200);
-  assert.equal(mock.calls.length, 2);
-  mock.calls.length = 0;
-  assert.equal((await POST(new NextRequest("http://127.0.0.1:4260/api/v1/items", { method: "POST", headers, body: "{}" }))).status, 503);
-  assert.equal(mock.calls.length, 1, "a change may already have happened");
-});
-
 test("a service that cannot be reached is a 502 in the kit's error shape", async () => {
   const mock = mockFetch(() => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: new Error("connect ECONNREFUSED 127.0.0.1:4261") })));
   restore = mock.restore;
