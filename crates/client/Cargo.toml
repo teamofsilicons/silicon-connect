@@ -1,0 +1,46 @@
+[package]
+name = "silicon-connect-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+documentation.workspace = true
+description = "Primary Rust interface for Silicon Connect: the API client, Silicon Accounts sign-in and explicit local host support"
+
+[features]
+default = ["accounts"]
+# Sign in with Silicon Accounts as Silicon Connect's public client: the device flow for
+# Carbons, short-lived tokens for Silicons, refresh and sign-out. Stateless.
+accounts = ["dep:silicon-accounts-client", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:thiserror", "dep:tokio", "dep:url", "dep:sha2"]
+# Keep a sign-in in one explicit file: owner-only, atomic writes, single-flight
+# refresh under a file lock.
+session = ["accounts", "dep:fs2"]
+# Explicit local host registries and the embedded host connector.
+local = ["dep:silicon-connect-daemon", "dep:silicon-connect-mcp", "dep:serde_json", "dep:thiserror", "dep:fs2", "dep:tokio", "dep:tokio-util"]
+
+[dependencies]
+silicon-connect-api = { path = "../api", version = "0.1.0" }
+silicon-connect-daemon = { path = "../daemon", version = "0.1.0", optional = true }
+silicon-connect-mcp = { path = "../mcp", version = "0.1.0", optional = true }
+silicon-accounts-client = { version = "0.7.0", optional = true }
+reqwest = { version = "0.13.2", default-features = false, features = ["json", "rustls", "form"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+thiserror = { version = "2", optional = true }
+fs2 = { version = "0.4", optional = true }
+tokio = { version = "1", features = ["time"], optional = true }
+tokio-util = { version = "0.7", optional = true }
+url = { version = "2", optional = true }
+
+[dev-dependencies]
+# The crate's own tests use every feature, so `cargo test -p silicon-connect-client` runs
+# them all (tests/sign_in.rs needs `session`). Path-only: removed on publish.
+silicon-connect-client = { path = ".", features = ["accounts", "session", "local"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tempfile = "3"
+axum = "0.8"
+
+[dependencies.sha2]
+version = "0.10"
+optional = true

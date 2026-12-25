@@ -1,0 +1,13 @@
+.wordmark { display: inline-flex; align-items: center; gap: var(--space-group); font: var(--label); font-size: var(--text-base); font-weight: var(--weight-title); letter-spacing: var(--label-tracking); white-space: nowrap; }
+.mark { width: 28px; flex: none; }
+.tile {
+  display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px;
+  border: 1px solid var(--border); border-radius: var(--radius-control);
+  background: linear-gradient(var(--surface) 60%, var(--surface-muted));
+  color: var(--text-secondary); font: var(--label); box-shadow: var(--shadow-resting);
+}
+.tile svg { width: 17px; height: 17px; }
+.tile[data-size="sm"] { width: 24px; height: 24px; font: var(--caption); }
+.tile[data-size="sm"] svg { width: 13px; height: 13px; }
+.tile[data-size="lg"] { width: 56px; height: 56px; border-radius: var(--radius-container); font: var(--h1); }
+.tile[data-size="lg"] svg { width: 28px; height: 28px; }

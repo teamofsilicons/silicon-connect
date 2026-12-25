@@ -1,0 +1,1065 @@
+openapi: 3.1.0
+info:
+  title: Silicon Connect API
+  version: 0.1.0
+  summary: One place to connect MCPs, decide who may use which tools, and use them from anywhere.
+  description: >
+    Success responses are `{"data": …}`; errors are `{"error": ApiError}`. Everyone signs in with Silicon Accounts.
+    Silicon Connect stores an account's permanent `uuid` and shows its current `id` (`c:…` or `si:…`). A request that
+    names an account accepts either. API.md explains the rules: who owns, manages and uses a connection, permission
+    requests, organizations and public releases.
+  license:
+    name: MIT
+servers:
+  - url: https://api.connect.teamofsilicons.com
+  - url: https://connect.teamofsilicons.com/interface
+    description: Cross-origin browser transport for /api/v1 operations using an explicit bearer.
+  - url: http://127.0.0.1:4241
+    description: Local development
+security:
+  - bearerAuth: []
+externalDocs:
+  description: Interface guide, examples and authorization rules
+  url: https://api.connect.teamofsilicons.com/interface-api
+tags:
+  - name: discovery
+  - name: catalog
+  - name: directory
+  - name: connections
+  - name: requests
+  - name: organizations
+  - name: people
+  - name: allow
+  - name: provider-accounts
+  - name: execution
+  - name: hosts
+  - name: operations
+  - name: webhooks
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        A Silicon Accounts access token issued to the `silicon-connect` app (EdDSA, `aud` silicon-connect, `iss` the Accounts
+        public URL, 30 minutes). Every account request verifies the signature and checks live introspection, token type, subject and client ID.
+    hostToken:
+      type: http
+      scheme: bearer
+      description: The host token (`mph_…`) returned once by POST /api/v1/hosts. Daemon routes only.
+    proofAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: >
+        `Proof sap_…` (Silicon Accounts User verification proof). Not accepted yet: Silicon Connect answers 401
+        `proof_not_accepted`. Reserved scopes for a later release: `silicon-connect.connections.read`,
+        `silicon-connect.tools.call`.
+    accountsSignature:
+      type: apiKey
+      in: header
+      name: X-Accounts-Signature
+      description: >
+        `v1=<hex HMAC-SHA256 of "{X-Accounts-Timestamp}.{raw body}">` keyed by CONNECT_ACCOUNTS_WEBHOOK_SECRET;
+        5-minute tolerance.
+  parameters:
+    Connection:
+      name: connection
+      in: path
+      required: true
+      description: Connection ID or unambiguous name.
+      schema: {type: string}
+    Host:
+      name: host
+      in: path
+      required: true
+      description: Host ID or name.
+      schema: {type: string}
+    Call:
+      name: call
+      in: path
+      required: true
+      schema: {type: string}
+    Entry:
+      name: entry
+      in: path
+      required: true
+      schema: {type: string}
+    Account:
+      name: account
+      in: path
+      required: true
+      description: A `c:`/`si:` id or an account uuid.
+      schema: {type: string}
+    Request:
+      name: request
+      in: path
+      required: true
+      description: Permission request ID.
+      schema: {type: string}
+    Organization:
+      name: org
+      in: path
+      required: true
+      description: Organization ID, without `organization:`.
+      schema: {type: string}
+    Grantee:
+      name: account
+      in: path
+      required: true
+      description: A `c:`/`si:` id, a uuid, `team:{org}/{team}` or `organization:{org}`, percent-encoded.
+      schema: {type: string}
+    Index:
+      name: index
+      in: path
+      required: true
+      schema: {type: integer, minimum: 0}
+    SiliconQuery:
+      name: silicon
+      in: query
+      required: false
+      description: A Silicon the caller looks after (`si:` id or uuid). Default the caller.
+      schema: {type: string}
+  responses:
+    Error:
+      description: An error envelope.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorEnvelope'}
+  schemas:
+    Person:
+      allOf:
+        - {$ref: '#/components/schemas/AccountRef'}
+        - {type: object, properties: {trust: {type: [integer, 'null'], minimum: 1, maximum: 255}, photo_id: {type: [string, 'null'], format: uuid}}}
+    PersonEnvelope:
+      type: object
+      properties: {data: {$ref: '#/components/schemas/Person'}}
+    ApiError:
+      type: object
+      required: [code, message, outcome_unknown]
+      properties:
+        code: {type: string, examples: [authentication_required, signed_out, silicon_not_reachable]}
+        message: {type: string}
+        recovery: {type: [string, 'null']}
+        outcome_unknown: {type: boolean}
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error: {$ref: '#/components/schemas/ApiError'}
+    AccountRef:
+      type: object
+      required: [uuid]
+      properties:
+        uuid: {type: string, description: Permanent Silicon Accounts uuid (case-sensitive).}
+        id: {type: string, description: Current public id; empty when unknown.}
+        kind: {type: string, enum: [carbon, silicon, organization, team, '']}
+        display_name: {type: string}
+        pfp_url: {type: string}
+    Me:
+      allOf:
+        - $ref: '#/components/schemas/AccountRef'
+        - type: object
+          properties:
+            custodian: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+            expires_at: {type: integer}
+            reviewer: {type: boolean, description: May review public releases.}
+    Discovery:
+      type: object
+      properties:
+        app_id: {type: string}
+        accounts_url: {type: string, format: uri}
+        client_id: {type: string}
+        backend_url: {type: string, format: uri}
+        website_url: {type: string, format: uri}
+        repository_url: {type: string, format: uri}
+        docs_url: {type: string, format: uri}
+        package_url: {type: string, format: uri}
+        install_url: {type: string, format: uri}
+        version: {type: string}
+    AccountStatus:
+      type: object
+      properties:
+        connected: {type: boolean}
+        account: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+        label: {type: string}
+        kind: {type: string, examples: [none, bearer, header, oauth, host, per-user, shared]}
+    Connection:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        owner: {$ref: '#/components/schemas/AccountRef'}
+        transport: {type: string, enum: [http, stdio]}
+        url: {type: [string, 'null'], description: Managers only.}
+        host_id: {type: [string, 'null']}
+        command: {type: [string, 'null'], description: Managers only.}
+        args: {type: array, items: {type: string}}
+        auth_mode: {type: string, enum: [none, per-user, shared]}
+        visibility: {type: string, description: "invited, circle, organization:{org} or team:{org}/{team}"}
+        status: {type: string, enum: [ready, offline, checking, authentication_required]}
+        can_manage: {type: boolean}
+        access: {type: string, enum: [owner, custodian, group_manager, manager, group_member, circle, invited], description: Why the caller sees it.}
+        allowed_tools: {type: [array, 'null'], items: {type: string}, description: The only tools the caller may use; null means every enabled tool.}
+        account: {$ref: '#/components/schemas/AccountStatus'}
+        created_at: {type: integer}
+        updated_at: {type: integer}
+        version: {type: integer}
+    ConnectionInput:
+      type: object
+      additionalProperties: false
+      required: [name, transport, auth_mode]
+      properties:
+        name: {type: string, pattern: '^[A-Za-z0-9_-]{1,80}$'}
+        description: {type: string, maxLength: 4096}
+        transport: {type: string, enum: [http, stdio]}
+        url: {type: [string, 'null']}
+        host_id: {type: [string, 'null']}
+        command: {type: [string, 'null']}
+        args: {type: array, items: {type: string}, maxItems: 128}
+        auth_mode: {type: string, enum: [none, per-user, shared]}
+        visibility: {type: string, default: invited, description: "invited or circle; for a group, invited or the group's own key"}
+        owner: {type: [string, 'null'], description: '`organization:{org}` or `team:{org}/{team}` the caller administers. Default the caller.'}
+    ConnectionUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string}
+        description: {type: string}
+        visibility: {type: string, description: "invited or circle; for a group, invited or the group's own key"}
+        version: {type: integer}
+    AccessInput:
+      type: object
+      additionalProperties: false
+      required: [account]
+      properties:
+        account: {type: string, description: '`c:`/`si:` id or uuid. On a connection of an organization also `team:{org}/{team}` or `organization:{org}`.'}
+        role: {type: [string, 'null'], enum: [use, manage, null], default: use, description: Connections only.}
+        tools: {type: [array, 'null'], items: {type: string, maxLength: 256}, minItems: 1, maxItems: 200, description: 'The only tools to allow; null allows every enabled tool. Not with role manage. Connections only.'}
+    AccessGrant:
+      type: object
+      properties:
+        account: {$ref: '#/components/schemas/AccountRef'}
+        role: {type: string, enum: [use, manage, '']}
+        tools: {type: [array, 'null'], items: {type: string}, description: null means every enabled tool.}
+        created_at: {type: integer}
+        created_by: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+    ConnectionAccess:
+      type: object
+      properties:
+        connection_id: {type: string}
+        connection_name: {type: string}
+        owner: {$ref: '#/components/schemas/AccountRef'}
+        visibility: {type: string}
+        grants: {type: array, items: {$ref: '#/components/schemas/AccessGrant'}}
+    ToolSummary:
+      type: object
+      properties:
+        name: {type: string}
+        description: {type: string}
+        read_only: {type: [boolean, 'null'], description: What the MCP says about the tool; a hint only.}
+    Requestable:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        owner: {$ref: '#/components/schemas/AccountRef'}
+        tools: {type: array, items: {$ref: '#/components/schemas/ToolSummary'}, description: Empty until a manager has listed the tools once.}
+        allowed_tools: {type: [array, 'null'], items: {type: string}}
+    RequestInput:
+      type: object
+      additionalProperties: false
+      required: [connection, tools, reason]
+      properties:
+        connection: {type: string, description: Connection ID or unambiguous name.}
+        tools: {type: array, items: {type: string, maxLength: 256}, minItems: 1, maxItems: 50, description: '`*` asks for every tool, now and later.'}
+        reason: {type: string, minLength: 1, maxLength: 1000}
+    RequestedTool:
+      type: object
+      properties:
+        tool: {type: string}
+        status: {type: string, enum: [pending, approved, rejected]}
+        description: {type: string}
+        read_only: {type: [boolean, 'null']}
+    PermissionRequest:
+      type: object
+      properties:
+        id: {type: string}
+        connection_id: {type: string}
+        connection_name: {type: string}
+        owner: {$ref: '#/components/schemas/AccountRef'}
+        requester: {$ref: '#/components/schemas/AccountRef'}
+        tools: {type: array, items: {$ref: '#/components/schemas/RequestedTool'}}
+        reason: {type: string}
+        status: {type: string, enum: [pending, approved, partly_approved, rejected, cancelled]}
+        note: {type: string}
+        decided_by: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+        created_at: {type: integer}
+        updated_at: {type: integer}
+        can_decide: {type: boolean, description: The caller may answer it now.}
+    DecisionInput:
+      type: object
+      additionalProperties: false
+      required: [decisions]
+      properties:
+        decisions:
+          type: object
+          minProperties: 1
+          additionalProperties: {type: boolean}
+          description: Tool name to true (approve) or false (reject). Tools left out stay pending.
+        note: {type: string, maxLength: 1000}
+    WorkMembership:
+      type: object
+      properties:
+        account_uuid: {type: string}
+        organizations:
+          type: array
+          items:
+            type: object
+            properties:
+              org_id: {type: string}
+              name: {type: string}
+              capabilities: {type: object, properties: {admin: {type: boolean}, team_admins: {type: array, items: {type: string}}}}
+        groups: {type: array, items: {type: string}, description: '`organization:{org}` and `team:{org}/{team}` keys the caller belongs to.'}
+        share_targets:
+          type: array
+          items: {type: object, properties: {type: {type: string, enum: [organization, team]}, id: {type: string}, org_id: {type: string}, name: {type: string}}}
+    OrganizationDetail:
+      type: object
+      properties:
+        members:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/AccountRef'}
+              - {type: object, properties: {owner: {type: boolean}, admin: {type: boolean}}}
+        teams:
+          type: array
+          items: {type: object, properties: {id: {type: string}, name: {type: string}, members: {type: array, items: {type: string}}, admins: {type: array, items: {type: string}}}}
+    Subscription:
+      type: object
+      properties:
+        subscribed: {type: boolean}
+        manage_url: {type: string, format: uri}
+    ToolPolicy:
+      type: object
+      properties:
+        tool: {type: string}
+        account: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+        enabled: {type: boolean}
+    ToolPolicyInput:
+      type: object
+      additionalProperties: false
+      required: [tool, enabled]
+      properties:
+        tool: {type: string, maxLength: 256}
+        account: {type: [string, 'null'], description: '`c:`/`si:` id or uuid; null for everyone.'}
+        enabled: {type: boolean}
+    Allowance:
+      type: object
+      properties:
+        silicon: {$ref: '#/components/schemas/AccountRef'}
+        account: {$ref: '#/components/schemas/AccountRef'}
+        created_at: {type: integer}
+        created_by: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+    AllowanceInput:
+      type: object
+      additionalProperties: false
+      required: [account]
+      properties:
+        account: {type: string}
+        silicon: {type: [string, 'null']}
+    DirectoryTemplate:
+      type: object
+      additionalProperties: false
+      required: [transport, auth_mode]
+      properties:
+        transport: {type: string, enum: [http, stdio]}
+        url: {type: [string, 'null']}
+        command: {type: [string, 'null']}
+        args: {type: array, items: {type: string}}
+        auth_mode: {type: string, enum: [none, per-user, shared]}
+    DirectoryInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, maxLength: 128}
+        description: {type: string, maxLength: 4096}
+        category: {type: string, maxLength: 64}
+        source_url: {type: [string, 'null']}
+        template: {oneOf: [{$ref: '#/components/schemas/DirectoryTemplate'}, {type: 'null'}]}
+    DirectoryUpdate:
+      type: object
+      additionalProperties: false
+      required: [input, version]
+      properties:
+        input: {$ref: '#/components/schemas/DirectoryInput'}
+        version: {type: integer}
+    DirectoryEntry:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        category: {type: string}
+        source: {type: string, enum: [community, public, personal]}
+        featured: {type: boolean, description: Checked by the Silicon Connect team; listed first.}
+        source_url: {type: [string, 'null']}
+        source_revision: {type: [string, 'null']}
+        owner: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+        can_manage: {type: boolean}
+        template: {oneOf: [{$ref: '#/components/schemas/DirectoryTemplate'}, {type: 'null'}]}
+        release: {$ref: '#/components/schemas/Release', description: Only for its managers and reviewers.}
+        version: {type: integer}
+        created_at: {type: integer}
+        updated_at: {type: integer}
+    Release:
+      type: object
+      properties:
+        status: {type: string, enum: [requested, approved, rejected]}
+        message: {type: string}
+        note: {type: string}
+        requested_at: {type: integer}
+        reviewed_at: {type: [integer, 'null']}
+        reviewed_by: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+        live: {type: boolean, description: A reviewed copy is in the public catalog now.}
+    ReleaseInput:
+      type: object
+      additionalProperties: false
+      properties:
+        message: {type: string, maxLength: 2000}
+    ReviewInput:
+      type: object
+      additionalProperties: false
+      required: [approve, version]
+      properties:
+        approve: {type: boolean}
+        version: {type: integer, description: The entry version that was looked at.}
+        note: {type: string, maxLength: 2000, description: Required to reject.}
+    RpcInput:
+      type: object
+      required: [method]
+      properties:
+        method:
+          type: string
+          enum: [tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get, completion/complete]
+        params: {type: object}
+        timeout_ms: {type: integer, minimum: 100, maximum: 600000}
+        idempotency_key: {type: string, minLength: 1, maxLength: 255}
+    RpcOutput:
+      type: object
+      properties:
+        call_id: {type: string}
+        result: {}
+    Invocation:
+      type: object
+      properties:
+        id: {type: string}
+        connection_id: {type: string}
+        connection_name: {type: string}
+        caller: {$ref: '#/components/schemas/AccountRef'}
+        execution_account: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+        method: {type: string}
+        tool_name: {type: [string, 'null']}
+        status: {type: string, enum: [queued, running, completed, tool_error, failed, cancelled, unknown]}
+        created_at: {type: integer}
+        completed_at: {type: [integer, 'null']}
+        result: {}
+        error: {oneOf: [{$ref: '#/components/schemas/ApiError'}, {type: 'null'}]}
+        progress: {description: 'Latest provider progress (GET /calls/{call} only).'}
+    ResultAsset:
+      type: object
+      properties:
+        index: {type: integer}
+        name: {type: string}
+        mime_type: {type: string}
+        size: {type: integer}
+        source_uri: {type: [string, 'null']}
+        download_url: {type: string}
+    DownloadTicket:
+      type: object
+      properties:
+        url: {type: string, format: uri, description: Works once, until expires_at (60 seconds).}
+        expires_at: {type: integer}
+    Host:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        owner: {$ref: '#/components/schemas/AccountRef'}
+        online: {type: boolean}
+        last_seen: {type: [integer, 'null']}
+        created_at: {type: integer}
+        can_manage: {type: boolean}
+    HostRegistration:
+      type: object
+      properties:
+        host: {$ref: '#/components/schemas/Host'}
+        host_token: {type: string, description: Returned only once.}
+    Actor:
+      type: object
+      description: The caller of a host job. `uuid` keys its own provider account on the host.
+      properties:
+        uuid: {type: string}
+        id: {type: string}
+        kind: {type: string}
+        display_name: {type: string}
+    HostPoll:
+      type: object
+      properties:
+        registered_connections: {type: array, items: {type: string}, maxItems: 2000}
+        capabilities:
+          type: object
+          description: Capacity, active jobs, account owners and connection health.
+    HostJob:
+      type: object
+      properties:
+        id: {type: string}
+        connection_id: {type: string}
+        method: {type: string}
+        params: {}
+        timeout_ms: {type: integer}
+        expires_at: {type: integer}
+        actor: {$ref: '#/components/schemas/Actor'}
+    HostPollResult:
+      type: object
+      properties:
+        jobs: {type: array, items: {$ref: '#/components/schemas/HostJob'}}
+        cancelled: {type: array, items: {type: string}}
+    HostJobResult:
+      type: object
+      properties:
+        result: {}
+        error: {oneOf: [{$ref: '#/components/schemas/ApiError'}, {type: 'null'}]}
+    ReportInput:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message: {type: string, minLength: 1, maxLength: 16384}
+        pr: {type: [string, 'null'], description: HTTPS GitHub pull request URL.}
+    AccountsEvent:
+      type: object
+      required: [event_id, type, data]
+      properties:
+        event_id: {type: string}
+        type:
+          type: string
+          examples: [account.id_changed, account.updated, silicon.custodian_changed, membership.signed_out, membership.access_removed, account.deleted, ping]
+        occurred_at: {type: string, format: date-time}
+        app_id: {type: string}
+        data: {type: object}
+paths:
+  /health:
+    get:
+      tags: [discovery]
+      security: []
+      responses:
+        '200': {description: '`{status, version, source_revision}`'}
+  /api/v1/discovery:
+    get:
+      tags: [discovery]
+      security: []
+      responses:
+        '200': {description: Discovery, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Discovery'}}}}}}
+  /api/v1/me:
+    get:
+      tags: [discovery]
+      responses:
+        '200': {description: The signed-in account, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Me'}}}}}}
+        '401': {$ref: '#/components/responses/Error'}
+  /api/v1/allow:
+    get:
+      tags: [allow]
+      parameters: [{$ref: '#/components/parameters/SiliconQuery'}]
+      responses:
+        '200': {description: The allow list, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Allowance'}}}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [allow]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AllowanceInput'}}}}
+      responses:
+        '200': {description: Added, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Allowance'}}}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/allow/{account}:
+    delete:
+      tags: [allow]
+      parameters: [{$ref: '#/components/parameters/Account'}, {$ref: '#/components/parameters/SiliconQuery'}]
+      responses:
+        '200': {description: '`{deleted: boolean}`'}
+  /api/v1/catalog:
+    get:
+      tags: [catalog]
+      security: []
+      description: The public catalog. Needs no sign-in. Featured entries first, then by name.
+      responses:
+        '200': {description: Public entries, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}}
+  /api/v1/catalog/{entry}:
+    get:
+      tags: [catalog]
+      security: []
+      parameters: [{$ref: '#/components/parameters/Entry'}]
+      responses:
+        '200': {description: One public entry, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/reviews:
+    get:
+      tags: [catalog]
+      description: Reviewers only. Submitted entries, waiting ones first.
+      responses:
+        '200': {description: Release requests, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}}
+        '403': {$ref: '#/components/responses/Error'}
+  /api/v1/directory:
+    get:
+      tags: [directory]
+      parameters: [{name: q, in: query, schema: {type: string, maxLength: 256}}]
+      responses:
+        '200': {description: Visible entries, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}}
+    post:
+      tags: [directory]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DirectoryInput'}}}}
+      responses:
+        '200': {description: Created personal entry, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+  /api/v1/directory/{entry}:
+    parameters: [{$ref: '#/components/parameters/Entry'}]
+    get:
+      tags: [directory]
+      responses:
+        '200': {description: Entry, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}
+        '404': {$ref: '#/components/responses/Error'}
+    put:
+      tags: [directory]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DirectoryUpdate'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [directory]
+      responses:
+        '200': {description: '`{deleted: true}`'}
+  /api/v1/directory/{entry}/release:
+    parameters: [{$ref: '#/components/parameters/Entry'}]
+    post:
+      tags: [catalog]
+      description: Ask the reviewers to publish the entry as it is now.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReleaseInput'}}}}
+      responses:
+        '200': {description: The entry with its release, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {description: '`review_pending`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '503': {description: '`reviews_unavailable`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+    delete:
+      tags: [catalog]
+      description: Withdraw the request, or take the published copy out of the catalog.
+      responses:
+        '200': {description: The entry, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}
+        '403': {$ref: '#/components/responses/Error'}
+  /api/v1/directory/{entry}/review:
+    post:
+      tags: [catalog]
+      description: Reviewers only. Rejecting an approved release takes it down.
+      parameters: [{$ref: '#/components/parameters/Entry'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReviewInput'}}}}
+      responses:
+        '200': {description: The release, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Release'}}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {description: '`revision_conflict`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /api/v1/directory/{entry}/access:
+    parameters: [{$ref: '#/components/parameters/Entry'}]
+    get:
+      tags: [directory]
+      responses:
+        '200': {description: Shares, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/AccessGrant'}}}}}}}
+    post:
+      tags: [directory]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AccessInput'}}}}
+      responses:
+        '200': {description: Shared, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/AccessGrant'}}}}}}
+        '403': {$ref: '#/components/responses/Error'}
+  /api/v1/directory/{entry}/access/{account}:
+    delete:
+      tags: [directory]
+      parameters: [{$ref: '#/components/parameters/Entry'}, {$ref: '#/components/parameters/Account'}]
+      responses:
+        '200': {description: '`{deleted: true}`'}
+  /api/v1/access:
+    get:
+      tags: [connections]
+      description: Every connection the caller manages, with who may use it.
+      responses:
+        '200': {description: Access overview, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/ConnectionAccess'}}}}}}}
+  /api/v1/requestable:
+    get:
+      tags: [requests]
+      description: Connections the caller can ask permission for.
+      responses:
+        '200': {description: Connections with their tools, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Requestable'}}}}}}}
+  /api/v1/requests:
+    get:
+      tags: [requests]
+      description: Requests the caller sent, and those on connections it manages.
+      responses:
+        '200': {description: Requests, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/PermissionRequest'}}}}}}}
+    post:
+      tags: [requests]
+      description: Ask to use tools of a connection. Its managers get a Ting.
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RequestInput'}}}}
+      responses:
+        '200': {description: The waiting request, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/PermissionRequest'}}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {description: '`request_pending`, `already_allowed`, `tool_disabled`, `ambiguous_name`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /api/v1/requests/{request}:
+    parameters: [{$ref: '#/components/parameters/Request'}]
+    get:
+      tags: [requests]
+      responses:
+        '200': {description: The request, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/PermissionRequest'}}}}}}
+        '404': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [requests]
+      description: Only the account that sent it, while it waits.
+      responses:
+        '200': {description: The cancelled request, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/PermissionRequest'}}}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {description: '`request_closed`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /api/v1/requests/{request}/decision:
+    post:
+      tags: [requests]
+      description: Managers of the connection approve or reject each tool.
+      parameters: [{$ref: '#/components/parameters/Request'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DecisionInput'}}}}
+      responses:
+        '200': {description: The answered request, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/PermissionRequest'}}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {description: '`request_closed`, `tool_disabled`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /api/v1/connections:
+    get:
+      tags: [connections]
+      responses:
+        '200': {description: Usable connections, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Connection'}}}}}}}
+    post:
+      tags: [connections]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ConnectionInput'}}}}
+      responses:
+        '200': {description: Created, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Connection'}}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /api/v1/connections/{connection}:
+    parameters: [{$ref: '#/components/parameters/Connection'}]
+    get:
+      tags: [connections]
+      responses:
+        '200': {description: Connection, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Connection'}}}}}}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [connections]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ConnectionUpdate'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Connection'}}}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [connections]
+      responses:
+        '200': {description: '`{deleted: true}`'}
+        '403': {$ref: '#/components/responses/Error'}
+  /api/v1/connections/{connection}/access:
+    parameters: [{$ref: '#/components/parameters/Connection'}]
+    get:
+      tags: [connections]
+      responses:
+        '200': {description: Grants, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/AccessGrant'}}}}}}}
+    post:
+      tags: [connections]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AccessInput'}}}}
+      responses:
+        '200': {description: Granted, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/AccessGrant'}}}}}}
+        '403': {description: '`access_denied`, `owner_only` or `silicon_not_reachable`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {description: '`unknown_account`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /api/v1/connections/{connection}/access/{account}:
+    delete:
+      tags: [connections]
+      parameters: [{$ref: '#/components/parameters/Connection'}, {$ref: '#/components/parameters/Grantee'}]
+      responses:
+        '200': {description: '`{deleted: true}`'}
+  /api/v1/connections/{connection}/policies:
+    parameters: [{$ref: '#/components/parameters/Connection'}]
+    get:
+      tags: [connections]
+      responses:
+        '200': {description: Policies, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/ToolPolicy'}}}}}}}
+    put:
+      tags: [connections]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ToolPolicyInput'}}}}
+      responses:
+        '200': {description: Stored, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/ToolPolicy'}}}}}}
+  /api/v1/connections/{connection}/account:
+    parameters: [{$ref: '#/components/parameters/Connection'}]
+    get:
+      tags: [provider-accounts]
+      parameters: [{name: account, in: query, description: A Silicon the caller looks after., schema: {type: string}}]
+      responses:
+        '200': {description: Status, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/AccountStatus'}}}}}}
+    post:
+      tags: [provider-accounts]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, secret]
+              properties:
+                kind: {type: string, enum: [bearer, header]}
+                secret: {type: string, maxLength: 16384}
+                label: {type: string}
+                header_name: {type: string, description: An X- header for kind header.}
+      responses:
+        '200': {description: Connected, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/AccountStatus'}}}}}}
+    delete:
+      tags: [provider-accounts]
+      parameters: [{name: account, in: query, description: A Silicon the caller looks after., schema: {type: string}}]
+      responses:
+        '200': {description: '`{disconnected: true}`'}
+  /api/v1/connections/{connection}/account/authorize:
+    post:
+      tags: [provider-accounts]
+      parameters: [{$ref: '#/components/parameters/Connection'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {client_id: {type: [string, 'null'], maxLength: 2048}, client_secret: {type: [string, 'null'], maxLength: 2048, writeOnly: true}}}}}}
+      responses:
+        '200': {description: '`{authorization_url, state}`'}
+        '400': {description: '`registration_required`, `provider_registration_failed`, `pkce_required`, `oauth_not_supported`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /api/v1/connections/{connection}/mcp:
+    post:
+      tags: [execution]
+      parameters: [{$ref: '#/components/parameters/Connection'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RpcInput'}}}}
+      responses:
+        '200': {description: Result, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/RpcOutput'}}}}}}
+        '401': {description: '`provider_authentication_required`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: '`permission_required`, `tool_disabled`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '409': {description: '`operation_in_progress`, `idempotency_conflict`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '502': {description: Provider error, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /api/v1/calls:
+    get:
+      tags: [execution]
+      parameters: [{name: connection_id, in: query, schema: {type: string}}]
+      responses:
+        '200': {description: Summaries without results, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Invocation'}}}}}}}
+  /api/v1/calls/{call}:
+    get:
+      tags: [execution]
+      parameters: [{$ref: '#/components/parameters/Call'}]
+      responses:
+        '200': {description: Invocation, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Invocation'}}}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/calls/{call}/cancel:
+    post:
+      tags: [execution]
+      parameters: [{$ref: '#/components/parameters/Call'}]
+      responses:
+        '200': {description: Cancelled invocation, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Invocation'}}}}}}
+  /api/v1/calls/{call}/assets:
+    get:
+      tags: [execution]
+      parameters: [{$ref: '#/components/parameters/Call'}]
+      responses:
+        '200': {description: Assets, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/ResultAsset'}}}}}}}
+  /api/v1/calls/{call}/assets/{index}:
+    get:
+      tags: [execution]
+      parameters: [{$ref: '#/components/parameters/Call'}, {$ref: '#/components/parameters/Index'}]
+      responses:
+        '200': {description: Raw bytes as an attachment.}
+  /api/v1/calls/{call}/assets/{index}/ticket:
+    post:
+      tags: [execution]
+      parameters: [{$ref: '#/components/parameters/Call'}, {$ref: '#/components/parameters/Index'}]
+      responses:
+        '200': {description: One-time link, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DownloadTicket'}}}}}}
+  /api/v1/downloads/{ticket}:
+    get:
+      tags: [execution]
+      security: []
+      parameters: [{name: ticket, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Raw bytes as an attachment.}
+        '404': {description: '`download_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /api/v1/hosts:
+    get:
+      tags: [hosts]
+      responses:
+        '200': {description: Hosts, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Host'}}}}}}}
+    post:
+      tags: [hosts]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, pattern: '^[A-Za-z0-9_-]{1,80}$'}}}}}}
+      responses:
+        '200': {description: Registered, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/HostRegistration'}}}}}}
+  /api/v1/hosts/{host}:
+    parameters: [{$ref: '#/components/parameters/Host'}]
+    get:
+      tags: [hosts]
+      responses:
+        '200': {description: Host, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Host'}}}}}}
+    delete:
+      tags: [hosts]
+      responses:
+        '200': {description: '`{deleted: true}`'}
+  /api/v1/hosts/{host}/poll:
+    post:
+      tags: [hosts]
+      security: [{hostToken: []}]
+      parameters: [{$ref: '#/components/parameters/Host'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/HostPoll'}}}}
+      responses:
+        '200': {description: Jobs (long poll up to 20 s), content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/HostPollResult'}}}}}}
+  /api/v1/hosts/{host}/jobs/{job}/result:
+    post:
+      tags: [hosts]
+      security: [{hostToken: []}]
+      parameters: [{$ref: '#/components/parameters/Host'}, {name: job, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/HostJobResult'}}}}
+      responses:
+        '200': {description: '`{accepted: true}`'}
+  /api/v1/hosts/{host}/jobs/{job}/progress:
+    post:
+      tags: [hosts]
+      security: [{hostToken: []}]
+      parameters: [{$ref: '#/components/parameters/Host'}, {name: job, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [progress], properties: {progress: {}}}}}}
+      responses:
+        '200': {description: '`{accepted: true}`'}
+  /api/v1/reports:
+    post:
+      tags: [operations]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReportInput'}}}}
+      responses:
+        '200': {description: '`{id, status, delivery_detail, repository_url}`'}
+  /webhooks/accounts:
+    post:
+      tags: [webhooks]
+      security: [{accountsSignature: []}]
+      parameters:
+        - {name: X-Accounts-Timestamp, in: header, required: true, schema: {type: string}}
+        - {name: X-Accounts-Event-Id, in: header, required: false, schema: {type: string}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AccountsEvent'}}}}
+      responses:
+        '200': {description: '`{received: true}` (and `duplicate: true` for a repeated event_id)'}
+        '400': {description: '`invalid_webhook_body`, `wrong_app`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '401': {description: '`invalid_webhook_signature`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '503': {description: '`webhook_not_configured`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /oauth/start:
+    get:
+      tags: [provider-accounts]
+      security: []
+      parameters: [{name: state, in: query, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: Provider consent confirmation page (HTML).}
+  /oauth/callback:
+    get:
+      tags: [provider-accounts]
+      security: []
+      responses:
+        '200': {description: Provider account connected (HTML).}
+  /oauth/client-metadata.json:
+    get:
+      tags: [provider-accounts]
+      security: []
+      responses:
+        '200': {description: OAuth Client ID Metadata Document (public HTTPS deployments only).}
+  /api/v1/people:
+    get:
+      tags: [people]
+      operationId: suggestPeople
+      parameters:
+        - {in: query, name: q, schema: {type: string}, description: Fuzzy name or ID}
+        - {in: query, name: kind, schema: {type: string, enum: [carbon, silicon]}}
+        - {in: query, name: saved, schema: {type: boolean}}
+      responses:
+        '200': {description: Address book connection state and trust-ranked people, content: {application/json: {schema: {type: object, properties: {data: {type: object, properties: {connected: {type: boolean}, items: {type: array, items: {$ref: '#/components/schemas/Person'}}}}}}}}}
+  /api/v1/people/resolve:
+    get:
+      tags: [people]
+      operationId: resolvePerson
+      parameters: [{in: query, name: q, required: true, schema: {type: string}, example: 'si:scout'}]
+      responses:
+        '200': {description: Private contact overlay or public profile, content: {application/json: {schema: {$ref: '#/components/schemas/PersonEnvelope'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/v1/contacts/connection:
+    put:
+      tags: [people]
+      operationId: connectContacts
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [enabled], properties: {enabled: {type: boolean}}}}}}
+      responses:
+        '200': {description: 'data.connected is the saved consent for this caller.'}
+  /api/v1/contacts:
+    post:
+      tags: [people]
+      operationId: saveContact
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [id, name, trust], properties: {id: {type: string}, name: {type: string, maxLength: 200}, trust: {type: integer, minimum: 1, maximum: 255}}}}}}
+      responses:
+        '200': {description: Saved contact, content: {application/json: {schema: {$ref: '#/components/schemas/PersonEnvelope'}}}}
+  /api/v1/contacts/photos/{id}:
+    get:
+      tags: [people]
+      operationId: contactPhoto
+      parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses:
+        '200': {description: Private contact photo, content: {image/png: {schema: {type: string, format: binary}}}}
+  /api/v1/organizations:
+    get:
+      tags: [organizations]
+      operationId: workMembership
+      description: The caller's organizations, teams and admin rights. Personal accounts get empty lists.
+      responses:
+        '200': {description: Membership, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/WorkMembership'}}}}}}
+  /api/v1/organizations/{org}:
+    get:
+      tags: [organizations]
+      operationId: organizationDetail
+      description: Admins see everyone; members see their own teams and the admins.
+      parameters: [{$ref: '#/components/parameters/Organization'}]
+      responses:
+        '200': {description: Members and teams, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/OrganizationDetail'}}}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '503': {description: '`organizations_unavailable`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+  /api/v1/notifications/subscription:
+    get:
+      tags: [people]
+      operationId: getTingSubscription
+      responses:
+        '200': {description: Whether the caller gets Tings, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Subscription'}}}}}}
+    post:
+      tags: [people]
+      operationId: registerTingRecipient
+      responses:
+        '200': {description: Tings are on, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Subscription'}}}}}}
+    delete:
+      tags: [people]
+      operationId: revokeTingSubscription
+      responses:
+        '200': {description: Tings are off, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Subscription'}}}}}}
+  /interface-api:
+    get:
+      tags: [discovery]
+      security: []
+      responses: {'200': {description: Interface guide and integration examples.}}
+  /openapi.yaml:
+    get:
+      tags: [discovery]
+      security: []
+      responses: {'200': {description: Machine-readable OpenAPI document.}}

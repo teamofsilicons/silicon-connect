@@ -1,0 +1,19 @@
+{
+  "image": "ghcr.io/teamofsilicons/silicon-connect-server@sha256:REPLACE_WITH_VERIFIED_MANIFEST_DIGEST",
+  "port": 4381,
+  "memory_mb": 512,
+  "cpu_millis": 1000,
+  "pids_limit": 64,
+  "tmpfs_mb": 64,
+  "user": 10001,
+  "health_path": "/health",
+  "startup_timeout_ms": 60000,
+  "allowed_origins": ["https://connect.teamofsilicons.com"],
+  "env": {
+    "ACCOUNTS_URL": "https://accounts.teamofsilicons.com",
+    "CONNECT_APP_ID": "silicon-connect",
+    "CONNECT_PUBLIC_URL": "https://api.connect.teamofsilicons.com",
+    "CONNECT_WEB_URL": "https://connect.teamofsilicons.com",
+    "CONNECT_REVIEWERS": "REPLACE_WITH_THE_REVIEWERS_ACCOUNTS_UUIDS"
+  }
+}

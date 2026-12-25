@@ -1,0 +1,43 @@
+.main { max-width: calc(var(--page-column) + 2 * var(--gutter)); min-height: 70svh; margin-inline: auto; padding: clamp(3rem, 9svh, 6rem) var(--gutter) 6rem; outline: none; }
+.head { display: grid; gap: var(--space-inset); max-width: 40rem; margin-bottom: clamp(2rem, 6vw, 3rem); }
+.head h1 { font: var(--h1); font-size: clamp(var(--text-3xl), 5vw, var(--text-5xl)); font-weight: var(--weight-medium); letter-spacing: var(--tracking-display); line-height: 1.06; }
+.head p { color: var(--text-secondary); font: var(--body); font-size: var(--text-lg); line-height: var(--leading-body); }
+
+/* One service */
+.entry { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; align-items: start; gap: 3rem; }
+.entryHead { display: grid; justify-items: start; gap: var(--space-inset); }
+.entryHead h1 { font: var(--h1); font-size: clamp(var(--text-3xl), 5vw, var(--text-4xl)); font-weight: var(--weight-medium); letter-spacing: var(--tracking-display); }
+.entryHead p { max-width: 38rem; color: var(--text-secondary); font: var(--body); font-size: var(--text-lg); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.back { color: var(--text-secondary); font: var(--label); text-decoration: none; }
+.steps { display: grid; gap: var(--space-inset); margin: 3rem 0 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 2px var(--space-group); counter-increment: step; }
+.steps li::before { content: counter(step); grid-row: span 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-full); background: var(--surface-muted); color: var(--text-secondary); font: var(--hint); }
+.steps strong { padding-top: 4px; font: var(--label); }
+.steps p { color: var(--text-secondary); font: var(--small); line-height: var(--leading-read); }
+.facts { display: grid; gap: var(--space-inset); padding: var(--space-comfort); border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface); }
+.facts dt { color: var(--text-muted); font: var(--hint); }
+.facts dd { margin-top: 2px; font: var(--small); overflow-wrap: anywhere; }
+@media (max-width: 760px) { .entry { grid-template-columns: minmax(0, 1fr); gap: 2rem; } }
+
+/* Docs */
+.docs { display: grid; grid-template-columns: 11rem minmax(0, 1fr); align-items: start; gap: 4rem; }
+.toc { position: sticky; top: 7rem; display: grid; gap: var(--space-related); }
+.toc a { color: var(--text-secondary); font: var(--small); text-decoration: none; }
+.toc a:hover { color: var(--foreground); }
+.prose { display: grid; gap: 3.5rem; min-width: 0; }
+.prose section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-inset); scroll-margin-top: 7rem; }
+.prose h2 { font: var(--h2); }
+.prose p, .prose li { max-width: 42rem; color: var(--text-secondary); font: var(--body); line-height: var(--leading-read); }
+.prose ol, .prose ul { display: grid; gap: var(--space-related); margin: 0; padding-left: 1.3em; }
+.prose strong { color: var(--foreground); }
+.prose :not(pre) > code { padding: .1em .35em; border-radius: var(--radius-detail); background: var(--surface-muted); color: var(--foreground); overflow-wrap: anywhere; }
+@media (max-width: 760px) { .docs { grid-template-columns: minmax(0, 1fr); gap: 2rem; } .toc { position: static; display: flex; flex-wrap: wrap; gap: var(--space-related) var(--space-inset); } }
+
+/* Sign-in, not found and failures: one calm column */
+.lone { display: grid; min-height: 100dvh; place-content: center; padding: 3rem var(--gutter); background: var(--surface); }
+.card { display: grid; width: min(100vw - 2 * var(--gutter), 25rem); gap: var(--space-inset); }
+.brand { width: fit-content; margin-bottom: var(--space-block); color: var(--foreground); text-decoration: none; }
+.card h1 { font: var(--h1); font-size: var(--text-3xl); font-weight: var(--weight-medium); letter-spacing: var(--tracking-display); }
+.card p { color: var(--text-secondary); font: var(--body); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.card .fine { color: var(--text-muted); font: var(--hint); line-height: var(--leading-read); }
+.stack { display: grid; gap: var(--space-related); margin-top: var(--space-related); }

@@ -1,0 +1,12 @@
+.wrap { border-top: 1px solid var(--border); background: var(--canvas); }
+.foot { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 3rem; max-width: calc(var(--page-max) + 2 * var(--gutter)); margin-inline: auto; padding: 3rem var(--gutter) 4rem; }
+.brand { display: grid; align-content: start; justify-items: start; gap: var(--space-inset); }
+.brand p { max-width: 24rem; color: var(--text-secondary); font: var(--small); line-height: var(--leading-read); }
+.brand .note { color: var(--text-muted); font: var(--hint); line-height: var(--leading-read); }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; }
+.columns nav { display: grid; align-content: start; gap: var(--space-group); }
+.columns h2 { font: var(--label); font-weight: var(--weight-title); }
+.columns a { color: var(--text-secondary); font: var(--small); text-decoration: none; }
+.columns a:hover { color: var(--foreground); text-decoration: underline; }
+@media (max-width: 860px) { .foot { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

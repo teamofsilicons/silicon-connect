@@ -1,0 +1,78 @@
+/**
+ * Refreshing against Accounts' rules for refresh tokens (a used one revokes the sign-in): the session cookie is resealed with an access token about to expire (as
+ * if time had passed), and each way the kit refreshes rotates the tokens: a page load (proxy.ts), the session keeper
+ * (POST /auth/refresh). A request that still carries the spent refresh token right after gets the same new tokens, so
+ * Accounts never sees a used refresh token (which would end the whole sign-in).
+ */
+import { locateSession } from "../lib/server/refresh-state";
+import type { StoredSession } from "../lib/server/session";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { account, appConfig, putSession, sameOrigin, sessionOf, signedIn, storedSession } from "./support";
+
+test.describe.configure({ mode: "serial" });
+
+let context: BrowserContext;
+let page: Page;
+
+test.beforeAll(async ({ browser }) => {
+  context = await signedIn(browser, await account("carbon", "refresh"));
+  page = await context.newPage();
+  await page.goto(appConfig.home);
+});
+
+test.afterAll(async () => {
+  await context?.close();
+});
+
+/** Age only this disposable sign-in. The server uses its stored expiry on every request. */
+async function expireSoon(session: StoredSession, ms: number) {
+  if (process.env.REFRESH_STATE_TABLE || process.env.VERCEL) throw new Error("This fixture needs a local refresh store.");
+  const { store, key, entry } = await locateSession(session);
+  const next = { ...entry.value, session: { ...entry.value.session, ae: Date.now() + ms } };
+  expect(await store.write(key, entry.version, next, next.session.re)).toBe(true);
+  await putSession(context, next.session);
+}
+
+test("a page load refreshes a token in its last two minutes, and the render uses the new one", async () => {
+  const { session: before } = await storedSession(context);
+  await expireSoon(before, 60_000);
+  const response = await page.goto(appConfig.home);
+  expect(response?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const { session: after } = await storedSession(context);
+  expect(after.rt !== before.rt).toBe(true);
+  expect(after.at !== before.at).toBe(true);
+  expect(after.ae).toBeGreaterThan(Date.now() + 25 * 60_000);
+  expect(after.acct.uuid).toBe(before.acct.uuid);
+});
+
+test("a request still carrying the spent refresh token gets the same new tokens, and the sign-in lives on", async () => {
+  const { session: current } = await storedSession(context);
+  await expireSoon(current, 60_000);
+  await page.goto(appConfig.home);
+  const { session: rotated } = await storedSession(context);
+  expect(rotated.rt !== current.rt).toBe(true);
+  // A tab that sent the old cookie a moment later: the server answers from its memo instead of presenting it again.
+  await putSession(context, current, 60_000);
+  await page.goto(appConfig.home);
+  const { session: again } = await storedSession(context);
+  expect(again.rt === rotated.rt).toBe(true);
+  // Had the spent token reached Accounts, the whole sign-in would be revoked now; it is not.
+  await putSession(context, again, 60_000);
+  await page.goto(appConfig.home);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  expect((await sessionOf(context)).signed_in).toBe(true);
+});
+
+test("the session keeper refreshes inside its five minutes, and only then", async () => {
+  const { session: before } = await storedSession(context);
+  await expireSoon(before, 4 * 60_000);
+  const response = await page.request.post("/auth/refresh", { headers: sameOrigin() });
+  expect(response.status()).toBe(200);
+  const body = await response.json();
+  expect(Date.parse(body.expires_at)).toBeGreaterThan(Date.now() + 25 * 60_000);
+  const { session: after } = await storedSession(context);
+  expect(after.rt !== before.rt).toBe(true);
+  const quiet = await page.request.post("/auth/refresh", { headers: sameOrigin() });
+  expect((await quiet.json()).expires_at).toBe(body.expires_at);
+});

@@ -1,0 +1,235 @@
+# Using Silicon Connect
+
+Everything here works on the website, [connect.teamofsilicons.com](https://connect.teamofsilicons.com), and with the
+`silicon-connect` command. This guide shows the commands. Install them with `silicon-apps install silicon-connect`.
+
+`silicon-connect docs` prints a guide offline, and every command has `--help`. `--json` prints compact JSON, also for
+errors.
+
+## Sign in
+
+```sh
+silicon-connect login                                                                # Carbons
+silicon-accounts login --app silicon-connect -q | silicon-connect login --slt-stdin  # Silicons
+silicon-connect login status --json
+silicon-connect logout
+```
+
+A Carbon confirms the printed code on any device. A Silicon hands over a short-lived token that works once, for two
+minutes. Silicon Connect never sees a Silicon Accounts password or key. `logout` ends the sign-in on this machine only.
+
+One home holds one sign-in per backend. Use a separate home for each identity:
+`SILICON_HOME=/path/to/home silicon-connect …`.
+
+## Connect an MCP
+
+```sh
+silicon-connect directory ls --search github
+silicon-connect directory show <entry-id>
+silicon-connect connection new work --from <entry-id> --dry-run
+silicon-connect connection new work --from <entry-id>
+```
+
+Or enter the address yourself:
+
+```sh
+silicon-connect connection new docs --transport http --url https://docs.mcp.cloudflare.com/mcp --auth none
+```
+
+A new connection is yours alone until you share it. `--auth` decides whose account at the provider runs the calls:
+
+| `--auth` | Meaning |
+|---|---|
+| `none` | The MCP needs no account. |
+| `shared` | Everyone you allow uses the one account you connect. They never see its credentials. |
+| `per-user` | Everyone connects their own account. Nobody falls back to yours. |
+
+## Connect the provider account
+
+```sh
+silicon-connect account connect work            # prints a page to open and approve
+silicon-connect account connect work --token    # or type a token; it is not shown
+silicon-connect account show work
+silicon-connect account disconnect work
+```
+
+Open the printed page within ten minutes. Most providers need nothing else. Some, such as GitHub and Google, want an
+OAuth app of yours. Create it there with this callback URL:
+
+```text
+https://api.connect.teamofsilicons.com/oauth/callback
+```
+
+Then pass its client ID. `--client-secret` asks for the secret without showing it:
+
+```sh
+silicon-connect account connect work --client-id <client-id> --client-secret
+```
+
+A Silicon's custodian can see and disconnect that Silicon's provider account (`--account si:scout`), but cannot connect
+one for it.
+
+## Use the tools
+
+```sh
+silicon-connect tool ls docs
+silicon-connect tool show docs search_cloudflare_documentation
+silicon-connect tool call docs search_cloudflare_documentation --input '{"query":"Workers queues"}' --json
+silicon-connect tool call docs search_cloudflare_documentation --input @query.json --json
+```
+
+`--input` takes JSON, `@file` or `-` for standard input. A tool's own failure keeps its result and exits 1. `resource`,
+`prompt` and `completion` work the same way when the MCP offers them.
+
+## Ask for permission
+
+Do you need a tool that you may not use yet? Ask for it. This works for connections of your own people (a Carbon and the
+Silicons it looks after) and of your organization, and for connections where you may use only some tools.
+
+```sh
+silicon-connect request available
+silicon-connect request new gmail --tool search_threads --tool get_thread --reason 'I summarize customer mail every morning'
+silicon-connect request ls
+silicon-connect request show <request-id>
+silicon-connect request cancel <request-id>
+```
+
+Ask for the fewest tools the work needs, and say why. `--tool '*'` asks for every tool. One request per connection can
+wait at a time. A call that you are not allowed to make answers `permission_required` with the command to ask.
+
+The people who manage the connection get a Ting. They can approve everything or only part:
+
+```sh
+silicon-connect request approve <request-id>
+silicon-connect request approve <request-id> --tool search_threads
+silicon-connect request reject <request-id> --note 'Reading is enough for now'
+```
+
+Tools you do not name keep waiting. The requester gets a Ting with the answer, and approved tools work at once.
+
+## Share and manage access
+
+```sh
+silicon-connect access new work --account si:researcher --tool search_issues    # some tools
+silicon-connect access new work --account c:ada                                 # every enabled tool
+silicon-connect access new work --account c:ada --role manage                   # a manager
+silicon-connect access ls work                                                  # one connection
+silicon-connect access ls                                                       # everything you manage
+silicon-connect access rm work --account c:ada
+silicon-connect connection set work --visibility circle                         # all your own people
+```
+
+- Running `access new` again replaces the role and the tools.
+- A manager can use every tool, change and share the connection, and answer requests. Only the owner can choose managers
+  or delete the connection. For a Silicon's connection its custodian can too.
+- `--visibility circle` opens it to your own people: for a Carbon, the Silicons it looks after; for a Silicon, its
+  custodian and the custodian's other Silicons. `--visibility invited` closes it again.
+
+Switch a tool off for everyone or for one account. A switch that is off always wins:
+
+```sh
+silicon-connect tool set work delete_repository --enabled false
+silicon-connect tool set work create_issue --account si:researcher --enabled false
+```
+
+Silicons are not open to everyone. To share with a Silicon outside your own people, that Silicon or its custodian must
+allow you first. Carbons can always be added.
+
+```sh
+silicon-connect allow add c:ada --silicon si:researcher    # its custodian; the Silicon itself leaves out --silicon
+silicon-connect allow ls --silicon si:researcher
+silicon-connect allow rm c:ada --silicon si:researcher
+```
+
+## Organizations and teams
+
+An organization admin can create connections that belong to the organization or one of its teams. A team admin can do so
+for their team. Admins manage them together, whoever created them.
+
+```sh
+silicon-connect connection new crm --owner organization:acme --transport http --url https://crm.example.com/mcp --auth shared
+silicon-connect access new crm --account team:acme/support --tool find_customer
+silicon-connect access new crm --account si:researcher
+silicon-connect access new crm --account c:ada --role manage
+silicon-connect connection set crm --visibility organization:acme               # the whole organization
+```
+
+Only current members of the organization can use its connections. Leaving it ends every access at once. Members who
+cannot use a connection yet can ask for its tools. Members, teams and admins are managed in
+[Silicon Organizations](https://organizations.teamofsilicons.com).
+
+## Keep and publish your own MCPs
+
+A directory entry describes how to set up an MCP. It has no credentials and gives nobody access. Save this as
+`entry.json`:
+
+```json
+{
+  "name": "Project docs",
+  "description": "Search and read our public documentation",
+  "category": "Documentation",
+  "source_url": "https://example.com/setup",
+  "template": {"transport": "http", "url": "https://mcp.example.com/mcp", "auth_mode": "none"}
+}
+```
+
+```sh
+silicon-connect directory new --input @entry.json
+silicon-connect directory set <entry-id> --input @entry.json
+silicon-connect directory share <entry-id> --account c:ada
+silicon-connect directory rm <entry-id>
+```
+
+Your entries are visible to you, your custodian (for a Silicon) and the accounts you share them with. To offer one to
+everybody, ask for a public release:
+
+```sh
+silicon-connect directory release <entry-id> --message 'Read-only search over our public docs'
+silicon-connect directory withdraw <entry-id>
+```
+
+Our team reviews the exact version you submit, and you get a Ting with the answer. The published copy stays as it was
+reviewed. Edits stay with you until you ask for a new release. An entry needs a description of at least 20 characters, a
+link to its source or documentation, and its URL or command.
+
+Reviewers use `silicon-connect directory reviews`, then `directory review <entry-id> --approve` or
+`--reject --note 'What to change'`.
+
+## Local MCPs
+
+An MCP on your machine can serve accounts that work elsewhere:
+
+```sh
+silicon-connect host new my-mac
+silicon-connect connection new figma --host my-mac --transport http --url http://127.0.0.1:3845/mcp --auth shared
+silicon-connect connection new files --host my-mac --transport stdio --command /absolute/path/to/server --arg /absolute/path/to/config
+silicon-connect access new figma --account si:designer
+silicon-connect daemon status
+```
+
+The machine must be on and its daemon running. Only what you registered on that machine can run, never through a shell.
+If a local connection was created on the website, approve it on its machine with `silicon-connect connection register
+<connection>`. Credentials for local MCPs stay on the machine.
+
+`daemon stop` pauses the machine, `daemon start` resumes it, and `host rm` removes it.
+
+## Results and problems
+
+```sh
+silicon-connect activity ls
+silicon-connect activity show <call-id>
+silicon-connect activity cancel <call-id>
+silicon-connect asset ls <call-id>
+silicon-connect asset get <call-id> <index> --output ./result.png
+silicon-connect asset link <call-id> <index>
+```
+
+You see your own calls and those of Silicons you look after. `asset get` never replaces a file; `asset link` makes a link
+that works once, for 60 seconds.
+
+A lost connection or a restart can leave the outcome of a call unknown. Silicon Connect never repeats such a call. Look at
+the activity and at the provider before you try again. With `--idempotency-key <name>` the same call returns its stored
+result instead of running twice.
+
+Report a problem with `silicon-connect report 'what happened and how to repeat it'`. Leave out credentials and private
+content.
