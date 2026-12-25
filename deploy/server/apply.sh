@@ -12,7 +12,7 @@ server=$(output InstanceId)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cp files/* "$work"
 output BackupBucket > "$work/bucket"
-parameters=$(COPYFILE_DISABLE=1 tar -czf - -C "$work" . | python3 -c '
+parameters=$(COPYFILE_DISABLE=1 tar --no-xattrs -czf - -C "$work" . | python3 -c '
 import base64, json, sys
 files = base64.b64encode(sys.stdin.buffer.read()).decode()
 print(json.dumps({"commands": ["set -eu", "umask 077", "rm -rf /root/connect", "mkdir /root/connect",

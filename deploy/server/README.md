@@ -24,6 +24,8 @@ before it, or fix forward.
 
 ## Backup and restore
 
+`archive/` in the same bucket holds the last copy of the database from Silicon Cells and never expires.
+
 Every hour the database is copied, checked and stored in the stack's bucket under `backups/`, and kept for 30 days. The
 records in it are encrypted: a backup is useless without `CONNECT_MASTER_KEY`, so keep a private copy of that key
 elsewhere. `systemctl start silicon-connect-backup` makes one now.
