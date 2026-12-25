@@ -121,9 +121,9 @@ MCP already returned.
 
 ## Storage
 
-In production the service is one Silicon Cells process with PostgreSQL tables in its own schema. An advisory lock allows
-one writer, because part of the coordination is in memory. Losing that database session stops the process; Cells starts
-it again, and calls with an unknown outcome are never repeated. Locally it uses SQLite.
+In production the service is one process on [its own server](../deploy/server/README.md) with one SQLite file, copied to
+S3 every hour. Run one process only, because part of the coordination is in memory. Calls with an unknown outcome are
+never repeated after a restart. With `DATABASE_URL` it uses PostgreSQL instead, where an advisory lock allows one writer.
 
 Records are encrypted with AES-256-GCM, bound to their id and owner. The database is useless without its master key: back
 up both together, and never use one key for two deployments. On disk the data directory is 0700 and its files 0600.
@@ -134,7 +134,9 @@ not used again.
 
 ## Network edge
 
-On Cells, the ingress uses the `Authorization` header for itself. The public proxy in front of the service therefore moves
+Caddy on the same server answers HTTPS and passes requests on to the service.
+
+The service can also run on Silicon Cells, as it did at first. There the ingress uses the `Authorization` header for itself. The public proxy in front of the service therefore moves
 the caller's bearer to `X-Connect-Authorization`, and the service accepts that header only on a request that the local
 Cells broker confirms. The header only transports the token; the normal checks still apply. See
 [deploy/cells/README.md](../deploy/cells/README.md).

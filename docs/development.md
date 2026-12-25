@@ -80,7 +80,7 @@ The `silicon-connect` app needs `device_flow` (the CLI's `login`), `public_clien
 
 ## Deploy
 
-The service runs on Silicon Cells ([deploy/cells/README.md](../deploy/cells/README.md)) and the website on Vercel
+The service runs on its own server ([deploy/server/README.md](../deploy/server/README.md)) and the website on Vercel
 ([deploy/vercel.md](../deploy/vercel.md)). Give the service its secrets through the platform's secret store, never in a
 file in this repository, an image or a command line.
 

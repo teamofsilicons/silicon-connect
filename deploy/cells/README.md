@@ -1,5 +1,8 @@
 # Silicon Connect on Silicon Cells
 
+Production moved to [its own server](../server/README.md) on 25 December 2026 and no longer uses Cells. The image built
+here is still the one that server runs; the rest of this page describes how the service ran on Cells.
+
 Run Silicon Connect's Rust backend as a Cells persistent service with the cell's PostgreSQL
 database. `api.connect.teamofsilicons.com` is a thin HTTPS proxy in front of it, for clients,
 local host daemons, provider OAuth callbacks and Accounts webhooks. It holds no

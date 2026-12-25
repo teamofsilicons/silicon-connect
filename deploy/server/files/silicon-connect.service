@@ -1,0 +1,36 @@
+[Unit]
+Description=Silicon Connect
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=silicon-connect
+Group=silicon-connect
+EnvironmentFile=/etc/silicon-connect/service.env
+EnvironmentFile=/etc/silicon-connect/secrets.env
+# Without its database the service would start as an empty Connect: restore a backup instead.
+ExecStartPre=/usr/bin/test -s /var/lib/silicon-connect/connect.sqlite
+ExecStart=/opt/silicon-connect/current/silicon-connect-server
+Restart=always
+RestartSec=3
+# SIGTERM lets running calls finish first.
+TimeoutStopSec=45
+StateDirectory=silicon-connect
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=600M
+# The service calls addresses people enter: never the server's own AWS credentials.
+IPAddressDeny=169.254.169.254
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

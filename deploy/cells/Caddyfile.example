@@ -1,4 +1,4 @@
-# Replace only the existing api.silicon-connect site. Keep all other sites unchanged.
+# The API's proxy while the service runs on Silicon Cells.
 # CELLS_CONNECT_HOST is the cell hostname, without scheme/path.
 # CELLS_CONNECT_PUBLISHABLE_KEY is the publishable key, never a secret/author key.
 #

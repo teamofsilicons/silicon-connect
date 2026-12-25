@@ -7,7 +7,7 @@ refreshes it, and calls the Silicon Connect service with `Authorization: Bearer`
 only ever talks to the website's own origin and never sees a token or the app secret.
 
 The service at `https://api.connect.teamofsilicons.com` deploys separately
-([cells/README.md](cells/README.md)).
+([server/README.md](server/README.md)).
 
 ## Project settings
 
