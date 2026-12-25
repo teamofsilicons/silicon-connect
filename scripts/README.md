@@ -133,10 +133,10 @@ production release once it is promoted. Publish the crates in dependency order
 (`silicon-connect-core`, `silicon-connect-mcp`, `silicon-connect-api`, `silicon-connect-daemon`, `silicon-connect-client`,
 `silicon-connect-cli`) with `cargo publish -p <crate>`.
 
-## Service image
+## Service
 
-`.github/workflows/cells.yml` builds the service image; [deploy/cells/README.md](../deploy/cells/README.md) explains the
-build and its checks, [deploy/server/README.md](../deploy/server/README.md) how a new version goes live. The website deploys to Vercel
+`.github/workflows/server.yml` tests the service and publishes its program as a GitHub release;
+[deploy/server/README.md](../deploy/server/README.md) explains how a new version goes live. The website deploys to Vercel
 ([deploy/vercel.md](../deploy/vercel.md)).
 
 ## Community catalog

@@ -52,9 +52,16 @@ install -m 0600 service.env bucket /etc/silicon-connect/
 grep -q '^CONNECT_MASTER_KEY=[0-9a-f]\{64\}$' /etc/silicon-connect/secrets.env.new
 mv /etc/silicon-connect/secrets.env.new /etc/silicon-connect/secrets.env
 
-release=/opt/silicon-connect/$(cut -d: -f2 release | cut -c1-16)
+read -r build sha256 < release
+release=/opt/silicon-connect/$build
 install -d -m 0755 "$release"
-[ -x "$release/silicon-connect-server" ] || python3 fetch_release.py "$(cat release)" "$release/silicon-connect-server"
+if [ ! -x "$release/silicon-connect-server" ]; then
+  curl -fsSL --retry 5 -o "$release/download" \
+    "https://github.com/teamofsilicons/silicon-connect/releases/download/server-$build/silicon-connect-server"
+  echo "$sha256  $release/download" | sha256sum -c -
+  chmod 0755 "$release/download"
+  mv "$release/download" "$release/silicon-connect-server"
+fi
 ln -sfn "$release" /opt/silicon-connect/current
 install -m 0755 backup.py /opt/silicon-connect/backup.py
 install -m 0644 silicon-connect.service silicon-connect-backup.service silicon-connect-backup.timer /etc/systemd/system/

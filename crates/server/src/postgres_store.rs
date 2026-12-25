@@ -1,4 +1,4 @@
-//! PostgreSQL schema. The private `connect` schema is never exposed through Cells' public PostgREST schema.
+//! PostgreSQL schema, in the private `connect` schema.
 use crate::{database::Connection, error::Result};
 
 pub(crate) fn initialize(db: &mut Connection) -> Result<()> {

@@ -52,12 +52,12 @@ The website runs on its own and calls the same API; see [web/README.md](../web/R
 | `CONNECT_ACCOUNTS_WEBHOOK_SECRET` | The `whsec_` secret of the app's webhook. Without it the webhook answers 503. |
 | `CONNECT_PUBLIC_URL`, `CONNECT_WEB_URL` | The public addresses of the service and the website: OAuth callback, download links, links in Tings. |
 | `CONNECT_BIND` | Where it listens. Default `127.0.0.1:4380`. |
-| `DATABASE_URL` | PostgreSQL. Without it the service uses SQLite in its data directory. Silicon Cells provides its own. |
+| `DATABASE_URL` | PostgreSQL. Without it the service uses SQLite in its data directory. |
 | `CONNECT_DATA_DIR` | Data directory. Default `.local/server`. |
 | `CONNECT_MASTER_KEY` | The encryption key, 64 hex characters. Without it a key is made once in the data directory. |
 | `CONNECT_ADMINS` | Who runs it: Accounts uuids, separated by commas. They add services, enter the providers' keys and review public releases. |
 | `CONNECT_ORGANIZATIONS_URL`, `CONNECT_CONTACTS_URL`, `CONNECT_TING_URL` | Silicon Organizations, Contacts and Ting. Default: the public ones. |
-| `CONNECT_ALLOWED_UPSTREAM_ORIGINS` | Private MCP addresses to allow, separated by commas. For local tests; ignored on Cells. |
+| `CONNECT_ALLOWED_UPSTREAM_ORIGINS` | Private MCP addresses to allow, separated by commas. For local tests. |
 | `POSTMARK_SERVER_TOKEN`, `CONNECT_REPORT_FROM`, `CONNECT_REPORT_TO` | Mail for bug reports: the Postmark token, the sender and the comma-separated recipients. |
 
 **OAuth apps.** Some providers do not register clients automatically. Create one OAuth app per provider with the callback

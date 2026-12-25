@@ -22,8 +22,6 @@ export const dynamic = "force-dynamic";
 const PREFIX = "/api/";
 /** A slow upload or report may take a while; nothing waits forever. */
 const UPSTREAM_TIMEOUT_MS = 300_000;
-/** Cells briefly answers 503 when its own lock conflicts interrupt a request, so a read is sent again after these. */
-const READ_RETRY_MS = [300, 1_500];
 
 async function handle(request: NextRequest): Promise<NextResponse> {
   let env;
@@ -47,8 +45,9 @@ async function handle(request: NextRequest): Promise<NextResponse> {
 
   const hasBody = method !== "GET" && method !== "HEAD" && request.body !== null;
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]);
-  const send = () =>
-    fetch(`${env.appApiUrl}/${path}${request.nextUrl.search}`, {
+  let upstream: Response;
+  try {
+    upstream = await fetch(`${env.appApiUrl}/${path}${request.nextUrl.search}`, {
       method,
       headers: forwardRequestHeaders(request.headers, session.at, clientHeaders(request)),
       body: hasBody ? request.body : undefined,
@@ -58,15 +57,6 @@ async function handle(request: NextRequest): Promise<NextResponse> {
       cache: "no-store",
       signal,
     } as RequestInit);
-  let upstream: Response;
-  try {
-    upstream = await send();
-    for (const pause of method === "GET" || method === "HEAD" ? READ_RETRY_MS : []) {
-      if (upstream.status !== 503) break;
-      await upstream.body?.cancel();
-      await new Promise(resolve => setTimeout(resolve, pause));
-      upstream = await send();
-    }
   } catch (error) {
     const reason = error instanceof Error ? (error.cause instanceof Error ? error.cause.message : error.message) : String(error);
     return json(502, errorBody("service_unreachable", `This site could not reach its service for ${method} /${path}: ${reason}.`, "Wait a moment and try again."), response => {

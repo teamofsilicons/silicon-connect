@@ -101,9 +101,8 @@ not retried. Disconnecting or connecting again invalidates sign-ins that are sti
 
 ## Running a call
 
-Cloud HTTP MCPs are called over HTTPS with no redirects. The service checks that the address is public and pins it. On
-Silicon Cells the platform's proxy resolves, checks and pins the address instead. Exceptions for private addresses exist
-only outside Cells, for local fixtures, and only the operator can set them.
+Cloud HTTP MCPs are called over HTTPS with no redirects. The service checks that the address is public and pins it.
+Exceptions for private addresses exist for local fixtures, and only the operator can set them.
 
 Local MCPs run through a registered host. The daemon connects outwards with a host token and asks for work. A job has the
 connection ID, method, params and the caller, never a command, URL or credential: those live in the host's own registry,
@@ -135,11 +134,6 @@ not used again.
 ## Network edge
 
 Caddy on the same server answers HTTPS and passes requests on to the service.
-
-The service can also run on Silicon Cells, as it did at first. There the ingress uses the `Authorization` header for itself. The public proxy in front of the service therefore moves
-the caller's bearer to `X-Connect-Authorization`, and the service accepts that header only on a request that the local
-Cells broker confirms. The header only transports the token; the normal checks still apply. See
-[deploy/cells/README.md](../deploy/cells/README.md).
 
 ## The Rust crates
 

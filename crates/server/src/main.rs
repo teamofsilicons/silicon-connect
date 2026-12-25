@@ -3,7 +3,6 @@ mod accounts_webhook;
 mod allowances;
 mod assets;
 mod auth;
-mod cells_ingress;
 mod connections;
 mod database;
 mod directory;
@@ -140,11 +139,6 @@ async fn not_found() -> error::Error {
     error::Error::missing()
 }
 fn router(app: App) -> Router {
-    let ingress = if app.config.cells_runtime {
-        cells_ingress::CellsIngress::from_env().expect("Cells ingress was validated at startup")
-    } else {
-        None
-    };
     Router::new()
         .route("/health", get(health))
         .route(
@@ -318,15 +312,10 @@ fn router(app: App) -> Router {
         .route("/oauth/callback", get(oauth::callback))
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024))
-        .layer(middleware::from_fn_with_state(
-            ingress,
-            cells_ingress::restore,
-        ))
         .layer(middleware::from_fn(secure_headers))
         .with_state(app)
 }
 async fn serve(config: Config) -> anyhow::Result<()> {
-    cells_ingress::CellsIngress::from_env().map_err(anyhow::Error::msg)?;
     let bind = config.bind.clone();
     let app = App::new(config).map_err(|e| anyhow::anyhow!(e.1.message))?;
     directory::seed(&app).map_err(|e| anyhow::anyhow!(e.1.message))?;
@@ -347,7 +336,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
                     let healthy = tokio::task::spawn_blocking(move || store.health().is_ok()).await.unwrap_or(false);
                     if !healthy {
                         // Never reconnect without reacquiring the single-writer
-                        // lease. Exit so Cells can replace the whole instance;
+                        // lease. Exit so systemd starts a fresh process;
                         // recovery marks uncertain calls instead of replaying them.
                         tracing::error!("Database connection lost; stopping the backend");
                         database_shutdown.cancel();
