@@ -5,13 +5,19 @@
 //! Who can find a connection to ask about: the owner's circle (so a Silicon can ask
 //! its custodian), members of the organization that owns it, and accounts that
 //! already have some of its tools.
+//!
+//! Every Silicon can also ask anybody for one of their services (Gmail) by name. It
+//! learns nothing about their connections; they may connect the service only when
+//! they answer, and the request gets its connection then.
 use crate::{
+    accounts,
     accounts::AccountRow,
     auth::{Auth, Live},
     connections::{self as con, Access, ConnectionRecord, GrantRecord, grant_key},
     error::{Error, Result},
     organizations::{self, is_group, org_of},
-    state::{App, id, now},
+    services::{self, GROUP},
+    state::{App, hash, id, now},
     store::ENV,
     ting::Notice,
 };
@@ -22,17 +28,27 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use silicon_connect_core::{
-    DecisionInput, PermissionRequest, RequestInput, Requestable, RequestedTool,
+    DecisionInput, Permission, PermissionRequest, RequestInput, Requestable, RequestedTool,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Asks for every tool, now and later.
 pub const EVERY_TOOL: &str = "*";
 const MAX_TOOLS: usize = 50;
+/// Unanswered service requests one account may have, over everybody it asks.
+const MAX_PENDING: usize = 20;
+/// Service requests one account may send the same person in a day.
+const MAX_PER_DAY: usize = 10;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct RequestRecord {
     pub id: String,
+    /// For a service: whose, and which. Such a request has no connection until it is
+    /// approved.
+    #[serde(default)]
+    pub owner_uuid: Option<String>,
+    #[serde(default)]
+    pub service: Option<String>,
     pub connection_id: String,
     pub connection_name: String,
     pub requester_uuid: String,
@@ -178,6 +194,15 @@ pub async fn create(
     Live(a): Live,
     Json(input): Json<RequestInput>,
 ) -> Result<Json<Value>> {
+    let reason = reason(&input.reason)?;
+    if let Some(slug) = input.service.clone() {
+        return ask(&app, a, &slug, input, reason).await;
+    }
+    if input.from.is_some() || !input.permissions.is_empty() {
+        return Err(Error::bad(
+            "Name the service too, such as gmail, or ask for tools of a connection.",
+        ));
+    }
     let c = find(&app, &a.account, &input.connection).await?;
     let Some(allowed) = askable(&app, &c, &a.account).await? else {
         return Err(Error::new(
@@ -187,22 +212,28 @@ pub async fn create(
             "Call the tool. If it is turned off, ask the owner to turn it on.",
         ));
     };
-    let reason = input.reason.trim();
-    if reason.is_empty()
-        || reason.len() > 1000
-        || reason.chars().any(|c| c.is_control() && c != '\n')
-    {
-        return Err(Error::bad(
-            "Say why you need this in 1–1000 characters. The owner reads it before deciding.",
-        ));
+    if blocked(&app, &c.owner_uuid, a.uuid())? {
+        return Err(refused());
     }
     let mut names = con::tool_names(input.tools, MAX_TOOLS)?;
     if names.iter().any(|n| n == EVERY_TOOL) {
         names = vec![EVERY_TOOL.into()];
     }
+    services::check_names(&app, &c, &names)?;
+    let permissions = match services::of(&app, &c)? {
+        Some(offer) => services::permissions(&app, &c, &offer)?,
+        None => vec![],
+    };
     let known = con::known_tools(&app, &c.id)?;
     let mut tools = Vec::new();
     for tool in names {
+        if let Some(permission) = permissions
+            .iter()
+            .find(|p| tool.strip_prefix(GROUP) == Some(p.id.as_str()))
+        {
+            tools.push(requested(permission));
+            continue;
+        }
         if allowed.contains(&tool) {
             return Err(Error::new(
                 409,
@@ -227,6 +258,7 @@ pub async fn create(
             status: "pending".into(),
             description: summary.map(|t| t.description.clone()).unwrap_or_default(),
             read_only: summary.and_then(|t| t.read_only),
+            name: String::new(),
             tool,
         });
     }
@@ -249,21 +281,59 @@ pub async fn create(
             "Wait for the answer, or cancel that request before sending a new one.",
         ));
     }
-    let batch = id();
     let record = RequestRecord {
-        id: id(),
         connection_id: c.id.clone(),
         connection_name: c.name.clone(),
+        ..fresh(&a, tools, reason)
+    };
+    send(&app, a, record, Some(&c), &recipients)
+}
+fn reason(text: &str) -> Result<String> {
+    let reason = text.trim();
+    if reason.is_empty()
+        || reason.len() > 1000
+        || reason.chars().any(|c| c.is_control() && c != '\n')
+    {
+        return Err(Error::bad(
+            "Say why you need this in 1–1000 characters. The owner reads it before deciding.",
+        ));
+    }
+    Ok(reason.into())
+}
+fn requested(permission: &Permission) -> RequestedTool {
+    RequestedTool {
+        tool: format!("{GROUP}{}", permission.id),
+        name: permission.name.clone(),
+        description: permission.description.clone(),
+        read_only: None,
+        status: "pending".into(),
+    }
+}
+fn fresh(a: &Auth, tools: Vec<RequestedTool>, reason: String) -> RequestRecord {
+    RequestRecord {
+        id: id(),
+        owner_uuid: None,
+        service: None,
+        connection_id: String::new(),
+        connection_name: String::new(),
         requester_uuid: a.uuid().into(),
         tools,
-        reason: reason.into(),
+        reason,
         status: "pending".into(),
         note: String::new(),
         decided_by: None,
         created_at: now(),
         updated_at: now(),
-        notification_id: batch.clone(),
-    };
+        notification_id: id(),
+    }
+}
+fn send(
+    app: &App,
+    a: Auth,
+    record: RequestRecord,
+    c: Option<&ConnectionRecord>,
+    recipients: &[String],
+) -> Result<Json<Value>> {
     app.store.transaction(|tx| {
         tx.insert(
             "request",
@@ -273,17 +343,190 @@ pub async fn create(
             &serde_json::to_value(&record)?,
         )?;
         notice(
-            &app,
+            app,
             &record,
             a.uuid(),
             a.account.label(),
             "permissionRequested",
         )
-        .queue(&app, tx, "request", &record.id, &batch, &recipients)
+        .queue(
+            app,
+            tx,
+            "request",
+            &record.id,
+            &record.notification_id,
+            recipients,
+        )
     })?;
-    let view = view(&app, &record, &c, &a.account, false);
-    crate::ting::ensure(&app, a);
+    let view = view(app, &record, c, &a.account, false);
+    crate::ting::ensure(app, a);
     Ok(Json(json!({"data": view})))
+}
+/// Ask somebody for one of their services.
+async fn ask(
+    app: &App,
+    a: Auth,
+    slug: &str,
+    input: RequestInput,
+    reason: String,
+) -> Result<Json<Value>> {
+    if !input.connection.is_empty() || !input.tools.is_empty() {
+        return Err(Error::bad(
+            "Ask for permissions of a service, or for tools of a connection, not both.",
+        ));
+    }
+    let offer = services::find(app, slug)?.ok_or_else(|| services::unknown(slug))?;
+    if offer.def.url.is_none() {
+        return Err(Error::new(
+            409,
+            "service_not_ready",
+            format!("Nobody can connect {} yet.", offer.def.name),
+            &format!("Ask for it to be added: silicon-connect service request {slug}."),
+        ));
+    }
+    let owner = services::asked(app, &a, input.from.as_deref()).await?;
+    if blocked(app, &owner.uuid, a.uuid())? {
+        return Err(refused());
+    }
+    let mut permissions = offer.def.permissions.clone();
+    if !offer.def.ungrouped.is_empty() && !permissions.is_empty() {
+        permissions.push(services::other(offer.def.ungrouped.clone()));
+    }
+    if let Some(id) = input
+        .permissions
+        .iter()
+        .find(|id| !permissions.iter().any(|p| p.id == **id))
+    {
+        return Err(services::unknown_permission(
+            &offer.def.name,
+            id,
+            &permissions,
+        ));
+    }
+    if !input.permissions.is_empty() {
+        permissions.retain(|p| input.permissions.contains(&p.id));
+    }
+    let lock = app.lock(&format!("asks:{}", owner.uuid));
+    let _guard = lock.lock().await;
+    // A service without permissions is asked for as a whole.
+    let everything = permissions.is_empty();
+    for c in services::connections_of(app, &owner.uuid, slug)? {
+        if c.auth_mode == "per-user" {
+            continue;
+        }
+        if let Some(access) = con::access(app, &c, &a.account).await? {
+            if let Some(tools) = con::scope(app, &c, &a.account, access)? {
+                permissions
+                    .retain(|p| p.tools.is_empty() || !p.tools.iter().all(|t| tools.contains(t)));
+                if everything || !permissions.is_empty() {
+                    continue;
+                }
+            }
+            return Err(Error::new(
+                409,
+                "already_allowed",
+                format!("You already have this access to {}.", offer.def.name),
+                &format!("Use the connection {}.", c.id),
+            ));
+        }
+    }
+    let sent: Vec<_> = app
+        .store
+        .list::<RequestRecord>("request", None)?
+        .into_iter()
+        .filter(|r| r.requester_uuid == a.uuid() && r.service.is_some())
+        .collect();
+    let to_owner = |r: &&RequestRecord| r.owner_uuid.as_deref() == Some(owner.uuid.as_str());
+    let pending = |r: &&RequestRecord| r.status == "pending";
+    if let Some(open) = sent
+        .iter()
+        .filter(to_owner)
+        .filter(pending)
+        .find(|r| r.service.as_deref() == Some(slug))
+    {
+        return Err(Error::new(
+            409,
+            "request_pending",
+            format!(
+                "Your request {} for this service is still waiting for an answer.",
+                open.id
+            ),
+            &format!(
+                "Give them its page: {}/requests/{}. Or cancel it before sending a new one.",
+                app.config.web_url, open.id
+            ),
+        ));
+    }
+    let today = now() - 86400;
+    if sent.iter().filter(pending).count() >= MAX_PENDING
+        || sent
+            .iter()
+            .filter(to_owner)
+            .filter(|r| r.created_at > today)
+            .count()
+            >= MAX_PER_DAY
+    {
+        return Err(Error::new(
+            429,
+            "too_many_requests",
+            "You have asked for a lot already.",
+            "Wait for answers, or try again tomorrow.",
+        ));
+    }
+    let tools = if everything {
+        vec![RequestedTool {
+            tool: EVERY_TOOL.into(),
+            status: "pending".into(),
+            ..Default::default()
+        }]
+    } else {
+        permissions.iter().map(requested).collect()
+    };
+    let record = RequestRecord {
+        owner_uuid: Some(owner.uuid.clone()),
+        service: Some(slug.into()),
+        connection_name: offer.def.name,
+        ..fresh(&a, tools, reason)
+    };
+    let mut recipients = vec![owner.uuid.clone()];
+    recipients.extend(custodian(app, &owner.uuid)?.filter(|uuid| uuid != a.uuid()));
+    send(app, a, record, None, &recipients)
+}
+/// The request of `requester` for a service of `owner` that nobody answered yet.
+pub fn waiting(
+    app: &App,
+    requester: &str,
+    owner: &str,
+    slug: &str,
+) -> Result<Option<RequestRecord>> {
+    Ok(app
+        .store
+        .list::<RequestRecord>("request", None)?
+        .into_iter()
+        .find(|r| {
+            r.requester_uuid == requester
+                && r.owner_uuid.as_deref() == Some(owner)
+                && r.service.as_deref() == Some(slug)
+                && r.status == "pending"
+        }))
+}
+/// `owner` told us to refuse what this account asks for.
+pub fn block_key(owner: &str, account: &str) -> String {
+    hash(&json!([owner, account]).to_string())
+}
+fn blocked(app: &App, owner: &str, account: &str) -> Result<bool> {
+    Ok(app
+        .store
+        .get::<Value>("ask_block", &block_key(owner, account))?
+        .is_some())
+}
+fn refused() -> Error {
+    Error::new(
+        403,
+        "requests_refused",
+        "They do not take requests from you.",
+        "Do not ask again. They can still give you access themselves.",
+    )
 }
 fn turned_off(tool: &str) -> Error {
     Error::new(
@@ -322,15 +565,24 @@ fn notice<'a>(
 fn view(
     app: &App,
     r: &RequestRecord,
-    c: &ConnectionRecord,
+    c: Option<&ConnectionRecord>,
     who: &AccountRow,
     can_decide: bool,
 ) -> PermissionRequest {
     PermissionRequest {
         id: r.id.clone(),
-        connection_id: c.id.clone(),
-        connection_name: c.name.clone(),
-        owner: con::owner_view(app, c, who),
+        url: format!("{}/requests/{}", app.config.web_url, r.id),
+        service: r.service.clone(),
+        connection_id: r.connection_id.clone(),
+        connection_name: match c {
+            Some(c) if r.service.is_none() => c.name.clone(),
+            _ => r.connection_name.clone(),
+        },
+        owner: match (&r.owner_uuid, c) {
+            (Some(uuid), _) => accounts::reference(app, uuid),
+            (None, Some(c)) => con::owner_view(app, c, who),
+            (None, None) => Default::default(),
+        },
         requester: crate::accounts::reference(app, &r.requester_uuid),
         tools: r.tools.clone(),
         reason: r.reason.clone(),
@@ -350,6 +602,14 @@ pub async fn list(State(app): State<App>, a: Auth) -> Result<Json<Value>> {
     let mut managed: BTreeMap<String, Option<(ConnectionRecord, bool)>> = BTreeMap::new();
     let mut out = Vec::new();
     for r in app.store.list::<RequestRecord>("request", None)? {
+        if let Some(owner) = &r.owner_uuid {
+            let decides = answers_for(&app, &a.account, owner).await?;
+            if decides || r.requester_uuid == a.uuid() {
+                let can_decide = decides && r.status == "pending";
+                out.push(view(&app, &r, None, &a.account, can_decide));
+            }
+            continue;
+        }
         if !managed.contains_key(&r.connection_id) {
             let entry = match app
                 .store
@@ -371,7 +631,7 @@ pub async fn list(State(app): State<App>, a: Auth) -> Result<Json<Value>> {
             out.push(view(
                 &app,
                 &r,
-                c,
+                Some(c),
                 &a.account,
                 *manages && r.status == "pending",
             ));
@@ -380,15 +640,32 @@ pub async fn list(State(app): State<App>, a: Auth) -> Result<Json<Value>> {
     out.truncate(500);
     Ok(Json(json!({"data": out})))
 }
+/// Whether `who` answers what `owner` is asked: the owner, or a Silicon's custodian.
+async fn answers_for(app: &App, who: &AccountRow, owner: &str) -> Result<bool> {
+    if who.uuid == owner {
+        return Ok(true);
+    }
+    match app.store.account(owner)? {
+        Some(owner) => Ok(accounts::looks_after(app, who, &owner).await),
+        None => Ok(false),
+    }
+}
 async fn load(
     app: &App,
     who: &AccountRow,
     id: &str,
-) -> Result<(RequestRecord, ConnectionRecord, bool)> {
+) -> Result<(RequestRecord, Option<ConnectionRecord>, bool)> {
     let r = app
         .store
         .get::<RequestRecord>("request", id)?
         .ok_or_else(Error::missing)?;
+    if let Some(owner) = &r.owner_uuid {
+        let decides = answers_for(app, who, owner).await?;
+        if !decides && r.requester_uuid != who.uuid {
+            return Err(Error::missing());
+        }
+        return Ok((r, None, decides));
+    }
     let c = app
         .store
         .get::<ConnectionRecord>("connection", &r.connection_id)?
@@ -399,13 +676,20 @@ async fn load(
     if !manages && r.requester_uuid != who.uuid {
         return Err(Error::missing());
     }
-    Ok((r, c, manages))
+    Ok((r, Some(c), manages))
+}
+/// Changes to a request take turns under this name.
+fn lock_name(r: &RequestRecord) -> String {
+    match &r.owner_uuid {
+        Some(owner) => format!("asks:{owner}"),
+        None => format!("connection:{}", r.connection_id),
+    }
 }
 pub async fn get(State(app): State<App>, a: Auth, Path(id): Path<String>) -> Result<Json<Value>> {
     let (r, c, manages) = load(&app, &a.account, &id).await?;
     let can_decide = manages && r.status == "pending";
     Ok(Json(
-        json!({"data": view(&app, &r, &c, &a.account, can_decide)}),
+        json!({"data": view(&app, &r, c.as_ref(), &a.account, can_decide)}),
     ))
 }
 fn closed() -> Error {
@@ -416,6 +700,35 @@ fn closed() -> Error {
         "Refresh it to see the outcome. A new request can be sent at any time.",
     )
 }
+/// The connection that an approved request for a service will use.
+async fn chosen(
+    app: &App,
+    who: &AccountRow,
+    r: &RequestRecord,
+    selector: Option<&str>,
+) -> Result<ConnectionRecord> {
+    let (Some(owner), Some(slug)) = (&r.owner_uuid, &r.service) else {
+        return Err(Error::internal());
+    };
+    let row = app.store.account(owner)?.ok_or_else(Error::missing)?;
+    for c in services::connections_of(app, owner, slug)? {
+        if c.auth_mode != "per-user"
+            && selector.is_none_or(|s| c.id == s || c.name == s)
+            && con::account_status(app, &c, &row)?.connected
+            && con::access(app, &c, who)
+                .await?
+                .is_some_and(Access::manages)
+        {
+            return Ok(c);
+        }
+    }
+    Err(Error::new(
+        409,
+        "service_not_connected",
+        format!("Connect {} first, then allow this.", r.connection_name),
+        &format!("Connect it: silicon-connect service connect {slug}."),
+    ))
+}
 pub async fn decide(
     State(app): State<App>,
     Live(a): Live,
@@ -423,14 +736,14 @@ pub async fn decide(
     Json(input): Json<DecisionInput>,
 ) -> Result<Json<Value>> {
     let (r, _, _) = load(&app, &a.account, &id).await?;
-    let lock = app.lock(&format!("connection:{}", r.connection_id));
+    let lock = app.lock(&lock_name(&r));
     let _guard = lock.lock().await;
     let (mut r, c, manages) = load(&app, &a.account, &id).await?;
     if !manages {
         return Err(Error::new(
             403,
             "access_denied",
-            "Only somebody who manages the connection can answer this request.",
+            "Only whoever was asked can answer this request.",
             "Wait for the owner's answer.",
         ));
     }
@@ -446,6 +759,27 @@ pub async fn decide(
     if decisions.is_empty() {
         return Err(Error::bad("Approve or reject at least one requested tool."));
     }
+    let approves = decisions.values().any(|approve| *approve);
+    if input.block && approves {
+        return Err(Error::bad(
+            "Either allow something or refuse further requests, not both.",
+        ));
+    }
+    let mut guard = None;
+    let c = match c {
+        Some(c) => Some(c),
+        None if approves => {
+            let c = chosen(&app, &a.account, &r, input.connection.as_deref()).await?;
+            guard = Some(app.lock(&format!("connection:{}", c.id)).lock_owned().await);
+            // It may have been deleted while we waited.
+            let (c, access) = con::resolve(&app, &a.account, &c.id, true).await?;
+            if !access.manages() {
+                return Err(Error::denied());
+            }
+            Some(c)
+        }
+        None => None,
+    };
     for item in &mut r.tools {
         let Some(approve) = decisions.remove(&item.tool) else {
             continue;
@@ -454,8 +788,10 @@ pub async fn decide(
             return Err(closed());
         }
         if approve {
-            if item.tool != EVERY_TOOL
-                && !con::tool_enabled(&app, &c, &r.requester_uuid, &item.tool)?
+            if let Some(c) = &c
+                && item.tool != EVERY_TOOL
+                && !item.tool.starts_with(GROUP)
+                && !con::tool_enabled(&app, c, &r.requester_uuid, &item.tool)?
             {
                 return Err(turned_off(&item.tool));
             }
@@ -478,7 +814,9 @@ pub async fn decide(
     r.decided_by = Some(a.uuid().into());
     r.updated_at = now();
     r.notification_id = crate::state::id();
-    if !approved.is_empty() {
+    if let Some(c) = &c
+        && !approved.is_empty()
+    {
         // A crash after this and before the request is saved leaves it pending with
         // the grant in place; answering again gives the same result.
         let key = grant_key(&c.id, &r.requester_uuid);
@@ -506,7 +844,27 @@ pub async fn decide(
             created_by: Some(a.uuid().into()),
             other: Map::new(),
         };
-        con::give(&app, &c, a.uuid(), grant, existing, false)?;
+        con::give(&app, c, a.uuid(), grant, existing, false)?;
+        r.connection_id.clone_from(&c.id);
+    }
+    drop(guard);
+    let owner = r
+        .owner_uuid
+        .clone()
+        .or(c.as_ref().map(|c| c.owner_uuid.clone()));
+    if input.block
+        && let Some(owner) = owner
+    {
+        app.store.put(
+            "ask_block",
+            &block_key(&owner, &r.requester_uuid),
+            ENV,
+            &owner,
+            &owner,
+            None,
+            &json!(now()),
+            None,
+        )?;
     }
     let recipients = [r.requester_uuid.clone()];
     app.store.transaction(|tx| {
@@ -521,7 +879,7 @@ pub async fn decide(
         )
     })?;
     Ok(Json(
-        json!({"data": view(&app, &r, &c, &a.account, r.status == "pending")}),
+        json!({"data": view(&app, &r, c.as_ref(), &a.account, r.status == "pending")}),
     ))
 }
 /// Withdraw a request that has not been answered yet.
@@ -531,7 +889,7 @@ pub async fn cancel(
     Path(id): Path<String>,
 ) -> Result<Json<Value>> {
     let (r, _, _) = load(&app, &a.account, &id).await?;
-    let lock = app.lock(&format!("connection:{}", r.connection_id));
+    let lock = app.lock(&lock_name(&r));
     let _guard = lock.lock().await;
     let (mut r, c, _) = load(&app, &a.account, &id).await?;
     if r.requester_uuid != a.uuid() {
@@ -550,5 +908,7 @@ pub async fn cancel(
     r.notification_id.clear();
     app.store
         .transaction(|tx| tx.replace("request", &r.id, &r.requester_uuid, &r))?;
-    Ok(Json(json!({"data": view(&app, &r, &c, &a.account, false)})))
+    Ok(Json(
+        json!({"data": view(&app, &r, c.as_ref(), &a.account, false)}),
+    ))
 }

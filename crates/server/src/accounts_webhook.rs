@@ -244,6 +244,9 @@ pub fn delete_account_data(app: &App, uuid: &str) -> Result<()> {
             "grant",
             "policy",
             "directory_grant",
+            "own_app",
+            "service_want",
+            "ask_block",
         ],
     )? {
         app.store.delete(&kind, &id)?;

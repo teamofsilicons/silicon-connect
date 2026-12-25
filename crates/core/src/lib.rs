@@ -35,9 +35,9 @@ pub struct Me {
     /// The access token's expiry (Unix seconds).
     #[serde(default)]
     pub expires_at: i64,
-    /// The account reviews public release requests.
+    /// The account runs Silicon Connect: provider keys, services and release reviews.
     #[serde(default)]
-    pub reviewer: bool,
+    pub admin: bool,
 }
 
 /// Public service discovery (`GET /api/v1/discovery`). Needs no sign-in.
@@ -104,9 +104,110 @@ pub struct Connection {
     #[serde(default)]
     pub allowed_tools: Option<Vec<String>>,
     pub account: Option<AccountStatus>,
+    /// The service it connects (`gmail`), when it is one Silicon Connect offers.
+    #[serde(default)]
+    pub service: Option<String>,
+    /// That service's permissions, to give and ask for instead of single tools.
+    #[serde(default)]
+    pub permissions: Vec<Permission>,
     pub created_at: i64,
     pub updated_at: i64,
     pub version: i64,
+}
+
+/// One permission of a service in plain words. Give or ask for it as the tool name
+/// `group:{id}`; it always covers the tools the service lists for it now.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Permission {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub tools: Vec<String>,
+    /// The least access its tools need at the provider.
+    #[serde(default)]
+    pub scopes: Vec<String>,
+}
+
+/// A service people connect by name (`GET /api/v1/services`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Service {
+    pub slug: String,
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    #[serde(default)]
+    pub source_url: Option<String>,
+    /// It can be connected now. Otherwise ask for it and get a Ting when it can.
+    pub ready: bool,
+    /// Its official server exists, so it can be connected with an OAuth app of your own.
+    #[serde(default)]
+    pub own_app: bool,
+    #[serde(default)]
+    pub permissions: Vec<Permission>,
+    /// The caller waits for it.
+    #[serde(default)]
+    pub requested: bool,
+}
+
+/// `POST /api/v1/services/{service}/connect`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceConnectInput {
+    /// Connect one more account of a service you already connected.
+    #[serde(default)]
+    pub another: bool,
+    /// `organization:{org}` or `team:{org}/{team}` to connect it for a group you
+    /// administer. Only its members can use it. Default: you.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// Your own OAuth app at the provider, instead of Silicon Connect's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+}
+
+/// The connection, and the page where its owner signs in with the provider
+/// (`None`: nothing to sign in to).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ServiceConnected {
+    pub connection: Connection,
+    #[serde(default)]
+    pub authorization_url: Option<String>,
+}
+
+/// `GET /api/v1/services/{service}/status?from=c:ada`: what a Silicon may do with
+/// somebody's service.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ServiceStatus {
+    pub service: String,
+    pub from: AccountRef,
+    /// They connected it.
+    pub connected: bool,
+    /// The connection to call, once the caller may use some of it.
+    #[serde(default)]
+    pub connection_id: Option<String>,
+    /// The tools the caller may use; `None` with a `connection_id` means every one.
+    #[serde(default)]
+    pub allowed_tools: Option<Vec<String>>,
+    /// The caller's request that still waits for an answer.
+    #[serde(default)]
+    pub request_id: Option<String>,
+}
+
+/// `POST /api/v1/service-requests`: ask for a service that is not ready yet, by its
+/// `service` slug, or by `name` when Silicon Connect does not list it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceRequestInput {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub note: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -152,6 +253,9 @@ pub struct AccountStatus {
     pub account: Option<AccountRef>,
     pub label: String,
     pub kind: String,
+    /// The owner entered an OAuth app of their own for signing in.
+    #[serde(default)]
+    pub own_app: bool,
 }
 
 /// Permission on a connection, given to an account, a team or an organization
@@ -207,19 +311,35 @@ pub struct Requestable {
     pub allowed_tools: Option<Vec<String>>,
 }
 
-/// `POST /api/v1/requests`: ask to use tools of a connection. `*` asks for all.
+/// `POST /api/v1/requests`: ask somebody for their `service`, or for tools of a
+/// `connection` you can find. The tool `*` asks for all.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RequestInput {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub connection: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<String>,
     pub reason: String,
+    /// The service's slug (`gmail`). They may connect it when they answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    /// Whose service: a `c:`/`si:` id or uuid. Default: the Silicon's custodian.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Permission ids of the service. Default: all of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<String>,
 }
 
 /// One permission in a request. `status`: `pending`, `approved` or `rejected`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RequestedTool {
+    /// A tool's name, `group:{id}` for a service's permission, or `*` for every tool.
     pub tool: String,
+    /// The permission's name in plain words; empty for a single tool.
+    #[serde(default)]
+    pub name: String,
     pub status: String,
     #[serde(default)]
     pub description: String,
@@ -231,6 +351,12 @@ pub struct RequestedTool {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PermissionRequest {
     pub id: String,
+    /// The page to send to whoever answers it.
+    #[serde(default)]
+    pub url: String,
+    /// The service it asks for. `connection_id` stays empty until it is approved.
+    #[serde(default)]
+    pub service: Option<String>,
     pub connection_id: String,
     pub connection_name: String,
     pub owner: AccountRef,
@@ -257,6 +383,13 @@ pub struct DecisionInput {
     pub decisions: BTreeMap<String, bool>,
     #[serde(default)]
     pub note: String,
+    /// For a service: which of your connections of it to use. Default: the first one
+    /// that is signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// Refuse further requests of this account, until you give it access yourself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub block: bool,
 }
 
 /// Who may use one connection the caller manages (`GET /api/v1/access`).

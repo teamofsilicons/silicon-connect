@@ -20,6 +20,7 @@ mod people;
 mod postgres_store;
 mod public_ids;
 mod requests;
+mod services;
 mod state;
 mod store;
 #[cfg(test)]
@@ -91,7 +92,7 @@ async fn me(State(app): State<App>, a: auth::Auth) -> error::Result<Json<Value>>
         account: a.account.reference(),
         custodian,
         expires_at: a.expires_at,
-        reviewer: app.config.reviewers.contains(a.uuid()),
+        admin: app.config.admins.contains(a.uuid()),
     }})))
 }
 async fn secure_headers(
@@ -172,6 +173,31 @@ fn router(app: App) -> Router {
         .route("/api/v1/catalog/{entry}", get(directory::catalog_entry))
         .route("/api/v1/reviews", get(directory::reviews))
         .route("/api/v1/access", get(connections::access_overview))
+        .route("/api/v1/services", get(services::list))
+        .route("/api/v1/services/{service}", get(services::get))
+        .route(
+            "/api/v1/services/{service}/connect",
+            post(services::connect),
+        )
+        .route("/api/v1/services/{service}/status", get(services::status))
+        .route("/api/v1/service-requests", post(services::want))
+        .route(
+            "/api/v1/service-requests/{service}",
+            delete(services::unwant),
+        )
+        .route("/api/v1/admin", get(services::overview))
+        .route(
+            "/api/v1/admin/apps",
+            axum::routing::put(services::save_app).delete(services::delete_app),
+        )
+        .route(
+            "/api/v1/admin/services/{service}",
+            axum::routing::put(services::save_service),
+        )
+        .route(
+            "/api/v1/admin/services/{service}/answer",
+            post(services::answer),
+        )
         .route("/api/v1/requestable", get(requests::requestable))
         .route(
             "/api/v1/requests",

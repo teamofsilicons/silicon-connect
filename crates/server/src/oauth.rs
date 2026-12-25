@@ -565,9 +565,55 @@ async fn client_identifier(
 }
 #[derive(Deserialize)]
 pub struct AuthorizeInput {
+    /// An OAuth app of the caller's own. It is kept for later sign-ins.
     pub client_id: Option<String>,
     #[serde(default)]
     pub client_secret: Option<String>,
+    /// Forget the caller's own app and use Silicon Connect's again.
+    #[serde(default)]
+    pub default_app: bool,
+}
+/// The caller's own OAuth app for one provider account of a connection.
+#[derive(Serialize, Deserialize)]
+struct OwnApp {
+    connection_id: String,
+    client_id: String,
+    client_secret: Option<String>,
+}
+/// Which OAuth app signs in: the one just given, the caller's saved one, ours for
+/// this service, or `None` for automatic registration.
+fn chosen_app(
+    app: &App,
+    c: &ConnectionRecord,
+    account: &str,
+    issuer: &str,
+    input: AuthorizeInput,
+) -> Result<Option<(String, Option<String>)>> {
+    let key = connections::credential_key(&c.id, account);
+    if let Some(id) = input.client_id.filter(|id| !id.trim().is_empty()) {
+        let own = OwnApp {
+            connection_id: c.id.clone(),
+            client_id: id.trim().into(),
+            client_secret: input.client_secret.filter(|s| !s.is_empty()),
+        };
+        app.store.put(
+            "own_app",
+            &key,
+            ENV,
+            &c.owner_uuid,
+            account,
+            None,
+            &own,
+            None,
+        )?;
+        return Ok(Some((own.client_id, own.client_secret)));
+    }
+    if input.default_app {
+        app.store.delete("own_app", &key)?;
+    } else if let Some(own) = app.store.get::<OwnApp>("own_app", &key)? {
+        return Ok(Some((own.client_id, own.client_secret)));
+    }
+    crate::services::shared_app(app, c, issuer)
 }
 pub async fn authorize(
     State(app): State<App>,
@@ -576,6 +622,17 @@ pub async fn authorize(
     Json(input): Json<AuthorizeInput>,
 ) -> Result<Response> {
     let (c, access) = connections::resolve(&app, &a.account, &name, false).await?;
+    let (authorization_url, state) = begin(&app, &a, c, access, input).await?;
+    Ok(Json(json!({"data":{"authorization_url":authorization_url,"state":state}})).into_response())
+}
+/// Start signing a provider account in. Answers the page to open, and its state.
+pub async fn begin(
+    app: &App,
+    a: &Auth,
+    c: ConnectionRecord,
+    access: connections::Access,
+    input: AuthorizeInput,
+) -> Result<(String, String)> {
     if c.host_id.is_some() {
         return Err(failure(
             "configure_on_host",
@@ -586,11 +643,11 @@ pub async fn authorize(
         return Err(Error::denied());
     }
     let account = connections::execution_account(&c, a.uuid()).to_owned();
-    let account_epoch = epoch(&app, &c, &account)?;
+    let account_epoch = epoch(app, &c, &account)?;
     let endpoint = url::Url::parse(c.url.as_deref().ok_or_else(Error::internal)?)
         .map_err(|_| Error::bad("Invalid MCP URL."))?;
     // Only the initial unauthorized Bearer challenge chooses requested scopes.
-    let probe = client(&app, endpoint.as_str())
+    let probe = client(app, endpoint.as_str())
         .await?
         .get(endpoint.as_str())
         .send()
@@ -608,7 +665,7 @@ pub async fn authorize(
     };
     drop(probe);
     let resource = if let Some(resource_url) = &challenge.resource_metadata {
-        fetch(&app, resource_url).await?
+        fetch(app, resource_url).await?
     } else {
         let path = metadata_url(&endpoint, "oauth-protected-resource");
         let root = format!(
@@ -620,7 +677,7 @@ pub async fn authorize(
         } else {
             vec![path, root]
         };
-        match discover(&app, &urls).await {
+        match discover(app, &urls).await {
             // MCP before 2025-06-18: the server's own origin is its authorization server.
             Err(error) if error.1.code == "oauth_metadata_not_found" => json!({
                 "resource": endpoint.as_str(),
@@ -629,7 +686,10 @@ pub async fn authorize(
             found => found?,
         }
     };
-    let scope = selected_scope(&challenge, &resource)?;
+    let scope = match crate::services::scopes(app, &c)? {
+        Some(scope) => Some(scope),
+        None => selected_scope(&challenge, &resource)?,
+    };
     let resource_id = required(&resource, "resource")?;
     let resource_parsed = url::Url::parse(&resource_id).map_err(|_| {
         failure(
@@ -664,7 +724,7 @@ pub async fn authorize(
                 "This MCP did not advertise an OAuth authorization server.",
             )
         })?;
-    let metadata = authorization_metadata(&app, issuer).await?;
+    let metadata = authorization_metadata(app, issuer).await?;
     if !metadata
         .get("code_challenge_methods_supported")
         .and_then(Value::as_array)
@@ -677,19 +737,12 @@ pub async fn authorize(
     }
     let authorize_url = required(&metadata, "authorization_endpoint")?;
     let token_url = required(&metadata, "token_endpoint")?;
-    let _ = client(&app, &authorize_url).await?;
-    let _ = client(&app, &token_url).await?;
-    let (_, _, redirect) = public_endpoints(&app)?;
-    let configured = match input.client_id.filter(|id| !id.trim().is_empty()) {
-        Some(id) => Some((id, input.client_secret.filter(|s| !s.is_empty()))),
-        None => app
-            .config
-            .oauth_clients
-            .get(issuer.trim_end_matches('/'))
-            .map(|c| (c.client_id.clone(), c.client_secret.clone())),
-    }
-    .map(|(id, secret)| Client::confidential(id.trim().to_owned(), secret, &metadata));
-    let oauth_client = client_identifier(&app, configured, &metadata).await?;
+    let _ = client(app, &authorize_url).await?;
+    let _ = client(app, &token_url).await?;
+    let (_, _, redirect) = public_endpoints(app)?;
+    let configured = chosen_app(app, &c, &account, issuer, input)?
+        .map(|(id, secret)| Client::confidential(id, secret, &metadata));
+    let oauth_client = client_identifier(app, configured, &metadata).await?;
     let verifier = secret("");
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let state = secret("mpo_");
@@ -738,11 +791,10 @@ pub async fn authorize(
     if crate::organizations::is_group(&c.owner_uuid) {
         attempt
             .other
-            .insert("work_session".into(), json!(app.work_sessions.retain(&a)));
+            .insert("work_session".into(), json!(app.work_sessions.retain(a)));
     }
-    let (current, _) =
-        connections::resolve(&app, &a.account, &attempt.connection_id, false).await?;
-    if current.version != c.version || epoch(&app, &current, &account)? != account_epoch {
+    let (current, _) = connections::resolve(app, &a.account, &attempt.connection_id, false).await?;
+    if current.version != c.version || epoch(app, &current, &account)? != account_epoch {
         return Err(Error::denied());
     }
     app.store.put(
@@ -755,7 +807,13 @@ pub async fn authorize(
         &attempt,
         Some(0),
     )?;
-    Ok(Json(json!({"data":{"authorization_url":format!("{}/oauth/start?state={state}",app.config.public_url.trim_end_matches('/')),"state":state}})).into_response())
+    Ok((
+        format!(
+            "{}/oauth/start?state={state}",
+            app.config.public_url.trim_end_matches('/')
+        ),
+        state,
+    ))
 }
 #[derive(Deserialize)]
 pub struct OAuthQuery {
@@ -1553,6 +1611,7 @@ mod tests {
             Json(AuthorizeInput {
                 client_id: configured.map(str::to_owned),
                 client_secret: None,
+                default_app: configured == Some(""),
             }),
         )
         .await?;
@@ -1664,6 +1723,37 @@ mod tests {
             ]
         );
         assert!(discovery.registrations.lock().unwrap().is_empty());
+        server.abort();
+        provider_server.abort();
+    }
+    #[tokio::test]
+    async fn an_own_oauth_app_stays_until_its_owner_goes_back_to_ours() {
+        let (f, a, c, _provider, _origin, provider_server) = fixture().await;
+        let (app, discovery, origin, server) = discovery_fixture(&f.app, &c).await;
+        discovery.challenge("Bearer");
+        discovery.reply(
+            "/.well-known/oauth-authorization-server",
+            200,
+            metadata(&origin, &origin),
+        );
+        let own = |app: &App| {
+            let c = app.store.get("connection", &c.id).unwrap().unwrap();
+            connections::account_status(app, &c, &a.account)
+                .unwrap()
+                .own_app
+        };
+        for (given, used, kept) in [
+            (Some("mine"), "mine", true),
+            (None, "mine", true),
+            (
+                Some(""),
+                "https://configured.connect.example/oauth/client-metadata.json",
+                false,
+            ),
+        ] {
+            let attempt = authorize_fixture(&app, &a, given).await.unwrap();
+            assert_eq!((attempt.client.client_id.as_str(), own(&app)), (used, kept));
+        }
         server.abort();
         provider_server.abort();
     }

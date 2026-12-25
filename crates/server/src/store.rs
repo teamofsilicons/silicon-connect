@@ -445,6 +445,7 @@ impl Store {
                 "oauth_attempt",
                 "request",
                 "tools",
+                "own_app",
             ],
         )?;
         tx.execute(
