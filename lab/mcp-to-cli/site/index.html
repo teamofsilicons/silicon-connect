@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FCFCFC">
+<meta name="color-scheme" content="light">
+<title>MCP to CLI: how close can an MCP server get to a native command line?</title>
+<style>
+/* Look taken from accounts.teamofsilicons.com: same colours, type, buttons, cards and spacing. */
+@font-face{font-family:"Hanken Grotesk";font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/hanken-grotesk.woff2) format("woff2")}
+:root{
+  --bg:#fcfcfc;--ink:#1e1e1c;--body:#585858;--muted:#7d7d7d;--line:#eaeaea;--panel:#f2f2f2;--blue:#1f5cb1;
+  --serif:"GT Alpina Trial","GT Alpina Trial Light",serif;
+  --sans:"Hanken Grotesk","Hanken Grotesk Variable",sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,"JetBrains Mono",Menlo,Consolas,monospace;
+  --soft:linear-gradient(135deg,#f8f5ff,#fff7ef);
+  --card-shadow:0 10px 15px #14182838,0 1px .5px #1418280a;
+  --good:#2b7148;--warn:#8f560d;--bad:#b42318;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:24px;letter-spacing:-.16px;-webkit-font-smoothing:antialiased}
+a{color:var(--blue)}
+p{margin:0}
+code,pre{font-family:var(--mono)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.skip{position:absolute;left:-999px}.skip:focus{left:16px;top:8px;background:#fff;padding:6px 10px;border-radius:6px;z-index:9}
+
+/* nav */
+.nav{background:#fffdf9;display:flex;justify-content:space-between;align-items:center;height:56px;padding:10px 80px;position:sticky;top:0;z-index:5;border-bottom:1px solid #f3f3f3}
+.nav-left{display:flex;align-items:center;gap:40px;min-width:0}
+.logo{display:block;height:24px;flex:none}.logo img{width:167px;height:24px;display:block}
+.links{display:flex;align-items:center;min-width:0}
+.links a{color:#181818;white-space:nowrap;border-radius:200px;height:32px;padding:0 14px;font-size:14px;line-height:1.4;text-decoration:none;display:inline-flex;align-items:center}
+.links a:hover{background:#1818180f}
+.nav-note{font-size:12px;color:var(--muted);letter-spacing:-.12px;white-space:nowrap}
+
+/* buttons */
+.primary,.secondary{letter-spacing:-.14px;white-space:nowrap;border-radius:10px;display:inline-flex;justify-content:center;align-items:center;height:32px;padding:6px 14px;font-size:14px;font-weight:500;line-height:20px;text-decoration:none;transition:background .15s cubic-bezier(.215,.61,.355,1),transform .15s cubic-bezier(.215,.61,.355,1)}
+.primary{color:#fff;background-image:linear-gradient(#ffffff1f 0%,#fff0 50%),linear-gradient(#3070c4 0%,#1f5cb1 100%);border:1px solid #17468c;box-shadow:inset 0 -1px #184a9280,inset 0 -3px 6px #08206e2e,inset 0 1px #a9c6f58c,0 1px .5px #10369f1f,0 2px 2px #10369f29}
+.primary:hover{background-image:linear-gradient(#ffffff1f 0%,#fff0 50%),linear-gradient(#3c79c8 0%,#2c66b6 100%)}
+.secondary{color:var(--ink);background-image:linear-gradient(#fff 0%,#f7f7f8 100%);border:1px solid #00000017;box-shadow:inset 0 -1px #0000000f,0 1px .5px #00000008,0 2px 2px #0000000a}
+.secondary:hover{background-image:linear-gradient(#f5f5f5 0%,#ededee 100%)}
+.primary:active,.secondary:active{transform:scale(.99)}
+
+/* type */
+.eyebrow{color:var(--blue);letter-spacing:-.32px;text-transform:uppercase;font-size:16px;font-weight:600;line-height:1.15}
+h1,h2{font-family:var(--serif);font-weight:300;color:var(--ink);margin:0}
+h1{font-size:36px;line-height:44px;letter-spacing:-1.08px}
+h2{font-size:32px;line-height:40px;letter-spacing:-.32px}
+h3{font-size:20px;font-weight:500;line-height:1.3;letter-spacing:-.2px;margin:0;color:var(--ink)}
+.lede{color:var(--body);max-width:620px}
+.small{font-size:14px;line-height:1.4;letter-spacing:-.14px;color:var(--body)}
+.hint{font-size:12px;line-height:1.4;letter-spacing:-.12px;color:var(--muted)}
+strong{font-weight:600;color:var(--ink)}
+
+/* layout */
+section{padding:96px 96px 0}
+.head{display:flex;flex-direction:column;gap:16px;margin-bottom:48px}
+.split{display:flex;justify-content:space-between;align-items:flex-start;gap:96px}
+.split>.text{flex:none;width:576px;display:flex;flex-direction:column;gap:48px}
+.stage{flex:1;min-width:0;border-radius:20px;background:var(--soft);padding:48px 40px;display:flex;align-items:center;justify-content:center;min-height:560px;position:sticky;top:88px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.prose{display:flex;flex-direction:column;gap:16px;color:var(--body);max-width:760px}
+
+/* hero */
+.hero{padding:112px 96px 96px;position:relative;overflow:hidden}
+.hero .split{align-items:center}
+.hero .text{gap:40px}
+.hero .stage{position:static;min-height:0;padding:40px}
+.actions{display:flex;gap:12px;padding:2px}
+
+/* cards */
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:20px;display:flex;flex-direction:column;gap:12px}
+.card.lift{box-shadow:var(--card-shadow)}
+.card-title{color:#0b0b0b;font-size:16px;font-weight:500;line-height:1.4}
+.stat{font-family:var(--serif);font-weight:300;font-size:36px;line-height:44px;letter-spacing:-1.08px;color:var(--ink)}
+.tag{display:inline-flex;align-items:center;height:24px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:#fff;font-size:12px;font-weight:500;letter-spacing:-.12px;white-space:nowrap}
+.tag.good{color:var(--good)}.tag.warn{color:var(--warn)}.tag.bad{color:var(--bad)}
+ul.rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+ul.rows li{border-top:1px solid var(--line);padding:10px 0;font-size:14px;line-height:1.4;letter-spacing:-.14px;color:var(--body)}
+ul.rows li b{display:block;font-weight:500;color:#0b0b0b}
+
+/* terminal */
+.term{width:100%;max-width:640px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:var(--card-shadow);overflow:hidden}
+.term-bar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);letter-spacing:-.12px}
+.term pre{margin:0;padding:16px;font-size:12px;line-height:1.55;letter-spacing:0;color:#0b0b0b;overflow-x:auto;white-space:pre}
+.c{color:var(--muted)}.p{color:#584cad;font-weight:600}.k{color:#006184}.s{color:#006b2e}.e{color:var(--bad)}
+p code,li code,td code{font-size:.86em;background:var(--panel);border-radius:4px;padding:1px 5px;color:#0b0b0b;letter-spacing:0}
+
+/* steps (same pattern as the Accounts "How it works" list) */
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.step{width:100%;color:inherit;font:inherit;letter-spacing:inherit;text-align:left;cursor:pointer;background:0 0;border:0;border-radius:12px;display:flex;align-items:flex-start;gap:20px;padding:20px}
+.step .num{color:#666;flex:none;font-size:14px;font-weight:500;line-height:1.9;letter-spacing:-.14px}
+.step .txt{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+.step .title{font-size:20px;font-weight:500;line-height:1.3;letter-spacing:-.2px;color:var(--body)}
+.step .more{display:none;color:var(--body)}
+.step[aria-current]{background:var(--panel)}
+.step[aria-current] .num{color:var(--blue)}
+.step[aria-current] .title{color:var(--ink)}
+.step[aria-current] .more{display:block}
+.pane{display:none;width:100%;justify-content:center}#panes .term pre{font-size:11.5px}.pane.on{display:flex}
+
+/* tables */
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.4;letter-spacing:-.14px}
+th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;letter-spacing:-.12px;padding:10px 16px;white-space:nowrap;background:#fff}
+td{border-top:1px solid var(--line);padding:12px 16px;vertical-align:top;color:var(--body)}
+td:first-child{color:#0b0b0b;font-weight:500}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td a{color:#0b0b0b}
+tfoot td{font-weight:500;color:#0b0b0b}
+
+.seq{display:flex;flex-direction:column;gap:8px;width:100%}
+.msg{display:flex;align-items:center;gap:10px;font-size:13px;letter-spacing:-.13px}
+.msg code{font-size:12px;background:var(--panel);border-radius:4px;padding:2px 6px}
+.msg .dir{flex:none;width:64px;font-size:12px;color:var(--muted)}
+.band{margin-top:96px;background:var(--soft);padding:72px 96px}
+footer{padding:64px 96px 48px;color:var(--muted);font-size:12px;line-height:1.5;letter-spacing:-.12px}
+ol.sources{margin:0;padding-left:18px;columns:2;column-gap:48px;font-size:13px;line-height:1.5;color:var(--body)}
+ol.sources li{break-inside:avoid;margin-bottom:6px}
+
+@media (max-width:1180px){
+  .split{flex-direction:column;align-items:stretch;gap:32px}.split>.text{width:auto}
+  .stage{position:static;min-height:0;padding:24px}
+  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:1fr}
+  .step .more{display:block}
+  .nav-note{display:none}
+}
+@media (max-width:900px){
+  .nav{padding-inline:20px}.links{display:none}
+  section,.hero{padding:64px 20px 0}.hero{padding-bottom:48px}.band{padding:48px 20px;margin-top:64px}footer{padding:48px 20px}
+  .g2,.g4{grid-template-columns:1fr}ol.sources{columns:1}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.primary,.secondary{transition:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="nav-left">
+    <a class="logo" href="https://teamofsilicons.com" aria-label="Team of Silicons"><img src="brand/tos-logo.svg" alt="" width="167" height="24"></a>
+    <nav class="links" aria-label="Sections">
+      <a href="#answer">Answer</a>
+      <a href="#mcp">How MCP works</a>
+      <a href="#convert">The conversion</a>
+      <a href="#prior">Prior art</a>
+      <a href="#evidence">Evidence</a>
+      <a href="#limits">Limits</a>
+      <a href="#prototype">Prototype</a>
+      <a href="#plan">Plan</a>
+    </nav>
+  </div>
+  <span class="nav-note">Internal research · 11 December 2026</span>
+</header>
+
+<main id="main" class="hero">
+  <div class="split">
+    <div class="text">
+      <div class="head" style="margin:0">
+        <p class="eyebrow">MCP to CLI</p>
+        <h1>Any MCP server can become a command-line tool. Mechanically it matches a native one. The gap that remains is design, not protocol.</h1>
+      </div>
+      <p class="lede">An MCP server already publishes everything a command line needs: the name of each action, what it does, and the exact inputs it takes. This page explains how the conversion works, who has built it, how well it performed for them, and where it stops. It also includes a working converter, built and tested for this research against six live servers.</p>
+      <div class="actions">
+        <a class="primary" href="#prototype">See the working prototype</a>
+        <a class="secondary" href="#evidence">Read the evidence</a>
+      </div>
+    </div>
+    <div class="stage" aria-label="Real terminal session from the prototype">
+      <div class="term">
+        <div class="term-bar"><span>Real session, 11 Dec 2026</span><span>output trimmed where marked …</span></div>
+<pre><span class="p">$</span> tap add deepwiki https://mcp.deepwiki.com/mcp
+deepwiki: 3 commands from DeepWiki (stateless MCP)
+
+  ask-wiki-question    Ask any question about a GitHub repo…
+  read-wiki-contents   View documentation about a GitHub repo…
+  read-wiki-structure  Get a list of documentation topics…
+
+<span class="p">$</span> deepwiki read-wiki-structure <span class="k">--repo-name</span> <span class="s">facebook/react</span>
+Available pages for facebook/react:
+
+- 1 React Repository Overview
+  - 1.1 Repository Structure and Packages
+  …
+
+<span class="p">$</span> deepwiki read-wiki-structure
+<span class="e">error: missing required --repo-name</span>
+Usage: deepwiki read-wiki-structure --repo-name &lt;string&gt;
+<span class="c"># exit code 2, and no network call was made</span></pre>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ───────────── short answer ───────────── -->
+<section id="answer">
+  <div class="head">
+    <p class="eyebrow">The short answer</p>
+    <h2>Yes, for almost everything. Three things do not come for free.</h2>
+    <p class="lede">These four numbers come from the prototype on this page, measured first-hand. Everything else on the page cites its source.</p>
+  </div>
+  <div class="grid g4">
+    <div class="card"><p class="stat">6 of 6</p><p class="card-title">live servers converted</p><p class="small">DeepWiki, Context7, Microsoft Learn, AWS Knowledge, Hugging Face and Cloudflare Docs. Each took one command and no hand-written code.</p></div>
+    <div class="card"><p class="stat">93% less</p><p class="card-title">to read before the first call</p><p class="small">The six tool lists total about 10,160 tokens as MCP definitions. The six command indexes total about 730. Estimated at four characters per token.</p></div>
+    <div class="card"><p class="stat">1 message</p><p class="card-title">per call on current servers</p><p class="small">Five of the six servers already run the stateless 2026 version of MCP, where a call is a single request with no handshake.</p></div>
+    <div class="card"><p class="stat">40 ms</p><p class="card-title">of local overhead</p><p class="small">Help and input checks use a cached tool list and never touch the network. A real remote call took about one second, almost all of it the server.</p></div>
+  </div>
+
+  <div class="grid g3" style="margin-top:16px">
+    <div class="card">
+      <span class="tag good">Converts fully</span>
+      <p class="small">Tools, their inputs, structured results, errors, resources, prompts, progress, cancelling, paging and long-running jobs. A generated command can check inputs, print help and return exit codes exactly as a native program does.</p>
+    </div>
+    <div class="card">
+      <span class="tag warn">Needs a workaround</span>
+      <p class="small">First sign-in to a protected server, questions a server asks halfway through a call, deeply nested inputs, live subscriptions, and older servers that keep state in a running process.</p>
+    </div>
+    <div class="card">
+      <span class="tag bad">Not the same as native</span>
+      <p class="small">Models already know <code>gh</code> and <code>aws</code>; they must learn a generated command from its help. A generated command copies the server's actions one-to-one and has no task-level shortcuts. And a plain command skips the approval prompts and call records that an MCP client keeps.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── how MCP works ───────────── -->
+<section id="mcp">
+  <div class="head">
+    <p class="eyebrow">How MCP works</p>
+    <h2>A server lists what it can do. A client sends a request to do it.</h2>
+    <p class="lede">The Model Context Protocol is a small set of JSON messages. Once you see them, the conversion to a command line is easy to follow.</p>
+  </div>
+  <div class="grid g3">
+    <div class="card">
+      <p class="card-title">Two sides</p>
+      <p class="small">A <strong>server</strong> wraps a product such as Linear or GitHub. A <strong>client</strong> is whatever talks to it, normally an AI app. They exchange JSON-RPC messages: a request names a method and carries parameters; a response carries a result or an error.</p>
+    </div>
+    <div class="card">
+      <p class="card-title">Three things a server offers</p>
+      <ul class="rows">
+        <li><b>Tools</b>Actions with a name, a description and a JSON Schema for their inputs. This is the part that matters most.</li>
+        <li><b>Resources</b>Readable items addressed by a URI, such as a file or a record.</li>
+        <li><b>Prompts</b>Reusable message templates with named arguments.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <p class="card-title">Two ways to connect</p>
+      <ul class="rows">
+        <li><b>Local (stdio)</b>The client starts the server as a program and they exchange one JSON message per line.</li>
+        <li><b>Remote (Streamable HTTP)</b>The client sends each message as an HTTP POST. The reply is JSON, or a stream when the server reports progress.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card">
+      <span class="tag">Until version 2025-11-25</span>
+      <p class="card-title">Handshake first, then a session</p>
+      <div class="seq">
+        <div class="msg"><span class="dir">client →</span><code>initialize</code><span class="small">agree on a version</span></div>
+        <div class="msg"><span class="dir">client →</span><code>notifications/initialized</code></div>
+        <div class="msg"><span class="dir">client →</span><code>tools/call</code><span class="small">with a session id on every request</span></div>
+      </div>
+      <p class="small">Three messages before any work, and a session the server must remember. This suited long-lived apps and was awkward for a command that runs once and exits.</p>
+    </div>
+    <div class="card">
+      <span class="tag good">Since version 2026-07-28 (current)</span>
+      <p class="card-title">Every request stands alone</p>
+      <div class="seq">
+        <div class="msg"><span class="dir">client →</span><code>tools/call</code><span class="small">version and client details travel inside the request</span></div>
+      </div>
+      <p class="small">No handshake and no session. A server never sends requests of its own. An optional <code>server/discover</code> call reports what a server supports. This change makes a run-once command a first-class MCP client, and it is the main reason the conversion is now simple.</p>
+    </div>
+  </div>
+  <p class="hint" style="margin-top:12px">Checked against the specification pages for 2026-07-28 and against a live reply from DeepWiki. Older servers still exist: one of the six tested here uses the handshake.</p>
+</section>
+
+<!-- ───────────── the conversion ───────────── -->
+<section id="convert">
+  <div class="split">
+    <div class="text">
+      <div class="head" style="margin:0">
+        <p class="eyebrow">How the conversion works</p>
+        <h2>Five steps turn a tool list into a command.</h2>
+        <p class="lede">Every project in this field follows the same steps. They differ in when they do them and how much polish they add. The examples on the right are real output from the prototype.</p>
+      </div>
+      <ol class="steps" id="steps">
+        <li><button class="step" type="button" aria-current="step"><span class="num">01</span><span class="txt"><span class="title">Ask the server what it offers</span><span class="more">Call <code>tools/list</code> once and save the answer on disk. Each tool arrives with a name, a description and a schema for its inputs.</span></span></button></li>
+        <li><button class="step" type="button"><span class="num">02</span><span class="txt"><span class="title">Turn each tool into a command</span><span class="more"><code>read_wiki_structure</code> becomes <code>read-wiki-structure</code>. A prefix shared by every tool is dropped. The first sentence of each description becomes the one-line summary.</span></span></button></li>
+        <li><button class="step" type="button"><span class="num">03</span><span class="txt"><span class="title">Turn each input into a flag</span><span class="more">Text and numbers become <code>--flag value</code>. Yes-or-no inputs become <code>--flag</code> and <code>--no-flag</code>. Fixed choices are listed. Lists repeat the flag. Anything nested takes JSON.</span></span></button></li>
+        <li><button class="step" type="button"><span class="num">04</span><span class="txt"><span class="title">Send one message</span><span class="more">The flags are packed back into the JSON the server expects and sent as a single <code>tools/call</code> request.</span></span></button></li>
+        <li><button class="step" type="button"><span class="num">05</span><span class="txt"><span class="title">Answer like a normal program</span><span class="more">Text goes to standard output, structured data comes with <code>--json</code>, files are saved and their path printed, and the exit code says what happened.</span></span></button></li>
+      </ol>
+    </div>
+
+    <div class="stage" id="panes">
+      <div class="pane on"><div class="term"><div class="term-bar"><span>What DeepWiki sends for one tool</span><span>tools/list</span></div>
+<pre>{
+  <span class="k">"name"</span>: <span class="s">"read_wiki_structure"</span>,
+  <span class="k">"title"</span>: <span class="s">"Read Wiki Structure"</span>,
+  <span class="k">"description"</span>: <span class="s">"Get a list of documentation topics
+                  for a GitHub repository."</span>,
+  <span class="k">"inputSchema"</span>: {
+    <span class="k">"type"</span>: <span class="s">"object"</span>,
+    <span class="k">"properties"</span>: {
+      <span class="k">"repoName"</span>: {
+        <span class="k">"type"</span>: <span class="s">"string"</span>,
+        <span class="k">"description"</span>: <span class="s">"GitHub repository in owner/repo
+                        format (e.g. \"facebook/react\")."</span>
+      }
+    },
+    <span class="k">"required"</span>: [<span class="s">"repoName"</span>]
+  }
+}</pre></div></div>
+
+      <div class="pane"><div class="term"><div class="term-bar"><span>The command index</span><span>read from disk, no network</span></div>
+<pre><span class="p">$</span> awsdocs --help
+awsdocs: 5 commands from AWSKnowledgeMCP (handshake MCP)
+
+  read-documentation         Fetch full AWS doc pages as markdown.
+  search-documentation       AWS docs search.
+  list-regions               Retrieve a list of all AWS regions.
+  get-regional-availability  AWS resource availability per region.
+  retrieve-skill             Retrieve an AWS skill (workflows, …
+
+awsdocs &lt;command&gt; --help    flags for one command
+awsdocs &lt;command&gt; --json    machine-readable result</pre></div></div>
+
+      <div class="pane"><div class="term"><div class="term-bar"><span>Flags built from the schema</span><span>description trimmed …</span></div>
+<pre><span class="p">$</span> awsdocs search-documentation --help
+Usage: awsdocs search-documentation <span class="k">--search-phrase</span> &lt;string&gt;
+       [<span class="k">--limit</span> &lt;integer&gt;] [<span class="k">--topics</span> &lt;string...&gt;]
+
+AWS docs search. …
+
+Flags:
+  --search-phrase &lt;string&gt;  required. Keywords; preserve exact
+                            error strings …
+  --limit &lt;integer&gt;         Maximum number of results …
+  --topics &lt;string...&gt;      Up to 3 from: reference_documentation,
+                            troubleshooting, cdk_docs, …
+  --json                    print the structured result as JSON
+  --args &lt;json|-&gt;           all inputs as one JSON object
+
+Server hints: read-only</pre></div></div>
+
+      <div class="pane"><div class="term"><div class="term-bar"><span>What actually goes over the wire</span><span>stateless MCP</span></div>
+<pre>POST /mcp HTTP/1.1
+Host: mcp.deepwiki.com
+Content-Type: application/json
+Accept: application/json, text/event-stream
+<span class="k">MCP-Protocol-Version</span>: 2026-07-28
+<span class="k">Mcp-Method</span>: tools/call
+<span class="k">Mcp-Name</span>: read_wiki_structure
+
+{ <span class="k">"jsonrpc"</span>: <span class="s">"2.0"</span>, <span class="k">"id"</span>: 1, <span class="k">"method"</span>: <span class="s">"tools/call"</span>,
+  <span class="k">"params"</span>: {
+    <span class="k">"name"</span>: <span class="s">"read_wiki_structure"</span>,
+    <span class="k">"arguments"</span>: { <span class="k">"repoName"</span>: <span class="s">"facebook/react"</span> },
+    <span class="k">"_meta"</span>: {
+      <span class="k">"io.modelcontextprotocol/protocolVersion"</span>: <span class="s">"2026-07-28"</span>,
+      <span class="k">"io.modelcontextprotocol/clientInfo"</span>:
+        { <span class="k">"name"</span>: <span class="s">"tap"</span>, <span class="k">"version"</span>: <span class="s">"0.1.0"</span> },
+      <span class="k">"io.modelcontextprotocol/clientCapabilities"</span>: {}
+    } } }</pre></div></div>
+
+      <div class="pane"><div class="term"><div class="term-bar"><span>Results and exit codes</span><span>real output</span></div>
+<pre><span class="p">$</span> deepwiki read-wiki-structure --repo-name facebook/react
+Available pages for facebook/react: …
+<span class="c"># exit 0: it worked</span>
+
+<span class="p">$</span> deepwiki read-wiki-structure --repo facebook/react
+<span class="e">error: unknown flag --repo. This command takes: --repo-name</span>
+<span class="c"># exit 2: the command line was wrong, nothing was sent</span>
+
+<span class="c"># exit 1: the tool itself reported an error (on stderr)</span>
+<span class="c"># exit 3: the server was unreachable or refused the call</span>
+
+<span class="p">$</span> context7 resolve-library-id --library-name react \
+    --query hooks | head -3
+Available Libraries:
+
+- Title: React</pre></div></div>
+    </div>
+  </div>
+
+  <div class="table-wrap" style="margin-top:48px">
+    <table>
+      <thead><tr><th>In MCP</th><th>On the command line</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Server</td><td>A program on PATH, for example <code>deepwiki</code></td><td>A two-line launcher file is enough. Some projects compile a real binary.</td></tr>
+        <tr><td>Tool</td><td>A subcommand</td><td>Names are converted to lowercase with dashes.</td></tr>
+        <tr><td>Tool description</td><td><code>--help</code> text</td><td>Quality depends entirely on what the server author wrote.</td></tr>
+        <tr><td>Input schema</td><td>Typed flags, checked before sending</td><td>Required, type and allowed-value mistakes fail locally with a clear message.</td></tr>
+        <tr><td>Nested object input</td><td>A JSON value, or <code>--args</code> for the whole input</td><td>Every project falls back to JSON here. This is the weakest point of the mapping.</td></tr>
+        <tr><td>Text result</td><td>Standard output</td><td>Works with pipes, <code>grep</code>, <code>head</code> and files.</td></tr>
+        <tr><td>Structured result</td><td><code>--json</code></td><td>Works with <code>jq</code>.</td></tr>
+        <tr><td>Image or file result</td><td>Saved to a file; the path is printed</td><td>Most projects print base64 instead, which is of little use in a shell.</td></tr>
+        <tr><td>Error flag on a result</td><td>Standard error and a non-zero exit code</td><td></td></tr>
+        <tr><td>Progress and log messages</td><td>Standard error</td><td>They stay out of piped output.</td></tr>
+        <tr><td>Read-only and destructive hints</td><td>Shown in help</td><td>Could also require a <code>--yes</code> flag for destructive actions.</td></tr>
+        <tr><td>Resources and prompts</td><td>Extra subcommands</td><td>The prototype uses <code>:resources</code>, <code>:read</code>, <code>:prompts</code> and <code>:prompt</code>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ───────────── prior art ───────────── -->
+<section id="prior">
+  <div class="head">
+    <p class="eyebrow">Prior art</p>
+    <h2>At least a dozen projects do this. They fall into three families.</h2>
+    <p class="lede">Star counts and dates were read from GitHub on 11 December 2026. Features are what each project's own documentation says; none of these projects was installed or run for this research.</p>
+  </div>
+  <div class="grid g3" style="margin-bottom:16px">
+    <div class="card"><p class="card-title">Runtime wrappers</p><p class="small">One general program reads the tool list when you call it, often from a cache, and builds the command on the spot. Nothing to rebuild when the server changes. Most projects are here.</p></div>
+    <div class="card"><p class="card-title">Generated programs</p><p class="small">A generator writes source code or compiles a binary for one server, with the tool list baked in. It starts fastest and ships as one file, but goes stale when the server changes.</p></div>
+    <div class="card"><p class="card-title">Code mode (not a CLI)</p><p class="small">The tools are presented to the model as a code library and the model writes a short script that calls them. It solves the same context problem a different way and needs a sandbox to run the script.</p></div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Project</th><th>Family</th><th class="n">Stars</th><th>How inputs are passed</th><th>What stands out</th><th>Known limits</th></tr></thead>
+      <tbody>
+        <tr><td><a href="https://github.com/openclaw/mcporter">mcporter</a><br><span class="hint">TypeScript</span></td><td>Runtime and generated</td><td class="n">5,162</td><td>Flags, <code>key=value</code>, or a function-call form that accepts nested values</td><td>The most complete. Can compile a per-server binary. Sign-in with an encrypted token store. All transports. A background process keeps stateful servers alive.</td><td>Open bugs in the background process. Its docs state that generated commands lose the client's approval prompts and call records.</td></tr>
+        <tr><td><a href="https://github.com/knowsuchagency/mcp2cli">mcp2cli</a><br><span class="hint">Python</span></td><td>Runtime, cached for an hour</td><td class="n">2,453</td><td>A subcommand and flags per tool; whole input as JSON</td><td>Installs a launcher on PATH. Also converts OpenAPI and GraphQL. Sign-in, including a flow for machines without a browser.</td><td>Tools only. Its 96 to 99% token saving is self-reported.</td></tr>
+        <tr><td><a href="https://github.com/apify/mcpc">mcpc</a><br><span class="hint">TypeScript</span></td><td>Runtime, named sessions</td><td class="n">1,133</td><td><code>key:=value</code> pairs; no per-tool flags</td><td>Widest protocol coverage: prompts, resources, long-running jobs, skills. Sign-in for unattended agents. Can keep tokens away from a sandboxed agent.</td><td>A general client, so less like a native command. No answers to mid-call questions yet.</td></tr>
+        <tr><td><a href="https://github.com/thellimist/clihub">clihub</a><br><span class="hint">Go</span></td><td>Generated binary</td><td class="n">671</td><td>Typed flags, or the whole input as JSON</td><td>The only true single-file binary (about 6.5 MB) with its own sign-in subcommand.</td><td>No changes since March 2026. Tools only.</td></tr>
+        <tr><td><a href="https://github.com/PrefectHQ/fastmcp">FastMCP generate-cli</a><br><span class="hint">Python</span></td><td>Generated script</td><td class="n">28,944<br><span class="hint">whole framework</span></td><td>Simple types as flags, lists as repeated flags, nested values as JSON</td><td>The clearest written rules for the mapping. Also writes a skill file for agents.</td><td>Needs Python and the framework installed. Reconnects on every call.</td></tr>
+        <tr><td><a href="https://github.com/modelcontextprotocol/inspector">MCP Inspector CLI</a><br><span class="hint">official</span></td><td>Runtime</td><td class="n">11,468</td><td><code>--tool-arg key=value</code>, typed from the schema</td><td>Maintained by the MCP project. A newer experimental mode connects once and runs many commands.</td><td>A testing tool. Commands are long and generic.</td></tr>
+        <tr><td><a href="https://github.com/lydakis/mcpx">mcpx</a><br><span class="hint">Go</span></td><td>Runtime</td><td class="n">56</td><td>Flags from the schema; nested values as JSON</td><td>Launchers, shell completion and exit codes together. When a server asks a question mid-call, it exits and can be resumed with the answer.</td><td>Small project.</td></tr>
+        <tr><td><a href="https://github.com/mcp2cli/source-code">mcp2cli (Rust)</a></td><td>Runtime, single binary</td><td class="n">17</td><td>Flags; lists as <code>a,b</code>; nested values as JSON</td><td>The most native design on paper: aliases make each server its own program, and dotted tool names become nested subcommands.</td><td>Unproven at this size.</td></tr>
+        <tr><td><a href="https://github.com/philschmid/mcp-cli">mcp-cli</a>, <a href="https://github.com/f/mcptools">mcptools</a>, <a href="https://github.com/mcpshim/mcpshim">mcpshim</a></td><td>Runtime</td><td class="n">1,299 · 1,637 · 67</td><td>Mostly one JSON argument</td><td>Simple and dependable for scripts.</td><td>The agent must write JSON by hand, so they feel least like a native command.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card">
+      <p class="card-title">The same idea, outside a command line</p>
+      <ul class="rows">
+        <li><b><a href="https://blog.cloudflare.com/code-mode-mcp/">Cloudflare Code Mode</a></b>More than 2,500 API endpoints offered through two tools, search and execute, in about 1,000 tokens instead of about 1.17 million.</li>
+        <li><b><a href="https://www.anthropic.com/engineering/code-execution-with-mcp">Anthropic, code execution with MCP</a></b>Servers shown as a folder of code files. One worked example went from 150,000 tokens to 2,000. It is an illustration, not a benchmark.</li>
+        <li><b><a href="https://code.claude.com/docs/en/mcp">Claude Code tool search</a></b>On by default: only tool names load at the start and full definitions load when needed. This removes much of the cost that pushed people toward CLIs.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <p class="card-title">The closest thing to a "native" generated CLI</p>
+      <ul class="rows">
+        <li><b><a href="https://github.com/googleworkspace/cli">Google Workspace CLI (gws)</a>, 32,732 stars</b>Builds its commands at run time from Google's API descriptions, not from MCP. To make it good for agents, the authors added hand-written helper commands and more than 100 skill files on top.</li>
+        <li><b>What that tells us</b>Generation gets you a complete and correct command. The parts people praise in a good CLI were added by hand afterwards.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <p class="card-title">What no project has solved well</p>
+    <div class="grid g3">
+      <ul class="rows">
+        <li><b>Nested inputs</b>Everyone falls back to a JSON string. Quoting mistakes are a recurring failure.</li>
+        <li><b>Servers that change</b>Generated programs keep an old tool list until rebuilt. Runtime tools rely on a timer.</li>
+        <li><b>Questions without a person</b>When a server asks something mid-call, most tools decline. Only one small project can exit and resume.</li>
+      </ul>
+      <ul class="rows">
+        <li><b>Background processes</b>Keeping stateful servers alive has open lifecycle bugs in three projects.</li>
+        <li><b>Files and images</b>Only two projects save binary results to disk.</li>
+        <li><b>Tab completion of values</b>MCP can suggest values; nobody connects that to the shell.</li>
+      </ul>
+      <ul class="rows">
+        <li><b>Approval and records</b>A command skips the client's approval prompts. One 13-star project addresses it.</li>
+        <li><b>Independent proof</b>Every token-saving figure for a wrapper is self-reported or modelled.</li>
+        <li><b>Prompts</b>The two leading generators leave them out.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── evidence ───────────── -->
+<section id="evidence">
+  <div class="head">
+    <p class="eyebrow">How well it worked for them</p>
+    <h2>Success is about equal. Cost and speed depend on the task and the setup.</h2>
+    <p class="lede">These are the published measurements found. Most cover one service with a handful of runs, and several come from vendors, so read each ratio as a direction and check a figure against its source before quoting it elsewhere.</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Study</th><th>What was compared</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td><a href="https://labs.scale.com/blog/mcp-vs-cli">Scale Labs</a><br><span class="hint">July 2026 · most relevant</span></td><td>A CLI generated from the MCP tool list against the MCP itself. 50 long tasks, 113 to 140 tools.</td><td>The CLI helped weaker models find information. On the strongest models the gap almost disappeared. The CLI needed two to three times as many turns (42 against 16) and 20 to 40% more time. Which one cost less depended on the agent software.</td></tr>
+        <tr><td><a href="https://arize.com/blog/mcp-vs-cli-skills/">Arize</a><br><span class="hint">May 2026</span></td><td>500 trials on 25 GitHub tasks.</td><td>Equal correctness (0.83 to 0.85). On multi-step analysis MCP cost more than six times as much and took about five times as long. A 341-line skill file beat a 2,187-line one.</td></tr>
+        <tr><td><a href="https://openrouter.ai/blog/insights/mcp-vs-cli-vs-skills/">OpenRouter</a><br><span class="hint">November 2026</span></td><td>One GitHub task, four models. Input tokens on one model.</td><td>CLI 1,421. Skill 3,315. MCP with 46 tools 59,417; with tool search 30,334; with two tools and capped results 5,357. Result size mattered more than definition size.</td></tr>
+        <tr><td><a href="https://www.scalekit.com/blog/mcp-vs-cli-use">Scalekit</a><br><span class="hint">March 2026</span></td><td><code>gh</code> against the GitHub MCP server (43 tools), 75 runs.</td><td>MCP used 4 to 32 times the tokens. Its lower success rate (72%) was entirely network timeouts, not protocol faults.</td></tr>
+        <tr><td><a href="https://mariozechner.at/posts/2025-08-15-mcp-vs-cli/">Mario Zechner</a><br><span class="hint">August 2025</span></td><td>His own MCP and CLI for the same job, 120 runs.</td><td>Both reached 100%. Cost was nearly the same. His conclusion: how well the tool is designed matters more than which protocol carries it.</td></tr>
+        <tr><td><a href="https://dev.to/webramos/mcp-vs-cli-for-ai-agents-a-real-aws-benchmark-and-why-the-popular-narrative-asks-the-wrong-4h8">Ramos, AWS</a><br><span class="hint">2026</span></td><td>AWS tasks through MCP and through the CLI.</td><td>A tuned CLI used 43 to 60% fewer input tokens at equal success. The untuned CLI was far worse (36 calls, half failing) until he added context and batching. MCP was faster on four of five tasks.</td></tr>
+        <tr><td><a href="https://dev.to/tobrun/i-benchmarked-how-claude-code-consumes-apis-mcp-won-and-it-wasnt-close-4k1">Van Nuland</a><br><span class="hint">2026</span></td><td>MCP against a minimal CLI and a generated client, 36 runs.</td><td>MCP won: two turns and $0.03. The minimal CLI cost about twice as much, the generated client about four times.</td></tr>
+        <tr><td><a href="https://www.anthropic.com/engineering/advanced-tool-use">Anthropic</a><br><span class="hint">November 2025</span></td><td>Loading all tool definitions against loading them on demand.</td><td>About 77,000 tokens up front fell to about 8,700, and accuracy rose. Vendor's internal tests.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid g2" style="margin-top:16px">
+    <div class="card">
+      <span class="tag good">Established by several independent measurements</span>
+      <ul class="rows">
+        <li>Loading every MCP tool definition up front costs roughly 15,000 to 60,000 tokens for a large server. A CLI costs almost nothing until used.</li>
+        <li>Loading definitions on demand, offering fewer tools and capping result size remove most of that gap from the MCP side.</li>
+        <li>On strong models, task success is about the same either way.</li>
+        <li>A CLI wins when work is chained across steps or output is large. MCP wins on turn count and speed for single calls.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <span class="tag warn">Still opinion, or not measured</span>
+      <ul class="rows">
+        <li>That a CLI is better in general. Two of the studies above show the opposite.</li>
+        <li>That MCP is less reliable. The one figure behind it was network timeouts.</li>
+        <li>The 98.7% and 99.9% savings. They are best-case examples.</li>
+        <li><b>Is a generated CLI as good as a hand-written one?</b>Nobody has published that comparison for the same service. Scale Labs' study of a generated CLI against MCP is the closest evidence there is.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── limits ───────────── -->
+<section id="limits">
+  <div class="head">
+    <p class="eyebrow">How far it can go</p>
+    <h2>Everything MCP can do today, and whether a command line can carry it.</h2>
+    <p class="lede">Read from the current specification (2026-07-28) and its extensions. "A command line" here means a program an agent runs once from a shell, with nobody at the keyboard.</p>
+  </div>
+  <div class="grid g3">
+    <div class="card">
+      <span class="tag good">Carries over cleanly</span>
+      <ul class="rows">
+        <li><b>Tools</b>Listing, calling, structured results, error flags, safety hints.</li>
+        <li><b>Resources and prompts</b>List and read; print the messages.</li>
+        <li><b>Progress, logs, cancelling</b>Standard error, and Ctrl-C.</li>
+        <li><b>Paging and caching</b>A cursor flag; a cache on disk with the server's own expiry time.</li>
+        <li><b>Long-running jobs</b>Start, get an id back, check on it later. A good fit for separate commands.</li>
+        <li><b>Sign-in for unattended agents</b>The client-credentials extension needs no browser. The best fit for Silicons.</li>
+        <li><b>Skills and server cards</b>Plain downloads.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <span class="tag warn">Carries over with a workaround</span>
+      <ul class="rows">
+        <li><b>A question halfway through a call</b>The server can reply "I need more input". The command exits with a special code and prints the question; the agent runs it again with the answer. The stateless design makes this possible.</li>
+        <li><b>First sign-in with OAuth</b>Needs a browser once. After that, saved and refreshed tokens work unattended.</li>
+        <li><b>Subscriptions and change notices</b>A command that stays open and prints one line per event, or simply checking again later.</li>
+        <li><b>Older stateful local servers</b>Need a background process to keep them running between calls.</li>
+        <li><b>Asking the client's model for text</b>Only if the command has a model key of its own. This feature is being retired.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <span class="tag bad">Does not carry over</span>
+      <ul class="rows">
+        <li><b>"Open this link to continue"</b>Needs a person and a browser. A command can only print the link.</li>
+        <li><b>Interactive app screens</b>MCP Apps render HTML inside the client. A shell has nowhere to show them; the text result still works.</li>
+        <li><b>Push events to a web address</b>Needs a server that is always listening.</li>
+        <li><b>The client's approval prompts and call records</b>Not part of the protocol, but lost all the same. A command runs with whatever access it was given. This must be rebuilt deliberately.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="prose" style="margin-top:32px">
+    <p><strong>The honest summary.</strong> The protocol is not the limit. With the stateless version of MCP, a command can do everything a tool-calling client can do except show a screen or stop to talk to a person. The distance to a well-made native CLI is in four places a tool list cannot supply: names a model already knows, commands shaped around tasks instead of single API actions, control over how much output comes back, and guidance on which command to use when.</p>
+    <p>Each of those can be added on top of a generated command. That is what the best results in the evidence did: a short skill file, a few hand-written shortcuts, and limits on output.</p>
+  </div>
+</section>
+
+<!-- ───────────── prototype ───────────── -->
+<section id="prototype">
+  <div class="head">
+    <p class="eyebrow">Built for this research</p>
+    <h2>A working converter in one file.</h2>
+    <p class="lede"><code>tap</code> is a working name. It is 429 lines of JavaScript with no dependencies. One command registers a server; after that the server is a program on PATH with help, checked flags, plain output and exit codes.</p>
+  </div>
+
+  <div class="split">
+    <div class="text" style="gap:16px">
+      <div class="card">
+        <p class="card-title">What it does</p>
+        <ul class="rows">
+          <li><b>Speaks both versions of MCP</b>It probes a server once, as the specification advises, and remembers whether it is stateless or needs the handshake.</li>
+          <li><b>Never connects just to show help</b>The tool list is saved when the server is added. Help and input checks run from disk in about 40 ms.</li>
+          <li><b>Catches mistakes before sending</b>Missing inputs, wrong types, values outside the allowed set and unknown flags fail locally and name the valid flags.</li>
+          <li><b>Reuses sessions on older servers</b>A handshake server is called directly with its saved session. If the session has expired it reconnects once, and it never sends the same tool call twice.</li>
+          <li><b>Keeps secrets out of files</b>A header such as <code>Bearer ${TOKEN}</code> is stored as written and filled from the environment on each call.</li>
+          <li><b>Writes a skill file</b><code>tap skill &lt;name&gt;</code> prints a short reference an agent can load instead of the full definitions.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <p class="card-title">Try it</p>
+<pre style="margin:0;font-size:12.5px;line-height:1.6;overflow-x:auto">cd lab/mcp-to-cli
+node tap.mjs add deepwiki https://mcp.deepwiki.com/mcp
+export PATH="$HOME/.tap/bin:$PATH"
+deepwiki --help
+deepwiki read-wiki-structure --repo-name facebook/react
+node --test test.mjs      <span class="c"># 15 tests</span>
+node bench.mjs            <span class="c"># the size table below</span></pre>
+      </div>
+    </div>
+    <div class="stage" style="align-items:flex-start;flex-direction:column;gap:16px">
+      <div class="term" style="max-width:none">
+        <div class="term-bar"><span>The skill file for one server</span><span>about 190 tokens</span></div>
+<pre><span class="p">$</span> tap skill deepwiki
+---
+name: deepwiki
+description: DeepWiki MCP provides AI-powered documentation
+  for GitHub repositories.
+---
+# deepwiki
+
+Run `deepwiki &lt;command&gt; --flag value`. Results print as plain
+text; add `--json` for structured data. …
+
+## Commands
+- `ask-wiki-question --repo-name &lt;string|array&gt; --question
+  &lt;string&gt;`: Ask any question about a GitHub repository's …
+- `read-wiki-contents --repo-name &lt;string&gt;`: View
+  documentation about a GitHub repository.
+- `read-wiki-structure --repo-name &lt;string&gt;`: Get a list of
+  documentation topics for a GitHub repository.</pre>
+      </div>
+      <div class="term" style="max-width:none">
+        <div class="term-bar"><span>Tests</span><span>node --test test.mjs</span></div>
+<pre># tests 15
+# pass 15
+# fail 0
+<span class="c"># both MCP versions, local and remote, typed flags,
+# error cases, session reuse and recovery, streamed
+# replies, launchers</span></pre>
+      </div>
+    </div>
+  </div>
+
+  <h3 style="margin:48px 0 16px">What an agent has to read, measured on six live servers</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Server</th><th>MCP version</th><th class="n">Tools</th><th class="n">Full MCP definitions</th><th class="n">Command index</th><th class="n">Skill file</th></tr></thead>
+      <tbody>
+        <tr><td>Hugging Face</td><td>Stateless</td><td class="n">3</td><td class="n">4,570</td><td class="n">143</td><td class="n">289</td></tr>
+        <tr><td>AWS Knowledge</td><td>Handshake</td><td class="n">5</td><td class="n">2,019</td><td class="n">132</td><td class="n">232</td></tr>
+        <tr><td>Context7</td><td>Stateless</td><td class="n">2</td><td class="n">1,488</td><td class="n">114</td><td class="n">234</td></tr>
+        <tr><td>Microsoft Learn</td><td>Stateless</td><td class="n">3</td><td class="n">1,219</td><td class="n">138</td><td class="n">197</td></tr>
+        <tr><td>Cloudflare Docs</td><td>Stateless</td><td class="n">2</td><td class="n">434</td><td class="n">94</td><td class="n">144</td></tr>
+        <tr><td>DeepWiki</td><td>Stateless</td><td class="n">3</td><td class="n">427</td><td class="n">113</td><td class="n">194</td></tr>
+      </tbody>
+      <tfoot><tr><td>Total</td><td></td><td class="n">18</td><td class="n">10,157</td><td class="n">734</td><td class="n">1,290</td></tr></tfoot>
+    </table>
+  </div>
+  <p class="hint" style="margin-top:12px">Tokens estimated as characters divided by four. This is the cost before the first call. When the agent needs one command it also reads that command's help, which ranges from about 60 to 1,000 tokens here. A modern MCP client that loads definitions on demand narrows this gap, so treat the 93% as the difference against loading everything up front. These are small servers; the saving grows with the number of tools.</p>
+
+  <div class="grid g2" style="margin-top:32px">
+    <div class="card">
+      <p class="card-title">Speed, five runs each</p>
+      <ul class="rows">
+        <li><b>Help, from disk</b>About 40 ms, nearly all of it starting Node.</li>
+        <li><b>A stateless call to DeepWiki</b>Median 1,058 ms, fastest 919 ms. One request; the time is the server's.</li>
+        <li><b>A handshake server (AWS), session reused</b>Median 1,131 ms, fastest 741 ms.</li>
+        <li><b>The same server with a full handshake each time</b>Median 1,200 ms, fastest 1,169 ms. Reuse saved up to 0.4 s on the best runs; the median difference is within noise for five runs.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <p class="card-title">Not built, and not tested</p>
+      <ul class="rows">
+        <li><b>OAuth sign-in</b>Only fixed headers. This is the largest missing piece for real products such as Linear or Notion.</li>
+        <li><b>A background process for stateful local servers</b>Each local call starts the server again.</li>
+        <li><b>Resuming when a server asks a question</b>It reports the question and stops.</li>
+        <li><b>The oldest transport (HTTP with a separate event stream)</b>Not supported.</li>
+        <li><b>Local servers from other authors</b>The local path was tested only against the test server in this folder. Running a downloaded server was not permitted in this session.</li>
+        <li><b>Output limits and shell completion</b>Not built.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── plan ───────────── -->
+<div class="band" id="plan">
+  <div class="head">
+    <p class="eyebrow">For Silicon apps</p>
+    <h2>Make "this app has an MCP" mean "every Silicon has a command for it".</h2>
+    <p class="lede">These are proposals, not existing features. They follow from where the evidence says generated commands succeed and where they fall short.</p>
+  </div>
+  <div class="grid g3">
+    <div class="card lift"><p class="hint">01</p><p class="card-title">One step to adopt a server</p><p class="small">Adding a server produces two things: a command on PATH and a skill file of a few hundred tokens. A Silicon loads the skill file, not the definitions, and reads a command's help only when it needs that command.</p></div>
+    <div class="card lift"><p class="hint">02</p><p class="card-title">Sign in as the Silicon</p><p class="small">MCP now has a sign-in method made for unattended callers, with no browser. A Silicon's own identity could be exchanged for a server token the same way. For servers that need a person's consent, the custodian approves once and the token is stored for the Silicon.</p></div>
+    <div class="card lift"><p class="hint">03</p><p class="card-title">Put approval and records back</p><p class="small">A bare command has no approval step and leaves no record. Route calls through one place that writes down every call and can refuse one. Require an explicit <code>--yes</code> for anything a server marks destructive.</p></div>
+    <div class="card lift"><p class="hint">04</p><p class="card-title">Control the output</p><p class="small">The studies agree that result size drives cost more than definition size. Add a default limit, a field filter, and "save to a file and print the path" for large results.</p></div>
+    <div class="card lift"><p class="hint">05</p><p class="card-title">Add task commands by hand</p><p class="small">Generate the complete surface, then let an app's team add a few shortcuts for its most common jobs. This is what separated the praised CLIs from the merely generated ones.</p></div>
+    <div class="card lift"><p class="hint">06</p><p class="card-title">Measure it with real Silicons</p><p class="small">No one has published generated against hand-written. Run the same tasks three ways (MCP, generated command, generated command with skill file) and record success, turns and tokens before committing further.</p></div>
+  </div>
+  <div class="prose" style="margin-top:32px">
+    <p><strong>Suggested order.</strong> Sign-in first, because without it only public servers work. Then output limits and the exit-and-resume path for mid-call questions. Then the measurement. A compiled single binary is worth doing only after the behaviour has settled; the launcher approach already gives each server its own command name.</p>
+  </div>
+</div>
+
+<!-- ───────────── sources ───────────── -->
+<section id="sources" style="padding-top:72px">
+  <div class="head" style="margin-bottom:24px">
+    <p class="eyebrow">Sources</p>
+    <p class="lede">Prototype figures are first-hand. The specification's transport rules were read directly. Other figures were collected by research agents that opened each source on 11 December 2026; they are summarised here, not quoted.</p>
+  </div>
+  <ol class="sources">
+    <li><a href="https://modelcontextprotocol.io/specification/2026-07-28">MCP specification, revision 2026-07-28</a> (transports, versioning, discovery, tools)</li>
+    <li><a href="https://modelcontextprotocol.io/development/roadmap">MCP roadmap</a></li>
+    <li><a href="https://github.com/openclaw/mcporter/blob/main/docs/cli-generator.md">mcporter, CLI generator documentation</a></li>
+    <li><a href="https://github.com/knowsuchagency/mcp2cli">mcp2cli (Python)</a></li>
+    <li><a href="https://github.com/apify/mcpc">mcpc</a></li>
+    <li><a href="https://github.com/thellimist/clihub">clihub</a> and its author's <a href="https://kanyilmaz.me/2026/02/23/cli-vs-mcp.html">CLI vs MCP estimate</a></li>
+    <li><a href="https://github.com/PrefectHQ/fastmcp/blob/main/docs/cli/generate-cli.mdx">FastMCP generate-cli documentation</a></li>
+    <li><a href="https://github.com/modelcontextprotocol/inspector">MCP Inspector</a></li>
+    <li><a href="https://github.com/lydakis/mcpx">mcpx</a>, <a href="https://github.com/mcp2cli/source-code">mcp2cli (Rust)</a>, <a href="https://github.com/philschmid/mcp-cli">mcp-cli</a>, <a href="https://github.com/f/mcptools">mcptools</a>, <a href="https://github.com/mcpshim/mcpshim">mcpshim</a></li>
+    <li><a href="https://github.com/googleworkspace/cli">Google Workspace CLI</a> and <a href="https://justin.poehnelt.com/posts/rewrite-your-cli-for-ai-agents/">its author's notes on CLIs for agents</a></li>
+    <li><a href="https://labs.scale.com/blog/mcp-vs-cli">Scale Labs, MCP vs CLI</a></li>
+    <li><a href="https://arize.com/blog/mcp-vs-cli-skills/">Arize, MCP vs CLI and skills</a></li>
+    <li><a href="https://openrouter.ai/blog/insights/mcp-vs-cli-vs-skills/">OpenRouter, MCP vs CLI vs skills</a></li>
+    <li><a href="https://www.scalekit.com/blog/mcp-vs-cli-use">Scalekit, MCP vs CLI</a></li>
+    <li><a href="https://mariozechner.at/posts/2025-08-15-mcp-vs-cli/">Mario Zechner, MCP vs CLI</a> and <a href="https://mariozechner.at/posts/2025-11-02-what-if-you-dont-need-mcp/">What if you don't need MCP</a></li>
+    <li><a href="https://lucumr.pocoo.org/2025/7/3/tools/">Armin Ronacher, Tools: Code Is All You Need</a></li>
+    <li><a href="https://www.anthropic.com/engineering/code-execution-with-mcp">Anthropic, Code execution with MCP</a> and <a href="https://www.anthropic.com/engineering/advanced-tool-use">Advanced tool use</a></li>
+    <li><a href="https://blog.cloudflare.com/code-mode/">Cloudflare, Code Mode</a> and <a href="https://blog.cloudflare.com/code-mode-mcp/">Code Mode MCP</a></li>
+    <li><a href="https://blog.sentry.io/mcp-or-cli">Sentry, MCP or CLI</a></li>
+    <li><a href="https://arxiv.org/abs/2608.08654">arXiv 2608.08654</a> (abstract only)</li>
+  </ol>
+</section>
+
+<footer>
+  <p>Internal research note for Team of Silicons. Not a product page. The prototype lives in <code>lab/mcp-to-cli</code>.</p>
+</footer>
+
+<script>
+// Step list: show the pane that belongs to the chosen step (same behaviour as the Accounts "How it works" list).
+const steps = [...document.querySelectorAll('#steps .step')];
+const panes = [...document.querySelectorAll('#panes .pane')];
+steps.forEach((step, i) => step.addEventListener('click', () => {
+  steps.forEach((s, j) => (j === i ? s.setAttribute('aria-current', 'step') : s.removeAttribute('aria-current')));
+  panes.forEach((p, j) => p.classList.toggle('on', j === i));
+}));
+</script>
+</body>
+</html>
