@@ -5,11 +5,9 @@ to its own Vercel project. It is a backend for the browser: its server signs Car
 in through Silicon Accounts' hosted pages, keeps the sign-in in a sealed httpOnly cookie,
 refreshes it, and calls the Silicon Connect service with `Authorization: Bearer`. The browser
 only ever talks to the website's own origin and never sees a token or the app secret.
-Silicons can also sign in there with a short-lived token from
-`silicon-accounts login --app silicon-connect -q`; the website's server exchanges it.
 
 The service at `https://api.connect.teamofsilicons.com` deploys separately
-([README.md](README.md)); it no longer serves the website.
+([cells/README.md](cells/README.md)).
 
 ## Project settings
 
@@ -68,8 +66,7 @@ has an unknown outcome: check Activity before repeating it.
 ## Verify a deployment
 
 After an authorised deployment, on the real URL: sign in as a Carbon through Silicon
-Accounts, reload a connection deep link, sign out and back in; sign in as a Silicon with a
-short-lived token; run a tool and download a result; check that `/api/v1/me` (through the
+Accounts, reload a connection deep link, sign out and back in; run a tool and download a result; check that `/api/v1/me` (through the
 site) names the account and that no response sets a token in a cookie readable by scripts.
 `grep -r sa_app_ .next/static` on the build output must find nothing. Local builds prove
 the configuration, not a live deployment.

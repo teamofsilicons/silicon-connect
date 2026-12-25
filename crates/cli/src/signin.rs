@@ -89,7 +89,7 @@ pub fn accounts_json(cli: &Cli) -> Value {
         "install": format!("silicon-apps install {}", target.app_id),
         "repository_url": REPOSITORY,
         "docs_url": format!("{REPOSITORY}/tree/main/docs"),
-        "package_url": "https://crates.io/crates/silicon-connect-client",
+        "package_url": "https://github.com/teamofsilicons/silicon-connect/tree/main/crates/client",
     })
 }
 

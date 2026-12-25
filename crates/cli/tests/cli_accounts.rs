@@ -378,7 +378,7 @@ fn discovery_answers_offline_in_an_empty_home_and_writes_nothing() {
             "install": "silicon-apps install silicon-connect",
             "repository_url": "https://github.com/teamofsilicons/silicon-connect",
             "docs_url": "https://github.com/teamofsilicons/silicon-connect/tree/main/docs",
-            "package_url": "https://crates.io/crates/silicon-connect-client"
+            "package_url": "https://github.com/teamofsilicons/silicon-connect/tree/main/crates/client"
         })
     );
     let status = connect(home.path(), nowhere, &["login", "status", "--json"])

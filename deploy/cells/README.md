@@ -28,7 +28,8 @@ and send the fixed cell hostname as `Host`. This selects the cell at the origin
 without passing through the wildcard Cells CDN's 120-second response deadline.
 Remove caller-supplied Cells/CDN and forwarding headers. No CDN signing secret
 belongs on this edge. Preserve the original path after `/services/silicon-connect`.
-Caddy automatically handles upgrades and streams. The Cells outer service
+Caddy automatically handles upgrades and streams. The edge also limits how many requests it has in Cells at
+once, by kind, and lets the rest wait: the comment in the example says why. The Cells outer service
 middleware, service proxy, origin Caddy route and Silicon Connect edge need the bounded
 630-second response deadline to preserve Silicon Connect's maximum 600-second MCP call.
 The origin route must match only this cell's `/services/silicon-connect` prefix; leave

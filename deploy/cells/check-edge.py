@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real Caddy header/path bridge using a disposable HTTPS fixture."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -17,6 +18,10 @@ import urllib.request
 
 
 class Echo(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    lock = threading.Lock()
+    busy, most = {}, {}
+
     def do_GET(self):
         self.respond()
 
@@ -25,6 +30,14 @@ class Echo(BaseHTTPRequestHandler):
 
     def respond(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        kind = self.path.rsplit("/", 1)[-1]
+        with self.lock:
+            self.busy[kind] = self.busy.get(kind, 0) + 1
+            self.most[kind] = max(self.most.get(kind, 0), self.busy[kind])
+        if kind in ("mcp", "poll", "me"):
+            time.sleep(0.2)
+        with self.lock:
+            self.busy[kind] -= 1
         result = json.dumps({"path": self.path,
                              "headers": {k.lower(): v for k, v in self.headers.items()},
                              "body_sha256": hashlib.sha256(body).hexdigest()}).encode()
@@ -61,6 +74,7 @@ def main():
                         "-subj", "/CN=origin.silicon-connect.test",
                         "-addext", "subjectAltName=DNS:origin.silicon-connect.test"],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ThreadingHTTPServer.request_queue_size = 128
         upstream = ThreadingHTTPServer(("127.0.0.1", 0), Echo)
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(cert, key)
@@ -121,11 +135,24 @@ def main():
                     result = json.load(response)
                 assert result["headers"].get("x-connect-authorization", "") == ""
                 assert result["path"] == "/services/silicon-connect/health"
+                def call(suffix):
+                    data = None if suffix == "me" else b"{}"
+                    with urllib.request.urlopen(urllib.request.Request(
+                            f"http://127.0.0.1:{port}/api/v1/{suffix}", data=data), timeout=20) as response:
+                        return response.status
+                with ThreadPoolExecutor(75) as pool:
+                    answers = list(pool.map(call, ["connections/a/mcp", "hosts/a/poll", "me"] * 25))
+                assert answers == [200] * 75
+                assert Echo.most["mcp"] == 7 and Echo.most["me"] == 5 and Echo.most["poll"] > 7, Echo.most
                 print(json.dumps({"passed": True, "checks": ["verified upstream TLS", "bearer transport",
                     "spoofed bearer replacement", "missing bearer remains unauthenticated", "cell header removal",
                     "publishable key replacement", "cell Host distinct from verified TLS origin",
                     "forwarded header removal", "path and query preservation",
-                    "webhook body preservation"]}))
+                    "webhook body preservation",
+                    "parallel requests wait at the edge"]}))
+            except Exception:
+                print((root/"caddy.log").read_text()[-3000:])
+                raise
             finally:
                 process.terminate()
                 try:

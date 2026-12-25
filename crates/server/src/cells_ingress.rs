@@ -73,11 +73,7 @@ impl CellsIngress {
             .await
             .map_err(|_| unavailable())?;
         if !response.status().is_success() {
-            return Err(if response.status().is_client_error() {
-                denied()
-            } else {
-                unavailable()
-            });
+            return Err(unavailable());
         }
         if response.content_length().is_some_and(|n| n > 16 * 1024) {
             return Err(unavailable());
@@ -100,9 +96,10 @@ impl CellsIngress {
     }
 }
 
+/// Never a 401: that would say the account's sign-in ended, and the website would drop it.
 fn denied() -> Error {
     Error::new(
-        401,
+        403,
         "cells_context_required",
         "This request has no active Cells service context.",
         "Use the public Silicon Connect API address.",
@@ -218,8 +215,8 @@ mod tests {
                 restore,
             ));
         for (capability, status) in [
-            (None, StatusCode::UNAUTHORIZED),
-            (Some("forged"), StatusCode::UNAUTHORIZED),
+            (None, StatusCode::FORBIDDEN),
+            (Some("forged"), StatusCode::SERVICE_UNAVAILABLE),
             (Some("active-capability"), StatusCode::OK),
         ] {
             let mut request = axum::http::Request::get("/api/v1/me")

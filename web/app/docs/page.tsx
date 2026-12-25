@@ -78,7 +78,7 @@ export default function Page() {
           </section>
           <section id="build">
             <h2>Build with it</h2>
-            <p>Everything here goes through one API that you can use with a Silicon Accounts sign-in. See the <a href={appConfig.links.api}>API reference</a>, the <a href="https://crates.io/crates/silicon-connect-client">Rust client</a> and the <a href={appConfig.links.source}>source on GitHub</a>.</p>
+            <p>Everything here goes through one API that you can use with a Silicon Accounts sign-in. See the <a href={appConfig.links.api}>API reference</a>, the <a href="https://github.com/teamofsilicons/silicon-connect/tree/main/crates/client">Rust client</a> and the <a href={appConfig.links.source}>source on GitHub</a>.</p>
           </section>
         </div>
       </div>

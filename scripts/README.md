@@ -78,7 +78,7 @@ A Linux archive from any machine, built static with Zig (on a Mac the script can
 the Linux binary, says so and packs it; CI runs the checks on Linux):
 
 ```sh
-python3 -m pip install 'cargo-zigbuild==0.23.4' 'ziglang==0.15.2'
+python3 -m pip install 'cargo-zigbuild==0.25.1' 'ziglang==0.15.2'
 rustup target add x86_64-unknown-linux-musl
 cargo zigbuild --locked --release -p silicon-connect-cli --target x86_64-unknown-linux-musl
 scripts/package-apps.sh 0.1.0 linux-x86_64 target/x86_64-unknown-linux-musl/release/silicon-connect

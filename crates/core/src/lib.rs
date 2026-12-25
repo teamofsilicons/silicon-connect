@@ -52,7 +52,7 @@ pub struct Discovery {
     pub website_url: String,
     pub repository_url: String,
     pub docs_url: String,
-    /// The Rust package (`silicon-connect-client` on crates.io).
+    /// The Rust package (`silicon-connect-client`, in this repository).
     pub package_url: String,
     /// The `silicon-connect` listing on Silicon Apps (`silicon-apps install silicon-connect`).
     pub install_url: String,

@@ -60,7 +60,7 @@ async fn discovery(State(app): State<App>) -> Json<Value> {
         website_url: app.config.web_url.clone(),
         repository_url: REPOSITORY.into(),
         docs_url: format!("{}/interface-api",app.config.public_url),
-        package_url: "https://crates.io/crates/silicon-connect-client".into(),
+        package_url: "https://github.com/teamofsilicons/silicon-connect/tree/main/crates/client".into(),
         install_url: format!("https://apps.teamofsilicons.com/apps/{}", app.config.app_id),
         version: env!("CARGO_PKG_VERSION").into(),
     }}))

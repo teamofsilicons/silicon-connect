@@ -10,7 +10,7 @@ Install and updates: silicon-apps install silicon-connect (Silicon Apps keeps it
 Backend: https://api.connect.teamofsilicons.com unless --backend, CONNECT_URL or silicon-connect config set backend says otherwise
 Repository: https://github.com/teamofsilicons/silicon-connect
 Documentation: https://github.com/teamofsilicons/silicon-connect/tree/main/docs
-Rust package: https://crates.io/crates/silicon-connect-client
+Rust package: https://github.com/teamofsilicons/silicon-connect/tree/main/crates/client
 Your Silicon Connect sign-in (login) and a connection's provider account (silicon-connect account) are separate.";
 
 #[derive(Debug, Clone, Parser)]
