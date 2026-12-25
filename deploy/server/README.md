@@ -1,19 +1,43 @@
 # Silicon Connect's own server
 
 `https://api.connect.teamofsilicons.com` runs on one small AWS server that nothing else uses: account 234951665042,
-us-east-1, CloudFormation stack `silicon-connect-production`. The stack holds the server, its fixed IP address, its
-firewall (ports 80 and 443 only) and its role. There is no SSH; administration goes through SSM. Both the stack and
-the server refuse to be deleted until that protection is turned off.
+us-east-1, CloudFormation stack `silicon-connect-production` ([stack.json](stack.json)). It has a fixed IP address, only
+ports 80 and 443 are open, and there is no SSH: administration goes through SSM. AWS refuses to delete the stack or the
+server until that protection is turned off.
 
-Today it runs one Caddy, which passes the requests on to the service on Silicon Cells. The settings are in
-[../cells/Caddyfile.example](../cells/Caddyfile.example), the reasons in [../cells/README.md](../cells/README.md). It
-holds no data. The cell's publishable key comes from the SSM parameter `/silicon-connect/cells-publishable-key`.
+Caddy answers HTTPS and passes requests to the service, which keeps everything in
+`/var/lib/silicon-connect/connect.sqlite`. [files](files) is all that is installed.
 
-After a change to the Caddyfile or to `install.sh`:
+## Deploy
+
+1. Run the `Build and publish Cells backend` workflow on the commit, and put the image digest from its receipt in
+   [files/release](files/release).
+2. `AWS_PROFILE=silicon-deployment deploy/server/apply.sh`
+
+The server downloads the program out of that image, verified from the digest down, and restarts. Requests wait for the
+few seconds this takes. The same command applies any other change in `files`. Public settings are in
+[files/service.env](files/service.env). The secrets are environment lines in the SSM parameter `/silicon-connect/secrets`:
+`CONNECT_MASTER_KEY`, `CONNECT_APP_SECRET` and `CONNECT_ACCOUNTS_WEBHOOK_SECRET`.
+
+Database changes run when the service starts, so never go back to an older version after one: restore a backup made
+before it, or fix forward.
+
+## Backup and restore
+
+Every hour the database is copied, checked and stored in the stack's bucket under `backups/`, and kept for 30 days. The
+records in it are encrypted: a backup is useless without `CONNECT_MASTER_KEY`, so keep a private copy of that key
+elsewhere. `systemctl start silicon-connect-backup` makes one now.
+
+To restore, on the server as root:
 
 ```sh
-AWS_PROFILE=silicon-deployment deploy/server/apply.sh
+systemctl stop silicon-connect
+aws s3 cp s3://$(cat /etc/silicon-connect/bucket)/backups/<time>.sqlite.gz /root/restore.gz && gunzip /root/restore.gz
+cd /var/lib/silicon-connect && mkdir -m 0700 /root/before-restore && mv connect.sqlite* /root/before-restore/
+install -m 0600 -o silicon-connect -g silicon-connect /root/restore connect.sqlite
+systemctl start silicon-connect
 ```
 
-To build the server again, create the stack from [stack.json](stack.json) with a public subnet and one exact Amazon
-Linux 2023 ARM64 image, run `apply.sh`, and point the name at the new `PublicIp` with [../dns.py](../dns.py).
+The service never starts without a database, so that a lost disk cannot turn into an empty Connect. To build the server
+again, create the stack with a public subnet and one exact Amazon Linux 2023 ARM64 image, put a backup in place, run
+`apply.sh`, and point the name at the new `PublicIp` with [../dns.py](../dns.py).

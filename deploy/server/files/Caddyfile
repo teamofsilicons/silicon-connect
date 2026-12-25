@@ -1,0 +1,12 @@
+api.connect.teamofsilicons.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:4380 {
+		# Calls to an MCP can take ten minutes, and answers may be streams.
+		flush_interval -1
+		transport http {
+			response_header_timeout 630s
+		}
+		# Requests wait while the service restarts for a new version.
+		lb_try_duration 30s
+	}
+}

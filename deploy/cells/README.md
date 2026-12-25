@@ -1,9 +1,12 @@
 # Silicon Connect on Silicon Cells
 
+Production has moved to [its own server](../server/README.md). This is how it ran on Cells, kept as the way back; the
+image built here is still the one the server runs.
+
 Run Silicon Connect's Rust backend as a Cells persistent service with the cell's PostgreSQL
 database. `api.connect.teamofsilicons.com` is a thin HTTPS proxy in front of it, for clients,
 local host daemons, provider OAuth callbacks and Accounts webhooks. It holds no
-application records and runs no MCP tools; it runs on [its own server](../server/README.md). The website runs on Vercel.
+application records and runs no MCP tools. The website runs on Vercel.
 
 ## Runtime and authentication
 

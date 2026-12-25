@@ -1,6 +1,6 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "Silicon Connect's own server: Caddy on Amazon Linux 2023 ARM64, managed through SSM only.",
+  "Description": "Silicon Connect's own server: Caddy and the service on Amazon Linux 2023 ARM64, managed through SSM only.",
   "Parameters": {
     "VpcId": {"Type": "AWS::EC2::VPC::Id"},
     "SubnetId": {"Type": "AWS::EC2::Subnet::Id", "Description": "A public subnet of VpcId."},
@@ -15,7 +15,29 @@
           "Version": "2012-10-17",
           "Statement": [{"Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"}]
         },
-        "ManagedPolicyArns": [{"Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"}]
+        "ManagedPolicyArns": [{"Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"}],
+        "Policies": [{
+          "PolicyName": "Backups",
+          "PolicyDocument": {
+            "Version": "2012-10-17",
+            "Statement": [{"Effect": "Allow", "Action": ["s3:PutObject", "s3:GetObject"], "Resource": {"Fn::Sub": "${Backups.Arn}/*"}}]
+          }
+        }]
+      }
+    },
+    "Backups": {
+      "Type": "AWS::S3::Bucket",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true, "BlockPublicPolicy": true, "IgnorePublicAcls": true, "RestrictPublicBuckets": true
+        },
+        "VersioningConfiguration": {"Status": "Enabled"},
+        "LifecycleConfiguration": {"Rules": [{
+          "Id": "KeepThirtyDays", "Status": "Enabled", "Prefix": "backups/",
+          "ExpirationInDays": 30, "NoncurrentVersionExpiration": {"NoncurrentDays": 7}
+        }]}
       }
     },
     "Profile": {"Type": "AWS::IAM::InstanceProfile", "Properties": {"Roles": [{"Ref": "Role"}]}},
@@ -70,6 +92,7 @@
   },
   "Outputs": {
     "InstanceId": {"Value": {"Ref": "Server"}},
-    "PublicIp": {"Value": {"Ref": "Address"}}
+    "PublicIp": {"Value": {"Ref": "Address"}},
+    "BackupBucket": {"Value": {"Ref": "Backups"}}
   }
 }

@@ -69,7 +69,7 @@ sample MCPs. [docs/development.md](docs/development.md) has the settings, tests 
 | `crates/cli` | The `silicon-connect` command ([guide](crates/cli/README.md)) |
 | `crates/client` | The Rust package ([guide](crates/client/README.md)), built on `api`, `core`, `daemon` and `mcp` |
 | `web` | The website ([guide](web/README.md)) |
-| `deploy` | [The service on Silicon Cells](deploy/cells/README.md) and [the website on Vercel](deploy/vercel.md) |
+| `deploy` | [The service on its own server](deploy/server/README.md) and [the website on Vercel](deploy/vercel.md) |
 | `scripts`, `tests/e2e` | [Checks and releases](scripts/README.md) and [end-to-end tests](tests/e2e/README.md) |
 
 ## Guides

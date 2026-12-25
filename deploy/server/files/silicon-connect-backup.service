@@ -1,0 +1,8 @@
+[Unit]
+Description=Copy Silicon Connect's database to S3
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/silicon-connect/backup.py
+PrivateTmp=true
+UMask=0077

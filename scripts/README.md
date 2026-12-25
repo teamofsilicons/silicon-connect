@@ -135,8 +135,8 @@ production release once it is promoted. Publish the crates in dependency order
 
 ## Service image
 
-`.github/workflows/cells.yml` builds the service image for Silicon Cells; [deploy/cells/README.md](../deploy/cells/README.md)
-explains the build, the secrets and the checks. The website deploys to Vercel
+`.github/workflows/cells.yml` builds the service image; [deploy/cells/README.md](../deploy/cells/README.md) explains the
+build and its checks, [deploy/server/README.md](../deploy/server/README.md) how a new version goes live. The website deploys to Vercel
 ([deploy/vercel.md](../deploy/vercel.md)).
 
 ## Community catalog
