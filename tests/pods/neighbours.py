@@ -36,6 +36,12 @@ WEBHOOK_SECRET = "whsec_made_up_for_the_api_test_only"
 ApiError = accounts_fake.ApiError
 
 
+class Services(fixtures.Fixtures):
+    def oauth_pair(self, grant, grant_type):
+        """A sign-in can start with one that ends soon. A renewed one lasts, so that it is renewed once."""
+        return super().oauth_pair(dict(grant, lifetime=3600) if grant_type == "refresh_token" else grant, grant_type)
+
+
 class AccountsHandler(accounts_fake.Handler):
     """The Accounts stand-in, plus the proofs that Contacts and Ting accept, and tokens with odd claims."""
 
@@ -217,7 +223,7 @@ def start(listen="127.0.0.1", base=4253):
     servers = [ThreadingHTTPServer((listen, base + n), handler)
                for n, handler in enumerate((AccountsHandler, fixtures.Handler, Handler))]
     servers[0].fake = servers[2].fake = fake
-    servers[1].fixture = fixtures.Fixtures(services)
+    servers[1].fixture = Services(services)
     last = servers[2]
     last.lock, last.state = threading.RLock(), state
     last.roles, last.contacts, last.subscribers, last.tings, last.down = {}, {}, set(), [], set()

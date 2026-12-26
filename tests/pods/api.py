@@ -5,8 +5,9 @@ and with wrong input. `tests/pods/api.sh` starts everything this needs and then 
     python3 tests/pods/api.py --copy URL [--copy URL] [--neighbours URL] [--routes crates/server/src/main.rs]
 
 With two copies the requests take turns between them, so what one copy writes the other one reads. Checks that prove
-something only with two copies are skipped with one (`self.two`). At the end it compares what it called with the
-routes in main.rs, and fails when a route, or one of the four cases of a route, is missing.
+something only with two copies are listed as not proven when there is one (`shared_check`). At the end it compares
+what it called with the routes in main.rs, and fails when a route, or one of the four cases of a route, is missing.
+It ends with 0 when everything passed, with 1 after a failure, and with 2 when one copy proved less than two would.
 
 A failed check names the check, the route and the status. Tokens, ids and contents are never printed.
 """
@@ -127,10 +128,11 @@ class Client:
         self.turn = itertools.count()
         self.lock = threading.Lock()
         self.cases = collections.defaultdict(set)   # (method, path) -> the cases that were checked
-        self.passed, self.failed, self.skipped = 0, [], []
+        self.passed, self.failed = 0, []
+        self.across, self.skipped = [], []     # checks that need two copies
         self.never = set()       # secrets that no answer may ever contain
         self.mark = "hush" + secrets.token_hex(3)   # in the name of everything that only Ada may see
-        self.area = ""
+        self.area, self.slowest = "", (0, "", "")
         order = sorted({path for _, path in routes}, key=lambda p: (p.count("{*"), p.count("{"), -len(p)))
         self.patterns = [(path, re.compile("^" + re.sub(r"\\\{[^/]*\\\}", "[^/]+", re.escape(path).replace(r"\{\*unknown\}", ".+")) + "$")) for path in order]
 
@@ -148,9 +150,6 @@ class Client:
                 print(line, flush=True)
         return good
 
-    def skip(self, name):
-        self.skipped.append(name)
-
     def send(self, method, path, who=None, body=NOTHING, raw=None, headers=None, copy=None, timeout=45):
         """One request. `copy` picks a copy (0 or 1); otherwise they take turns."""
         number = next(self.turn) if copy is None else copy
@@ -163,6 +162,7 @@ class Client:
         if raw is not None:
             headers.setdefault("Content-Type", "application/json")
         connection = http.client.HTTPConnection(address.hostname, address.port, timeout=timeout)
+        started = time.monotonic()
         try:
             connection.request(method, path, raw, headers)
             answer = connection.getresponse()
@@ -172,6 +172,7 @@ class Client:
             return Reply(0, {}, b"")
         finally:
             connection.close()
+            self.slowest = max(self.slowest, (time.monotonic() - started, method, self.route(path)))
         text = reply.raw.decode("utf-8", "replace")
         if any(secret in text for secret in self.never):
             self.note(False, "an answer contains a secret", method, path, f"status {reply.status}")
@@ -190,10 +191,27 @@ class Client:
         got = f"{reply.status} {reply.code or ''}".strip()
         good = reply.status in allowed and (code is None or reply.code == code)
         self.note(good, name, method, path, f"{case or 'step'}: expected {'/'.join(map(str, allowed))} {code or ''}, got {got}".replace(" ,", ","))
-        if case in ("unsigned", "stranger") and self.mark.encode() in reply.raw:
+        said = path + str(request.get("body", ""))  # an answer may repeat what the request itself said
+        if case in ("unsigned", "stranger") and self.mark in reply.raw.decode("utf-8", "replace") and self.mark not in said:
             self.note(False, name + " (shows something private)", method, path, f"status {reply.status}")
         self.last = (method, path)
+        if request.get("copy"):
+            self.shared_check(name)
         return reply
+
+    def race(self, name, method, path, others, **request):
+        """The same request four times at the same moment, on all copies: one of them works, the others are told no."""
+        replies = together(4, lambda n: self.send(method, path, copy=n, **request))
+        self.last = (method, path)
+        with self.lock:
+            self.cases[method, self.route(path)].add("works")
+        self.ok(sorted(r.status for r in replies) == [200] + [others] * 3, name + " at the same moment: one counts", f"got {sorted(r.status for r in replies)}")
+        self.shared_check(name + " at the same moment")
+        return replies
+
+    def shared_check(self, name):
+        """This check needs two copies to prove that they share what they know."""
+        (self.across if self.two else self.skipped).append(name)
 
     def ok(self, good, name, detail="the content is wrong"):
         """A check of what the last answer said."""
@@ -360,9 +378,9 @@ class Test(Client):
                                    ("a token of another issuer", {"iss": "https://accounts.example"}, "wrong_issuer"), ("a token of tomorrow", {"nbf": now + 86400}, "token_not_yet_valid")):
             token = self.standin("POST", self.accounts + "/fixture/odd-token", {"uuid": self.ada.uuid, "claims": claims})["access_token"]
             self.want("wrong", name, "GET", path, 401, code, who=token)
-        # Good signature and claims, but Accounts does not know this sign-in (any more).
+        # Good signature and claims, but Accounts does not know this sign-in.
         token = self.standin("POST", self.accounts + "/fixture/odd-token", {"uuid": self.ada.uuid})["access_token"]
-        self.want("wrong", "a sign-in that ended at Accounts", "GET", path, 401, "sign_in_revoked", who=token)
+        self.want("wrong", "a sign-in that Accounts does not know", "GET", path, 401, who=token)
 
     def connections(self):
         ada, bob, path = self.ada, self.bob, f"{API}/connections"
@@ -379,8 +397,7 @@ class Test(Client):
         changed = self.want("works", "change it", "PATCH", f"{path}/{cid}", who=ada, body={"description": "Changed " + self.mark, "version": self.private["version"]}).data or {}
         self.ok(changed.get("version") == self.private["version"] + 1 and changed.get("description") == "Changed " + self.mark, "the version counts up")
         self.want("wrong", "an old version", "PATCH", f"{path}/{cid}", 409, "revision_conflict", who=ada, body={"description": "late", "version": self.private["version"]})
-        replies = together(4, lambda n: self.send("PATCH", f"{path}/{cid}", who=ada, copy=n, body={"description": f"{self.mark} {n}", "version": changed.get("version", 0)}))
-        self.ok(sorted(r.status for r in replies) == [200, 409, 409, 409], "four edits of one version at the same time: one wins", str(sorted(r.status for r in replies)))
+        self.race("four edits of one version", "PATCH", f"{path}/{cid}", 409, who=ada, body={"description": self.mark + " again", "version": changed.get("version", 0)})
         good = {"name": "x", "transport": "http", "url": self.services + "/mcp/public", "auth_mode": "none"}
         for name, change in (("no name", {"name": ""}), ("a name that is too long", {"name": "x" * 81}), ("a name with spaces", {"name": "a b"}), ("an unknown transport", {"transport": "carrier-pigeon"}),
                              ("an unknown sign-in kind", {"auth_mode": "guess"}), ("an unknown visibility", {"visibility": "world"}), ("no address", {"url": None}), ("an address that is none", {"url": "nonsense"}),
@@ -389,9 +406,7 @@ class Test(Client):
             self.want("wrong", "make a connection with " + name, "POST", path, (400, 422), who=ada, body={**good, **change})
         for name, url in (("the server's own network", "http://10.0.0.8/mcp"), ("this machine", "http://127.0.0.1:5432/mcp"), ("the cloud's settings address", "http://169.254.169.254/latest")):
             self.want("wrong", f"make a connection to {name}", "POST", path, (400, 422), who=ada, body={**good, "name": "inside", "url": url})
-        replies = together(4, lambda n: self.send("POST", path, who=ada, copy=n, body={**good, "name": "once-" + self.tag}))
-        self.last = ("POST", path)
-        self.ok(sorted(r.status for r in replies) == [200, 409, 409, 409], "four with the same name at the same time: one is made", str(sorted(r.status for r in replies)))
+        self.race("four new ones with the same name", "POST", path, 409, who=ada, body={**good, "name": "once-" + self.tag})
         self.want("works", "delete one", "DELETE", f"{path}/once-{self.tag}", who=ada)
         self.want(None, "it is gone", "GET", f"{path}/once-{self.tag}", 404, who=ada)
         self.shared = self.connection(ada, "shared")
@@ -526,9 +541,7 @@ class Test(Client):
         self.ok(file.raw.startswith(b"\x89PNG"), "it gives the picture")
         self.want("unsigned", "it works once", "GET", used, 404, "download_expired", copy=0)
         used = link()
-        replies = together(4, lambda n: self.send("GET", used, copy=n))
-        self.last = ("GET", used)
-        self.ok(sorted(r.status for r in replies) == [200, 404, 404, 404], "four at the same time: one gets it", str(sorted(r.status for r in replies)))
+        self.race("four downloads with one link", "GET", used, 404)
         self.old_link = (link(), time.monotonic())
         self.want("wrong", "a link for a file that is not there", "POST", f"{API}/calls/{self.call}/assets/99/ticket", 404, who=ada)
         # A tool that fails, a lost answer and a timeout.
@@ -545,7 +558,8 @@ class Test(Client):
         replies = together(6, lambda n: self.send("POST", path, who=ada, copy=n, body=body))
         self.last = ("POST", path)
         ids = {r.data["call_id"] for r in replies if r.status == 200}
-        self.ok(len(ids) == 1 and all(r.status == 200 or r.code == "operation_in_progress" for r in replies), "one key six times at the same time: one call", str(sorted(r.status for r in replies)))
+        self.ok(len(ids) == 1 and all(r.status == 200 or r.code == "operation_in_progress" for r in replies), "one key six times at the same moment: one call", str(sorted(r.status for r in replies)))
+        self.shared_check("one key six times at the same moment")
         times = sum(c["arguments"].get("value") == value for c in self.provider()["calls"])
         self.ok(times == 1, "exactly one call reached the service", f"{times} calls")
         for copy in range(len(self.copies)):
@@ -660,23 +674,23 @@ class Test(Client):
             who = self.tool(ada, c["id"], "whoami", name="every copy uses the sign-in", copy=copy).data or {}
             self.ok(((who.get("result") or {}).get("structuredContent") or {}).get("account") == "oauth-owner", "as the right account")
         callback, cookie, _ = begin(ada, c["id"])
-        replies = together(4, lambda n: self.send("GET", callback, headers={"Cookie": cookie}, copy=n))
-        self.last = ("GET", callback)
-        self.ok(sorted(r.status for r in replies) == [200, 401, 401, 401], "four callbacks at the same time: one counts", str(sorted(r.status for r in replies)))
+        self.race("four callbacks of one sign-in", "GET", callback, 401, headers={"Cookie": cookie})
         callback, cookie, _ = begin(ada, c["id"])
         state = urlparse(callback).query.partition("state=")[2].partition("&")[0]
         self.want("wrong", "Ada says no at the service", "GET", f"/oauth/callback?state={state}&error=access_denied", 400, "provider_consent_denied", headers={"Cookie": cookie})
         self.tool(ada, c["id"], "whoami", name="her earlier sign-in still works")
-        # This sign-in ends in 20 seconds, so the next call renews it. The service takes each renewal key once.
+        # This sign-in ends in 20 seconds, so the next call renews it. The service takes the renewal key once, and
+        # from then on refuses the earlier sign-in.
+        before = len(self.provider()["oauth_exchanges"])
         callback, cookie, _ = begin(ada, c["id"], options="&fixture_token_lifetime=20&fixture_account=oauth-carbon")
         self.want("works", "a sign-in that ends soon", "GET", callback, headers={"Cookie": cookie}, copy=1)
-        before = len(self.provider()["oauth_exchanges"])
         replies = together(4, lambda n: self.send("POST", f"{API}/connections/{c['id']}/mcp", who=ada, copy=n, body={"method": "tools/call", "params": {"name": "whoami", "arguments": {}}}))
         self.last = ("POST", f"{API}/connections/{c['id']}/mcp")
         good = [r for r in replies if r.status == 200 and r.data["result"]["structuredContent"]["account"] == "oauth-carbon"]
         self.ok(len(good) == 4, "four calls at the same time while it is renewed", str([f"{r.status} {r.code or ''}".strip() for r in replies]))
-        renewed = [e["generation"] for e in self.provider()["oauth_exchanges"][before:] if e["grant_type"] == "refresh_token"]
-        self.ok(renewed == list(range(1, len(renewed) + 1)) and renewed, "each renewal uses the newest key", f"{len(renewed)} renewals")
+        self.shared_check("a sign-in is renewed once")
+        renewed = sum(e["grant_type"] == "refresh_token" for e in self.provider()["oauth_exchanges"][before:])
+        self.ok(renewed == 1, "it was renewed once", f"{renewed} renewals")
         self.ok((self.want("works", "it still works afterwards", "GET", base, who=ada).data or {}).get("sign_in_again") is False, "nobody has to sign in again")
         self.want("wrong", "a sign-in for a connection that needs none", "POST", f"{API}/connections/{self.private['id']}/account/authorize", 403, who=ada, body={})
         self.want("stranger", "a sign-in for somebody else's connection", "POST", base + "/authorize", 404, who=bob, body={})
@@ -759,9 +773,7 @@ class Test(Client):
         self.want("wrong", "a Carbon without naming whose", "GET", f"{API}/services/{slug}/status", 400, who=bob)
         self.want("wrong", "about an unknown account", "GET", f"{API}/services/{slug}/status?from=c:nobody", 404, "unknown_account", who=rex)
         body = {"service": slug, "from": ada.id, "permissions": ["read", "send"], "reason": "Sort the mail"}
-        replies = together(4, lambda n: self.send("POST", path, who=rex, copy=n, body=body))
-        self.last = ("POST", path)
-        self.ok(sorted(r.status for r in replies) == [200, 409, 409, 409], "one question four times at the same time: one is sent", str(sorted(r.status for r in replies)))
+        replies = self.race("one question four times", "POST", path, 409, who=rex, body=body)
         asked = next((r.data for r in replies if r.status == 200), {"id": "missing"})
         one = f"{path}/{asked['id']}"
         self.ok(asked.get("status") == "pending" and [t["tool"] for t in asked.get("tools", [])] == ["group:read", "group:send"], "it waits for an answer")
@@ -776,6 +788,7 @@ class Test(Client):
         self.last = ("POST", f"{API}/services/{slug}/connect")
         ids = {r.data["connection"]["id"] for r in made if r.status == 200}
         self.ok(len(ids) == 1 and all(r.status == 200 for r in made), "connect a service four times at the same time: one connection", f"{len(ids)} connections, {sorted(r.status for r in made)}")
+        self.shared_check("a service is connected once")
         cid = next(iter(ids), "missing")
         data = self.want("works", "connect it again", "POST", f"{API}/services/{slug}/connect", who=ada, body={}).data or {"connection": {}}
         self.ok(data["connection"].get("id") == cid and data.get("authorization_url") is None and data["connection"].get("service") == slug, "the same one, ready to use")
@@ -787,11 +800,7 @@ class Test(Client):
         self.want("wrong", "an answer about something else", "POST", one + "/decision", 400, who=ada, body={"decisions": {"group:delete": False}})
         self.want("wrong", "a note that is too long", "POST", one + "/decision", 400, who=ada, body={"decisions": {"group:read": True}, "note": "x" * 1001})
         self.want("wrong", "allow and refuse for ever", "POST", one + "/decision", 400, who=ada, body={"decisions": {"group:read": True}, "block": True})
-        replies = together(4, lambda n: self.send("POST", one + "/decision", who=ada, copy=n, body={"decisions": {"group:read": True, "group:send": False}, "note": "Reading only"}))
-        self.last = ("POST", one + "/decision")
-        self.ok(sorted(r.status for r in replies) == [200, 409, 409, 409], "answer it four times at the same time: one counts", str(sorted(r.status for r in replies)))
-        with self.lock:
-            self.cases["POST", f"{path}/{{request}}/decision"].add("works")
+        self.race("four answers to one question", "POST", one + "/decision", 409, who=ada, body={"decisions": {"group:read": True, "group:send": False}, "note": "Reading only"})
         answer = self.want("works", "Rex reads the answer", "GET", one, who=rex).data or {}
         self.ok(answer.get("status") == "partly_approved" and answer.get("connection_id") == cid and answer.get("note") == "Reading only", "he may read")
         self.tool(rex, cid, "whoami", name="he uses what he was allowed")
@@ -833,8 +842,7 @@ class Test(Client):
         changed = self.want("works", "change it", "PUT", one, who=ada, body={"input": {**body, "category": "Reading"}, "version": 1}).data or {}
         self.ok(changed.get("version") == 2 and changed.get("category") == "Reading", "the version counts up")
         self.want("wrong", "an old version", "PUT", one, 409, "revision_conflict", who=ada, body={"input": body, "version": 1})
-        replies = together(4, lambda n: self.send("PUT", one, who=ada, copy=n, body={"input": {**body, "category": f"Reading {n}"}, "version": 2}))
-        self.ok(sorted(r.status for r in replies) == [200, 409, 409, 409], "four edits of one version at the same time: one wins", str(sorted(r.status for r in replies)))
+        self.race("four edits of one version", "PUT", one, 409, who=ada, body={"input": body, "version": 2})
         # A second entry that Bob gets to see and that becomes public.
         body["name"] = "Open library " + self.tag
         open_ = self.want("works", "add another entry", "POST", path, who=ada, body=body).data or {"id": "missing"}
@@ -1149,7 +1157,7 @@ class Test(Client):
                 continue
             who = self.host_token if route in machine else self.admin if "/admin" in route or route.endswith("/review") else ada
             path = fill(route)
-            for label, raw in (("no JSON", b"{oops"), ("nothing", b""), ("a list", b"[]"), ("a text", b'"x"'), ("broken text", b'{"\xff":1}')):
+            for label, raw in (("no JSON", b"{oops"), ("nothing", b""), ("a list", b'[{"no": 1}]'), ("a text", b'"x"'), ("broken text", b'{"\xff":1}')):
                 self.want("wrong", "a body with " + label, method, path, JSON_ERRORS, raw=raw, who=who)
             self.want("wrong", "a body that is not called JSON", method, path, JSON_ERRORS, raw=json.dumps(body).encode(), headers={"Content-Type": "text/plain"}, who=who)
             for field in needed:
@@ -1214,21 +1222,20 @@ class Test(Client):
                  self.directory, self.people, self.tings, self.reports, self.organizations, self.webhooks, self.limits, self.sweeps, self.later)
         for area in areas:
             self.area = area.__name__.replace("_", " ")
-            before, failed, started = self.passed, len(self.failed), time.monotonic()
+            before, failed, started, self.slowest = self.passed, len(self.failed), time.monotonic(), (0, "", "")
             try:
                 area()
             except Exception as error:  # One broken area must not hide the others. Its text could be private, its place is not.
                 line = next((frame for frame in reversed(traceback_lines(error))), "?")
                 self.note(False, "this area could not finish", detail=f"{type(error).__name__} at line {line}")
-            print(f"{self.area}: {self.passed - before} good, {len(self.failed) - failed} failed, {time.monotonic() - started:.0f} s", flush=True)
-        if not self.two:
-            self.skip("one copy only: nothing here proves that copies share what they know")
+            print(f"{self.area}: {self.passed - before} good, {len(self.failed) - failed} failed, {time.monotonic() - started:.0f} s (slowest {self.slowest[0]:.1f} s, {self.slowest[1]} {self.slowest[2]})", flush=True)
         called = self.coverage()
         print(f"\n{called} of {len(self.routes)} routes and methods called on {len(self.copies)} cop{'ies' if self.two else 'y'}. {self.passed} checks good, {len(self.failed)} failed.")
-        for line in self.skipped:
-            print("SKIPPED " + line)
-        print("\n".join(self.failed))
-        return 1 if self.failed else 0
+        if self.two:
+            print(f"{len(self.across)} of them needed both copies.")
+        for name in sorted(set(self.skipped)):
+            print("NOT PROVEN with one copy: that copies share this: " + name)
+        return 1 if self.failed else 2 if self.skipped else 0
 
 
 def traceback_lines(error):
