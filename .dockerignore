@@ -1,0 +1,12 @@
+# Nothing goes into the build but these: no .git, target, node_modules, .env files or local data.
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!docs/API.md
+!docs/openapi.yaml
+**/target
+**/.env*
+**/.local
+**/*.sqlite*
+**/*.key

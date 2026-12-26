@@ -1,0 +1,59 @@
+name: connect
+group: app
+host: backend.connect.teamofsilicons.com
+serve: ["/server", "serve"]
+migrate: ["/server", "migrate"]
+port: 8080
+needs:
+  postgres: true             # directly: a pooler that shares connections breaks its locks and LISTEN
+  files: []
+  valkey: false
+  other: []
+env:
+  SILICON_CONNECT_BACKEND_URL: This server's own public address. Providers send people back to it after a sign-in
+  SILICON_CONNECT_URL: Connect's website
+  SILICON_ACCOUNTS_BACKEND_URL: Where Accounts answers
+  SILICON_ORGANIZATIONS_BACKEND_URL: Where Organizations answers
+  SILICON_CONTACTS_BACKEND_URL: Where Contacts answers
+  SILICON_TING_BACKEND_URL: Where Ting answers
+  SILICON_TING_URL: Ting's website, for links
+  SILICON_APPS_URL: The Apps website, for links
+  DATABASE_CA_FILE: A PEM file with the database's own certificate authority. AWS RDS needs it, so put that file into the pod
+  CONNECT_ADMINS: Account uuids that run Connect, separated by commas
+  CONNECT_APP_ID: Connect's app in Accounts, silicon-connect
+  CONNECT_BIND: Where it listens. The image sets 0.0.0.0:8080
+  CONNECT_DATABASE_CONNECTIONS: The most database connections of one copy, 5
+  CONNECT_STOP_SECONDS: The longest time running calls get to finish after SIGTERM, 590
+  CONNECT_THREADS: Threads that serve requests, 2
+  CONNECT_REPORT_FROM: Sender of bug reports by mail
+  CONNECT_REPORT_TO: Who gets bug reports, separated by commas
+  RUST_LOG: What it logs
+secrets: [DATABASE_URL, CONNECT_MASTER_KEY, CONNECT_APP_SECRET, CONNECT_ACCOUNTS_WEBHOOK_SECRET, POSTMARK_SERVER_TOKEN]
+optional:                    # it starts without these; the addresses default to production
+  - SILICON_ACCOUNTS_BACKEND_URL
+  - SILICON_ORGANIZATIONS_BACKEND_URL
+  - SILICON_CONTACTS_BACKEND_URL
+  - SILICON_TING_BACKEND_URL
+  - SILICON_TING_URL
+  - SILICON_APPS_URL
+  - DATABASE_CA_FILE
+  - CONNECT_ADMINS
+  - CONNECT_APP_ID
+  - CONNECT_BIND
+  - CONNECT_DATABASE_CONNECTIONS
+  - CONNECT_STOP_SECONDS
+  - CONNECT_THREADS
+  - CONNECT_REPORT_FROM
+  - CONNECT_REPORT_TO
+  - RUST_LOG
+  - CONNECT_ACCOUNTS_WEBHOOK_SECRET
+  - POSTMARK_SERVER_TOKEN
+calls: [accounts, organizations, contacts, ting]   # and every MCP server on the internet that people add
+size: { cpu: 100m, memory: 128Mi, memory_limit: 256Mi }
+scale: { min: 1, max: 6, cpu_percent: 70 }
+live_connections: false      # hosts ask again every 20 seconds
+max_request_mb: 20
+max_request_seconds: 620     # one call to a service can last ten minutes, silent until the answer
+stop_seconds: 600            # so that such a call can finish
+jobs: []
+data_today: sqlite
