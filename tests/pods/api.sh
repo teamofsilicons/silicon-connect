@@ -52,7 +52,8 @@ done
 result=0
 docker exec "$name" python3 /tests/pods/api.py --routes /main.rs "${copies[@]}" || result=1
 
-# What the copies went through, and that their logs name no secret and no crash.
+# What the copies went through, and that their logs name no secret, no person and no crash. "hush" is in the
+# name of everything that only its owner may see.
 for port in $ports; do
   docker logs "$name-$port" > "$work/log" 2>&1
   echo "Copy $port: $(docker inspect -f '{{.State.Status}}, out of memory: {{.State.OOMKilled}}' "$name-$port"), $(docker stats --no-stream --format '{{.MemUsage}}' "$name-$port"), $(wc -l < "$work/log") log lines"
@@ -62,8 +63,8 @@ for port in $ports; do
     result=1
   fi
   sed -nE 's/^(CONNECT_MASTER_KEY|CONNECT_APP_SECRET|CONNECT_ACCOUNTS_WEBHOOK_SECRET|DATABASE_URL)=//p' "$work/settings" > "$work/secrets"
-  printf '%s\n' fixture-owner-token provider_fixture_ provider_refresh_fixture_ mph_ mpd_ >> "$work/secrets"
-  if grep -qFf "$work/secrets" "$work/log"; then echo "FAIL  the log of copy $port has a secret in it"; result=1; fi
+  printf '%s\n' fixture-owner-token provider_fixture_ provider_refresh_fixture_ mph_ mpd_ hush c:ada- >> "$work/secrets"
+  if grep -qFf "$work/secrets" "$work/log"; then echo "FAIL  the log of copy $port has a secret, a name or an id in it"; result=1; fi
   echo "Problems it logged: $(sed -nE 's/.*"level":"(ERROR|WARN)".*"message":"([^"]*)".*/\1 \2/p' "$work/log" | sort | uniq -c | tr '\n' ';')"
 done
 exit $result
