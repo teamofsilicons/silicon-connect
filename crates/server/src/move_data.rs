@@ -504,6 +504,10 @@ impl Old {
     }
     /// Whether somebody wrote since the read transaction began, as far as SQLite can tell.
     fn went_on(&self) -> bool {
+        // A standalone backup has no other SQLite connection; its file check is enough.
+        if self.alone.is_some() {
+            return false;
+        }
         let now = self.let_go().and_then(|()| data_version(&self.db));
         !now.is_ok_and(|now| now == self.version)
     }

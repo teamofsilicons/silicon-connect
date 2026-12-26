@@ -527,9 +527,14 @@ pub async fn progress(
     State(app): State<App>,
     headers: HeaderMap,
     Path((host_id, job_id)): Path<(String, String)>,
-    Json(input): Json<Progress>,
+    Json(body): Json<Value>,
 ) -> Result<Json<Value>> {
     authenticate(&app, &headers, &host_id)?;
+    let input: Progress = if body.is_object() {
+        serde_json::from_value(body).map_err(|_| Error::bad("Progress needs a progress value."))?
+    } else {
+        return Err(Error::bad("Progress must be a JSON object."));
+    };
     if serde_json::to_vec(&input.progress)?.len() > 65536 {
         return Err(Error::bad("Progress payload exceeds 64 KiB."));
     }

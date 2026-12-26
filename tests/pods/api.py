@@ -831,7 +831,7 @@ class Test(Client):
         """A service where every customer has their own server: its address has a * for the customer's part."""
         ada, bob, admin, slug = self.ada, self.bob, self.admin, "crm-" + self.tag
         base = self.services + "/mcp/oauth/"
-        definition = {"slug": slug, "name": "CRM " + self.tag, "auth": "oauth", "url": base + "*/tools", "setup": {"url": "https://crm.example/apps", "steps": ["Make an app", "Copy its id"]}}
+        definition = {"slug": slug, "name": "CRM " + self.tag, "description": "Made-up CRM", "category": "Business", "auth": "oauth", "url": base + "*/tools", "setup": {"url": "https://crm.example/apps", "steps": ["Make an app", "Copy its id"]}}
         for name, change in (("a * for the host", {"url": "https://*/mcp"}), ("a * inside a name", {"url": "https://crm.example/x*/mcp"}), ("two *", {"url": "https://crm.example/*/a/*/mcp"}),
                              ("a * at the end", {"url": "https://crm.example/*"}), ("a * and no sign-in", {"auth": "none"}), ("a * and an app of ours", {"needs_app": True})):
             self.want("wrong", "a service with " + name, "PUT", f"{API}/admin/services/{slug}", 400, who=admin, body={**definition, **change})
