@@ -373,6 +373,7 @@ class Journey:
         directory_journey.run(self, request)
         self.connections_and_tools()
         self.permission_requests()
+        self.confirmations()
         self.services()
         self.provider_accounts()
         self.oauth_refresh_journey()
@@ -489,6 +490,39 @@ class Journey:
         self.check("The approved tool works; the rejected one answers permission_required",
                    allowed["result"]["structuredContent"]["arguments"]["message"] == "approved" and denied["error"]["code"] == "permission_required", denied)
         self.cli("owner", "connection", "rm", "asked")
+
+    def confirmations(self):
+        """A provider asks before it runs a tool; only the Silicon's custodian can answer, and a yes runs it once."""
+        self.cli("owner", "connection", "new", "asking", "--transport", "http", "--url", self.provider + "/mcp/asking", "--auth", "none", "--visibility", "circle")
+        sent = lambda: [call["answer"] for call in request(self.provider + "/fixture/stats")["calls"] if call["account"] == "asking"]
+        owner, silicon = self.api_session("owner"), self.api_session("silicon")
+
+        def ask(tool, to):
+            error = self.cli("silicon", "tool", "call", "asking", tool, "--input", json.dumps({"to": to}), expected=False)["error"]
+            assert error["code"] == "confirmation_required" and not error["outcome_unknown"], error
+            return error["message"].rsplit("/", 1)[1]
+
+        def answer(call, choice, headers=owner, expected=200):
+            return request(self.backend + "/api/v1/confirmations/" + call, {"choice": choice}, headers=headers, expected=expected)
+        first = ask("send_message", "dana@example.com")
+        self.check("A call that needs a confirmation waits, and nothing was sent",
+                   sent() == [] and self.cli("silicon", "activity", "show", first)["status"] == "awaiting_confirmation")
+        refused = answer(first, "ALLOW_ONCE", silicon, 403)
+        self.check("The Silicon cannot confirm for itself", refused["error"]["code"] == "carbon_required" and sent() == [], refused)
+        answer(first, "ALLOW_ONCE")
+        done = self.wait("the confirmed call", lambda: next((c for c in [self.cli("silicon", "activity", "show", first)] if c["status"] == "completed"), None))
+        self.check("After the yes it ran once and the Silicon reads its result",
+                   sent() == ["ALLOW_ONCE"] and done["result"]["content"][0]["text"] == "Done for dana@example.com", done)
+        second = ask("trash_message", "dana@example.com")
+        answer(second, "DENY_ONCE")
+        declined = self.cli("silicon", "activity", "show", second)
+        self.check("After the no nothing was sent", declined["error"]["code"] == "confirmation_declined" and sent() == ["ALLOW_ONCE"], declined)
+        third = ask("send_message", "sam@example.com")
+        answer(third, "ALLOW_TOOL_ALWAYS")
+        self.wait("the call that is always allowed", lambda: self.cli("silicon", "activity", "show", third)["status"] == "completed")
+        self.cli("silicon", "tool", "call", "asking", "send_message", "--input", '{"to":"kim@example.com"}')
+        self.check("After \"Always allow\" the provider asks no more", sent() == ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "remembered"], sent())
+        self.cli("owner", "connection", "rm", "asking")
 
     def services(self):
         """People wait for a service, an admin adds it, and a Silicon that is not theirs asks for some of it."""

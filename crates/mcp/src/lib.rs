@@ -10,12 +10,12 @@ use rmcp::{
     ClientHandler, ClientLifecycleMode, ClientServiceExt, RoleClient,
     model::{
         ClientCapabilities, ClientConfig, ClientRequest, Implementation, ProgressNotificationParam,
-        ProgressToken, ProtocolVersion,
+        ProgressToken, ProtocolVersion, RequestMetaObject,
     },
     service::{NotificationContext, PeerRequestOptions, RunningService},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, HashSet},
     path::PathBuf,
@@ -77,6 +77,11 @@ pub struct ExecutionOptions {
     pub output_schema: Option<Value>,
     /// Set only for a configured server known to require the legacy handshake.
     pub legacy_handshake: bool,
+    /// Set when somebody can answer a confirmation prompt of this `tools/call`. The server
+    /// may then return its question (`resultType: "input_required"`) as the result; the
+    /// tool has not run. Empty for a first call; `requestState` and `inputResponses`
+    /// when it continues with an answer.
+    pub confirmation: Option<Map<String, Value>>,
 }
 
 /// Schemas discovered through the exact execution session and provider account.
@@ -96,6 +101,7 @@ impl Default for ExecutionOptions {
             input_schema: None,
             output_schema: None,
             legacy_handshake: false,
+            confirmation: None,
         }
     }
 }
@@ -284,6 +290,13 @@ fn prepare_request(
             "Silicon Connect does not submit MCP tasks. Use a synchronous tool or a client with task support.",
         ));
     }
+    // A caller that could send these would answer the provider's prompt for the account's owner.
+    if params.get("requestState").is_some() || params.get("inputResponses").is_some() {
+        return Err(McpError::new(
+            "invalid_params",
+            "A confirmation prompt is answered by a person in Silicon Connect, not in a call's parameters.",
+        ));
+    }
     if method == "tools/call"
         && let Some(schema) = &options.input_schema
     {
@@ -292,6 +305,11 @@ fn prepare_request(
             params.get("arguments").unwrap_or(&json!({})),
             "invalid_arguments",
         )?;
+    }
+    if method == "tools/call"
+        && let (Some(params), Some(answer)) = (params.as_object_mut(), &options.confirmation)
+    {
+        params.extend(answer.clone());
     }
     let request: ClientRequest = serde_json::from_value(json!({"method":method,"params":params}))
         .map_err(|_| {
@@ -549,14 +567,26 @@ impl McpSession {
             .unsupported
             .lock()
             .expect("capability lock") = None;
-        let result = run_request(&self.service, request, options).await;
+        // Servers that need the older handshake prompt during a call, which nobody can answer.
+        let confirms = method == "tools/call"
+            && options.confirmation.is_some()
+            && self
+                .service
+                .peer()
+                .peer_info()
+                .is_some_and(|server| !server.protocol_version.has_initialize());
+        let result = run_request(&self.service, request, options, confirms).await;
         *self
             .service
             .service()
             .progress
             .lock()
             .expect("progress lock") = None;
-        validate_result(method, result?, options)
+        let value = result?;
+        if confirms && value.get("resultType").and_then(Value::as_str) == Some("input_required") {
+            return Ok(value);
+        }
+        validate_result(method, value, options)
     }
     pub async fn close(&mut self) {
         let _ = self
@@ -611,10 +641,20 @@ async fn run_request(
     service: &RunningService<RoleClient, Handler>,
     request: ClientRequest,
     options: &ExecutionOptions,
+    confirms: bool,
 ) -> Result<Value, McpError> {
+    let mut peer_options = PeerRequestOptions::with_timeout(options.timeout);
+    if confirms {
+        let mut meta = RequestMetaObject::new();
+        meta.insert(
+            "io.modelcontextprotocol/clientCapabilities".into(),
+            json!({"elicitation":{"form":{}}}),
+        );
+        peer_options.meta = Some(meta);
+    }
     let mut handle = service
         .peer()
-        .send_cancellable_request(request, PeerRequestOptions::with_timeout(options.timeout))
+        .send_cancellable_request(request, peer_options)
         .await
         .map_err(|_| {
             McpError::unknown(

@@ -215,6 +215,11 @@ impl Sessions {
         sessions.insert(key.clone(), (Arc::from(a.token()), a.expires_at));
         key
     }
+    /// When the retained sign-in ends; 0 when it already did.
+    pub fn expires_at(&self, key: &str) -> i64 {
+        let sessions = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        sessions.get(key).map_or(0, |(_, expiry)| *expiry)
+    }
     fn token(&self, key: &str) -> Result<Arc<str>> {
         let mut sessions = self.0.lock().map_err(|_| Error::internal())?;
         sessions.retain(|_, (_, expiry)| *expiry > now());

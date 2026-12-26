@@ -21,7 +21,7 @@ token. Tokens stay in sealed HTTP-only cookies; sign-in is Silicon Accounts' hos
 
 - Public: the landing page (`components/site/`), the catalog and its entries, the docs, sign-in.
 - Signed in (`components/workspace/`, one file per area): connections with their tools, access, account and resources;
-  permission requests; the catalog and your own MCPs with their public release; permissions; organizations; activity;
+  permission requests; questions a service asks before it runs a tool; the catalog and your own MCPs with their public release; permissions; organizations; activity;
   hosts; settings; and the release review for accounts in `CONNECT_ADMINS`.
 
 `lib/app.config.ts` holds the name, links and navigation; `lib/connect.ts` every call to the API; `styles/global.css` the
@@ -67,8 +67,8 @@ pnpm test:e2e      # starts the service, the fixtures and Next itself; needs Rus
 pnpm build
 ```
 
-The browser tests follow one connection from setup through a Silicon's request, the answer, a call and its removal, and
-check the shell, refresh concurrency, cross-site requests, the phone layout and WCAG 2.2 AA on every page.
+The browser tests follow one connection from setup through a Silicon's request, the answer, a call and its removal, answer a
+service's confirmations, and check the shell, refresh concurrency, cross-site requests, the phone layout and WCAG 2.2 AA on every page.
 `E2E_CHANNEL=chrome` uses the installed Chrome instead of Playwright's Chromium. They do not cover organizations, real
 Tings or the hosted sign-in pages.
 

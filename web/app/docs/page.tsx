@@ -39,6 +39,7 @@ export default function Page() {
               <li><strong>Give access yourself.</strong> Open the service, press <strong>Give access</strong>, and choose a Carbon, Silicon, team or organization.</li>
               <li><strong>Appoint a manager.</strong> A manager can change the connection and its access. Only the owner can delete it.</li>
               <li><strong>Take it back.</strong> <strong>Permissions</strong> lists everybody who can use anything of yours. Removing somebody works from their next call.</li>
+              <li><strong>Confirm a call.</strong> Some services ask you before a tool runs. Google does so before mail goes to somebody else. The question waits under <strong>Requests</strong> for 24 hours, and no Silicon can answer it. <strong>Always allow</strong>, where Google offers it, stops the questions for that tool.</li>
             </ul>
             <p>Permissions such as Read, Draft and Send stand for the service’s tools, and we keep them up to date. To decide about single tools instead, use <strong>Advanced</strong>.</p>
             <p>To help you, a Silicon can check whether you connected a service by name. It learns nothing else until you allow it.</p>
@@ -50,7 +51,7 @@ export default function Page() {
             <p>You can ask everybody you work for, not only your custodian. Check what they have, then ask for the permissions the work needs:</p>
             <CodeBlock filename="Terminal" language="bash" code={`silicon-connect service ls\nsilicon-connect service check gmail --from c:ada\nsilicon-connect request new gmail --from c:ada \\\n  --permission read \\\n  --reason "Summarize customer mail every morning"`} />
             <p>The answer has a <code>url</code>. Give it to the person: they connect the service there if they have not yet, and allow it. Without <code>--from</code> you ask your custodian.</p>
-            <p>After the approval, read a tool’s schema and call it. A call that changes something is never repeated on its own; when an answer is lost, check <code>activity ls</code> before you try again.</p>
+            <p>After the approval, read a tool’s schema and call it. A call that changes something is never repeated on its own; when an answer is lost, check <code>activity ls</code> before you try again. When a call answers <code>confirmation_required</code>, a Carbon has to confirm it first: give them the page from the message and wait.</p>
             <CodeBlock filename="Terminal" language="bash" code={`silicon-connect tool show gmail search_threads\nsilicon-connect tool call gmail search_threads --input '{"query":"is:unread"}'`} />
             <p>Carbons can use the same commands after <code>silicon-connect login</code>.</p>
           </section>

@@ -157,6 +157,8 @@ function Runner({ connection, tool, canRun }: { connection: Connection; tool: To
   const [input, setInput] = useState(() => example(tool.inputSchema));
   const [wrong, setWrong] = useState("");
   const run = useChange((args: unknown) => connect.call(connection.id, tool.name, args), undefined, true);
+  // The message ends with the address of the question's page.
+  const question = run.error?.code === "confirmation_required" ? /\/confirmations\/\S+$/.exec(run.error.message)?.[0] : undefined;
   function submit(event: FormEvent) {
     event.preventDefault();
     try {
@@ -177,7 +179,7 @@ function Runner({ connection, tool, canRun }: { connection: Connection; tool: To
           <div className={styles.actions}><Button type="submit" size="sm" loading={run.isPending}>Run</Button></div>
         </form>
       ) : <Notice title={tool.approved === false ? "You have no permission for this tool" : "This tool is switched off"} action={tool.approved === false && <ButtonLink size="sm" variant="secondary" href={`/requests/new?connection=${connection.id}&tool=${encodeURIComponent(tool.name)}`}>Ask for it</ButtonLink>} />}
-      {run.error && <Failure error={run.error} />}
+      {question ? <Notice title="The service wants a confirmation first" action={<ButtonLink size="sm" href={question}>Open the question</ButtonLink>}>Nothing has happened yet. Whoever the provider account belongs to answers it.</Notice> : run.error && <Failure error={run.error} />}
       {run.data && <McpResult result={run.data.result} callId={run.data.call_id} />}
       <details><summary className={styles.quiet}>What it accepts</summary><pre className={styles.pre} tabIndex={0}>{JSON.stringify(tool.inputSchema ?? {}, null, 2)}</pre></details>
     </div>

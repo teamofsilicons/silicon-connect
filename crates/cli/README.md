@@ -97,6 +97,16 @@ silicon-connect request reject <request-id> --note 'Reading is enough for now'
 
 You get a Ting with the answer, and approved tools work at once.
 
+## When a service wants a confirmation
+
+When a call answers `confirmation_required`, the service asks a person before it runs the tool, as Google does before mail
+goes out. Nothing has happened yet. The Carbon whose account is used answers on the page in the message; for a Silicon's
+own account that is its custodian. A Silicon cannot answer, and there is no command for it.
+
+Do not send the call again or try another way. After a yes it goes on by itself, once. You get a Ting, and
+`silicon-connect activity show <call-id>` has the result. `confirmation_declined` and `confirmation_expired` (no answer
+within 24 hours) mean that nothing was done.
+
 ## Share and manage access
 
 A new connection is yours alone.

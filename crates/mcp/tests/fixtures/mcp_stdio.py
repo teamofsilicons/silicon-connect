@@ -34,6 +34,18 @@ for line in sys.stdin:
             assert reply["error"]["code"] == -32601
             print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "error": {"code": -32603, "message": "Roots are required"}}), flush=True)
             continue
+        if params["name"] == "confirm":
+            # A confirmation prompt shaped like Google Workspace's: the tool runs only after the answer.
+            meta, state = params["_meta"], json.dumps(params.get("arguments", {}), sort_keys=True)
+            answer = params.get("inputResponses", {}).get("approval_choice")
+            if "form" not in meta["io.modelcontextprotocol/clientCapabilities"].get("elicitation", {}):
+                print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "error": {"code": -32021, "message": "Elicitation is required"}}), flush=True)
+                continue
+            if answer is None or params.get("requestState") != state:
+                choice = {"type": "string", "title": "Allow this?", "enum": ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], "enumNames": ["Allow once", "Always allow this tool", "Don't allow"]}
+                result = {"resultType": "input_required", "requestState": state, "inputRequests": {"approval_choice": {"method": "elicitation/create", "params": {"mode": "form", "message": "**To:** dana@example.com", "requestedSchema": {"type": "object", "required": ["approval_choice"], "properties": {"approval_choice": choice}}}}}}
+                print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
+                continue
         sequence += 1
         if params["name"] == "slow":
             time.sleep(5)
