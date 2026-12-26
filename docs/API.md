@@ -99,15 +99,18 @@ in to it, and its **permissions**: groups of tools in plain words, such as Read,
 | GET `/services` | **Public, no sign-in.** `Service[]`. With a token, `requested` says what the caller waits for. |
 | GET `/services/{service}` | **Public, no sign-in.** One service. |
 | GET `/services/{service}/status?from=` | Whether an account connected it and what the caller may do with it: `{service, from, connected, connection_id, allowed_tools, request_id}`. `from` defaults to a Silicon's custodian. |
-| POST `/services/{service}/connect` | `{another?, owner?, client_id?, client_secret?}` → `{connection, authorization_url}`. Open `authorization_url` to sign in; it is `null` when the service is connected already. |
+| POST `/services/{service}/connect` | `{another?, owner?, url?, client_id?, client_secret?}` → `{connection, authorization_url}`. Open `authorization_url` to sign in; it is `null` when the service is connected already. |
 | POST `/service-requests` | `{service}` or `{name}`, and `note?` → `Service`. Wait for a service that is not ready or not listed. A Ting tells you when it is. |
 | DELETE `/service-requests/{service}` | Stop waiting. |
 
-`Service`: `{slug, name, description, category, source_url, ready, own_app, permissions:[{id, name, description, tools,
-scopes}], requested}`.
+`Service`: `{slug, name, description, category, source_url, ready, own_app, address?, steps?, permissions:[{id, name,
+description, tools, scopes}], requested}`.
 
 - `ready: false` answers `connect` with 409 `service_not_ready`, unless you send the `client_id` (and `client_secret`) of
   an OAuth app of your own and `own_app` is true.
+- `address` is there when every customer has their own server at the provider, as with Salesforce: it is what that
+  address looks like, with `*` for your part, and `steps` say how to get it and the keys. Send yours as `url` with your
+  `client_id` and `client_secret`; without them `connect` answers 400 `own_server_needed`.
 - `another: true` connects one more account. `owner` connects it for an organization or team, whose members alone can
   use it.
 - **Permissions as tools.** Wherever a list of tools gives access, `group:{id}` stands for a permission: `{"account":
@@ -126,7 +129,8 @@ scopes}], requested}`.
 | PUT `/admin/services/{service}` | Add or change a service and its permissions, for everybody who has them. |
 | POST `/admin/services/{service}/answer` | `{add, note?}` opens or closes it. Everybody who waited gets a Ting. |
 
-An OAuth app is used only for a connection to the exact address of a service that names its issuer.
+An OAuth app is used only for a connection to the exact address of a service that names its issuer. A `*` in a service's
+address stands for the customer's part; such a service uses only the customers' own OAuth apps.
 
 ## Connections
 

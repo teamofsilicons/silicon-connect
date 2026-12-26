@@ -13,6 +13,8 @@ export interface Service {
   ready: boolean;
   /** It works with an OAuth app of the caller's own. */
   own_app: boolean;
+  /** Every customer has their own server: its address with `*` for their part, and how to get it and the keys. */
+  address?: string; steps?: string[];
   permissions: Permission[]; requested: boolean;
 }
 export interface ServiceSetup { url: string; steps: string[] }
@@ -117,7 +119,7 @@ export const connect = {
 
   services: () => get<Service[]>("/services"),
   service: (slug: string) => get<Service>(`/services/${seg(slug)}`),
-  connectService: (slug: string, input: { another?: boolean; owner?: string; client_id?: string; client_secret?: string } = {}) => send<{ connection: Connection; authorization_url: string | null }>("post", `/services/${seg(slug)}/connect`, input),
+  connectService: (slug: string, input: { another?: boolean; owner?: string; url?: string; client_id?: string; client_secret?: string } = {}) => send<{ connection: Connection; authorization_url: string | null }>("post", `/services/${seg(slug)}/connect`, input),
   want: (input: { service?: string; name?: string; note?: string }) => send<Service>("post", "/service-requests", input),
   unwant: (slug: string) => drop(`/service-requests/${seg(slug)}`),
 

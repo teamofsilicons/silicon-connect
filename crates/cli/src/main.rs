@@ -854,6 +854,7 @@ async fn dispatch(
                 service,
                 another,
                 client_id,
+                address,
             } => {
                 let client_secret = client_id
                     .is_some()
@@ -864,6 +865,7 @@ async fn dispatch(
                     .filter(|secret| !secret.is_empty());
                 let input = ServiceConnectInput {
                     another,
+                    url: address,
                     client_id,
                     client_secret,
                     ..Default::default()

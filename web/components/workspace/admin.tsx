@@ -55,11 +55,12 @@ export function AdminPage() {
 /** What still has to happen before people can connect it. */
 function needs(service: AdminService): { text: string; href?: string } {
   if (!service.url) return { text: "Needs the address of its official MCP server", href: `/admin/services/${service.slug}` };
+  if (service.url.includes("*")) return { text: "Each customer enters their own address and keys" };
   if (!service.has_app) return { text: `Needs an OAuth app at ${new URL(service.issuer!).host}`, href: "/admin/keys" };
   return { text: service.needs_app ? "Its OAuth app is saved" : "Needs no keys" };
 }
 const State = ({ service }: { service: AdminService }) =>
-  service.ready ? <Badge tone="success">Ready</Badge> : !service.url ? <Badge>No address</Badge> : !service.has_app ? <Badge tone="warning">Keys needed</Badge> : <Badge>Not added</Badge>;
+  service.ready ? <Badge tone="success">Ready</Badge> : !service.url ? <Badge>No address</Badge> : !service.has_app ? <Badge tone="warning">Keys needed</Badge> : <Badge>{service.url.includes("*") ? "Customers’ own keys" : "Not added"}</Badge>;
 
 function Waiting({ services }: { services: AdminService[] }) {
   const items = services.filter(item => item.waiting > 0).sort((a, b) => b.waiting - a.waiting);

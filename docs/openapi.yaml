@@ -299,6 +299,8 @@ components:
         source_url: {type: [string, 'null'], format: uri}
         ready: {type: boolean, description: It can be connected now.}
         own_app: {type: boolean, description: It can be connected with an OAuth app of your own.}
+        address: {type: string, description: 'Only where every customer has their own server: what its address looks like, with `*` for your part.'}
+        steps: {type: array, items: {type: string}, description: How to get that address and an OAuth app there.}
         permissions: {type: array, items: {$ref: '#/components/schemas/Permission'}}
         requested: {type: boolean, description: The caller waits for it.}
     ServiceStatus:
@@ -809,9 +811,10 @@ paths:
     post:
       tags: [services]
       description: Connect it. Its owner then signs in at `authorization_url`, which is null when there is nothing to sign in to.
-      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, properties: {another: {type: boolean, default: false}, owner: {type: [string, 'null']}, client_id: {type: [string, 'null']}, client_secret: {type: [string, 'null'], writeOnly: true}}}}}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, properties: {another: {type: boolean, default: false}, owner: {type: [string, 'null']}, url: {type: [string, 'null'], description: 'Your own server, for a service with an `address`.'}, client_id: {type: [string, 'null']}, client_secret: {type: [string, 'null'], writeOnly: true}}}}}}
       responses:
         '200': {description: The connection, content: {application/json: {schema: {type: object, properties: {data: {type: object, properties: {connection: {$ref: '#/components/schemas/Connection'}, authorization_url: {type: [string, 'null'], format: uri}}}}}}}}
+        '400': {description: '`own_server_needed`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '409': {description: '`service_not_ready`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/service-requests:
     post:

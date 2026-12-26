@@ -56,7 +56,8 @@ pub struct Definition {
     pub category: String,
     #[serde(default)]
     pub source_url: Option<String>,
-    /// Its official MCP server. `None`: there is none that we can use yet.
+    /// Its official MCP server. `None`: there is none that we can use yet. A `*` is the
+    /// customer's part: each of them has their own server and registers their own OAuth app.
     #[serde(default)]
     pub url: Option<String>,
     /// `oauth` or `none`.
@@ -79,6 +80,28 @@ pub struct Definition {
     /// For admins only.
     #[serde(default)]
     pub note: String,
+}
+impl Definition {
+    pub fn own_server(&self) -> bool {
+        self.url.as_deref().is_some_and(|url| url.contains('*'))
+    }
+    /// Whether `address` is a server of this service.
+    fn at(&self, address: Option<&str>) -> bool {
+        let (Some(url), Some(address)) = (self.url.as_deref(), address) else {
+            return false;
+        };
+        let Some((start, end)) = url.split_once('*') else {
+            return url == address;
+        };
+        // Only plain path segments, so it cannot lead to another place on that host.
+        let plain = |part: &str| {
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        };
+        address
+            .strip_prefix(start)
+            .and_then(|rest| rest.strip_suffix(end))
+            .is_some_and(|own| own.split('/').all(plain))
+    }
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct ServiceRecord {
@@ -164,11 +187,13 @@ pub fn of(app: &App, c: &ConnectionRecord) -> Result<Option<Offer>> {
     }
     if let Some(slug) = &c.service
         && let Some(offer) = find(app, slug)?
-        && offer.def.url == c.url
+        && offer.def.at(c.url.as_deref())
     {
         return Ok(Some(offer));
     }
-    Ok(all(app)?.into_iter().find(|offer| offer.def.url == c.url))
+    Ok(all(app)?
+        .into_iter()
+        .find(|offer| offer.def.at(c.url.as_deref())))
 }
 fn issuer_key(issuer: &str) -> &str {
     issuer.trim_end_matches('/')
@@ -218,7 +243,10 @@ fn has_app(app: &App, def: &Definition) -> Result<bool> {
     })
 }
 fn ready(app: &App, offer: &Offer) -> Result<bool> {
-    Ok(offer.live && offer.def.url.is_some() && has_app(app, &offer.def)?)
+    Ok(offer.live
+        && offer.def.url.is_some()
+        && !offer.def.own_server()
+        && has_app(app, &offer.def)?)
 }
 
 /// The permissions of `c`, with "Everything else" when some of its tools fit none.
@@ -299,8 +327,17 @@ pub fn unknown_permission(name: &str, id: &str, known: &[Permission]) -> Error {
 }
 
 fn view(app: &App, offer: Offer, waits: &BTreeSet<String>) -> Result<Service> {
+    let ready = ready(app, &offer)?;
+    let (address, steps) = if offer.def.own_server() {
+        let steps = offer.def.setup.map(|s| s.steps).unwrap_or_default();
+        (offer.def.url.clone(), steps)
+    } else {
+        (None, vec![])
+    };
     Ok(Service {
-        ready: ready(app, &offer)?,
+        ready,
+        address,
+        steps,
         own_app: offer.def.url.is_some() && offer.def.auth == "oauth",
         requested: waits.contains(&offer.def.slug),
         slug: offer.def.slug,
@@ -392,9 +429,30 @@ pub async fn connect(
         .client_id
         .as_deref()
         .is_some_and(|id| !id.trim().is_empty());
+    let own_server = offer.def.own_server();
+    if own_server && !(own && offer.def.at(input.url.as_deref())) {
+        return Err(Error::new(
+            400,
+            "own_server_needed",
+            format!(
+                "Every {} customer has their own server. Send its address and your own OAuth app there.",
+                offer.def.name
+            ),
+            &format!(
+                "The address looks like {}. See where to find both with silicon-connect service show {slug}, then: silicon-connect service connect {slug} --client-id CLIENT_ID --address ADDRESS.",
+                offer.def.url.as_deref().unwrap_or_default()
+            ),
+        ));
+    }
+    if !own_server && input.url.is_some() {
+        return Err(Error::bad(format!(
+            "{} has one address for everybody. Leave url out.",
+            offer.def.name
+        )));
+    }
     // An admin tries a service before everybody gets it.
     let tries = app.config.admins.contains(a.uuid()) && has_app(&app, &offer.def)?;
-    let url = match offer.def.url.clone() {
+    let url = match input.url.or_else(|| offer.def.url.clone()) {
         Some(url) if own || tries || ready(&app, &offer)? => url,
         _ => {
             return Err(Error::new(
@@ -411,7 +469,9 @@ pub async fn connect(
     let lock = app.lock(&format!("service:{owner}"));
     let _guard = lock.lock().await;
     let mine = connections_of(&app, &owner, &slug)?;
-    let chosen = mine.first().filter(|_| !input.another).cloned();
+    let chosen = mine
+        .into_iter()
+        .find(|c| !input.another && (!own_server || c.url.as_ref() == Some(&url)));
     let (c, access, fresh) = match chosen {
         Some(c) => {
             let (c, access) = con::resolve(&app, &a.account, &c.id, true).await?;
@@ -591,7 +651,7 @@ pub async fn want(
     };
     let existing = find(&app, &slug)?;
     if let Some(offer) = &existing
-        && ready(&app, offer)?
+        && (offer.def.own_server() || ready(&app, offer)?)
     {
         return Err(Error::new(
             409,
@@ -685,7 +745,7 @@ fn admin_view(
     let mut count = 0;
     let mut seen = BTreeSet::new();
     for c in connections {
-        if offer.def.url.is_some() && c.url == offer.def.url {
+        if offer.def.at(c.url.as_deref()) {
             count += 1;
             // Only what this admin connected: other people's tool names are theirs.
             if c.owner_uuid == a.uuid() {
@@ -862,6 +922,18 @@ pub fn validate(def: &Definition) -> Result<()> {
     }
     if !matches!(def.auth.as_str(), "oauth" | "none") {
         return Err(Error::bad("Choose oauth or none."));
+    }
+    if let Some((start, end)) = def.url.as_deref().and_then(|url| url.split_once('*'))
+        && (start.split('/').count() < 4
+            || !start.ends_with('/')
+            || !end.starts_with('/')
+            || end.contains('*')
+            || def.auth != "oauth"
+            || def.needs_app)
+    {
+        return Err(Error::bad(
+            "Use one * for whole parts of the path, only where people sign in with an OAuth app of their own.",
+        ));
     }
     if let Some(issuer) = &def.issuer {
         checked_issuer(issuer)?;
@@ -1488,6 +1560,98 @@ mod tests {
             .await,
             "service_not_ready"
         );
+    }
+
+    #[tokio::test]
+    async fn every_customer_connects_their_own_server() {
+        let f = people().await;
+        let service = ok(&f, "Ada", "GET", "/api/v1/services/salesforce", None).await;
+        assert_eq!(service["ready"], false);
+        assert!(service["address"].as_str().unwrap().contains('*'));
+        assert!(!service["steps"].as_array().unwrap().is_empty());
+        // Nobody waits for it: whoever has the keys can connect it now.
+        assert_eq!(
+            code(
+                &f,
+                "Ada",
+                "POST",
+                "/api/v1/service-requests",
+                json!({"service":"salesforce"})
+            )
+            .await,
+            "service_ready"
+        );
+        let base = "https://api.salesforce.com/platform/mcp/v1";
+        let own = format!("{base}/d/acme/platform/sobject-all");
+        for input in [
+            json!({}),
+            json!({"client_id":"id"}),
+            json!({"url":own}),
+            json!({"client_id":"id","url":"https://evil.example/mcp"}),
+        ] {
+            assert_eq!(
+                code(
+                    &f,
+                    "Ada",
+                    "POST",
+                    "/api/v1/services/salesforce/connect",
+                    input
+                )
+                .await,
+                "own_server_needed"
+            );
+        }
+        // Everybody else's address stays ours to choose.
+        assert_eq!(
+            f.as_(
+                "Ada",
+                "POST",
+                "/api/v1/services/notion/connect",
+                Some(json!({"client_id":"id","url":own}))
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+
+        let at = |url: String| {
+            let c = ConnectionRecord {
+                url: Some(url),
+                service: Some("salesforce".into()),
+                ..Default::default()
+            };
+            of(&f.app, &c).unwrap().map(|offer| offer.def.slug)
+        };
+        for part in ["acme", "acme/develop", "acme--uat/sandbox"] {
+            let url = format!("{base}/d/{part}/platform/sobject-all");
+            assert_eq!(at(url).as_deref(), Some("salesforce"), "{part}");
+        }
+        for part in [
+            "",
+            "/",
+            "acme/",
+            "..",
+            "acme/../x",
+            "a%2fb",
+            "a?b",
+            "a#b",
+            "a b",
+        ] {
+            let url = format!("{base}/d/{part}/platform/sobject-all");
+            assert_eq!(at(url), None, "{part}");
+        }
+        assert_eq!(at(format!("{base}/platform/sobject-all")), None);
+
+        let mut def = find(&f.app, "salesforce").unwrap().unwrap().def;
+        for url in [
+            "https://*/mcp",
+            "https://a.example*/mcp",
+            "https://a.example/x*/mcp",
+            "https://a.example/*/b/*/mcp",
+        ] {
+            def.url = Some(url.into());
+            assert!(validate(&def).is_err(), "{url}");
+        }
     }
 
     /// An MCP that says it signs in with Google must not get to use our Google app.
