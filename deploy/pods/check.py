@@ -15,6 +15,7 @@ import re
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -353,6 +354,7 @@ if __name__ == "__main__":
     step = {f.__name__: f for f in (old, moved, shared, live, once, stopping, again, load)}[sys.argv[1]]
     try:
         step(*sys.argv[2:])
-    except AssertionError as error:
-        sys.exit(f"{step.__name__}: {error}")
+    except Exception as error:
+        lines = [str(frame.lineno) for frame in traceback.extract_tb(error.__traceback__) if frame.filename == __file__]
+        sys.exit(f"{step.__name__}: {error or 'wrong'} ({type(error).__name__}, line {' > '.join(lines[1:])})")
     STATE.write_text(json.dumps(state))

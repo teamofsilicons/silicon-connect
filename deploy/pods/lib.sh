@@ -3,6 +3,7 @@
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 N=connect-pods-$$
 WORK=$(mktemp -d)
+MEMORY=${MEMORY:-512m}  # memory_limit in deploy/pod.yaml
 POSTGRES=postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 PYTHON=python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
 cleanup() {
@@ -62,12 +63,22 @@ point() { # point TEXT COMMAND...
   if wait $!; then echo "pass  $text ($((SECONDS - begin)) s)"
   else echo "FAIL  $text ($((SECONDS - begin)) s)"; tail -15 "$WORK/out" | cut -c1-600; failed=1; fi
 }
+# At the end: how the copies ended and what they logged, if a point failed.
+finish() {
+  if [ $failed = 1 ]; then
+    for c in old 1 2; do
+      docker inspect -f "--- $c: {{.State.Status}}, exit {{.State.ExitCode}}, out of memory: {{.State.OOMKilled}}" $N-$c 2>/dev/null || continue
+      docker logs $N-$c 2>&1 | tail -15 | cut -c1-400
+    done
+  fi
+  exit $failed
+}
 # One command of the image, in a container that can write nothing at all.
-tool() { docker run --rm --name $N-tool "${POD[@]}" --memory "${MEMORY:-256m}" --memory-swap "${MEMORY:-256m}" "${SETTINGS[@]}" -v $N-data:/data "$@"; }
+tool() { docker run --rm --name $N-tool "${POD[@]}" --memory "$MEMORY" --memory-swap "$MEMORY" "${SETTINGS[@]}" -v $N-data:/data "$@"; }
 # copy NUMBER [more docker options]: a pod. Both share one network, so the second listens on 8081.
 copy() {
   local number=$1; shift
-  docker run -d --name $N-$number "${POD[@]}" --tmpfs /tmp --memory "${MEMORY:-256m}" --memory-swap "${MEMORY:-256m}" "${SETTINGS[@]}" "${PG[@]}" \
+  docker run -d --name $N-$number "${POD[@]}" --tmpfs /tmp --memory "$MEMORY" --memory-swap "$MEMORY" "${SETTINGS[@]}" "${PG[@]}" \
     -e CONNECT_BIND=0.0.0.0:$((8079 + number)) "$@" $IMAGE serve >/dev/null
 }
 check() { docker exec $N-world python3 /connect/deploy/pods/check.py "$@"; }

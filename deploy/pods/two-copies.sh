@@ -62,7 +62,7 @@ start_around
 point "The server of today works with SQLite" old_server
 point "move-data --check reads its data while it runs, and leaves no trace" practice
 point "move-data copies everything over TLS, twice, then migrate" move
-point "Two copies start with a read-only disk and ${MEMORY:-256m} of memory" begin_both
+point "Two copies start with a read-only disk and $MEMORY of memory" begin_both
 point "Everything is there after the move, saved sign-ins work, and an open question gets its answer" check moved
 point "1. What copy 1 saves, copy 2 reads at once. Sign-ins too" check shared
 point "2. A host on copy 1 gets a job of copy 2, and copy 2 cancels a call on copy 1" check live
@@ -71,5 +71,4 @@ point "4. Copy 1 stops during requests and a call of 20 seconds: none fails" sto
 point "5. Both start again with nothing kept, and everything is there" begin_again
 point "move-data refuses once a server worked on the new database" too_late
 echo "Image: $(docker image inspect -f '{{.Size}}' $IMAGE | awk '{printf "%.0f MB", $1 / 1e6}'), idle memory: $(docker stats --no-stream --format '{{.MemUsage}}' $N-1 $N-2 | cut -d/ -f1 | xargs | sed 's/ / and /')"
-if [ $failed = 1 ]; then for c in old 1 2; do echo "--- $c"; docker logs $N-$c 2>&1 | tail -15 | cut -c1-400; done; fi
-exit $failed
+finish

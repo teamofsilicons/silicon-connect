@@ -119,6 +119,8 @@ The values travel encrypted as they are stored, inside a TLS connection whose ce
   at least 620 seconds, or it cuts such a call off.
 - **Stopping can take as long.** After `SIGTERM` a copy takes no new work and lets running calls finish, for up to
   `CONNECT_STOP_SECONDS`, 590. A copy with nothing to do ends within seconds. Kubernetes must wait 600.
+- **A copy may use 512 MB** although it needs little when nothing happens. A result can have 20 MB, and while it is saved or
+  read it is in memory several times: encrypted, plain and as an answer. Several at once need that room.
 - **PostgreSQL directly, not through a pooler** such as PgBouncer or RDS Proxy: Connect uses locks and `LISTEN`, which
   belong to one connection.
 - **The pods call addresses that people enter.** Like today's server they must never reach the cloud's own address for

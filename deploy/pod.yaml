@@ -47,7 +47,7 @@ optional:                    # it starts without these; the addresses default to
   - POSTMARK_SERVER_TOKEN
 practice_stand_ins: [POSTMARK_SERVER_TOKEN]
 calls: [accounts, organizations, contacts, ting]   # and every MCP server on the internet that people add
-size: { cpu: 100m, memory: 128Mi, memory_limit: 256Mi }
+size: { cpu: 100m, memory: 128Mi, memory_limit: 512Mi }
 scale: { min: 1, max: 6, cpu_percent: 70 }
 live_connections: false      # hosts ask again every 20 seconds
 max_request_mb: 20

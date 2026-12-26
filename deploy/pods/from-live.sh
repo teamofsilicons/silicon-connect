@@ -61,5 +61,4 @@ point "Its backup.py saves the data, while it runs and after it stopped" backup
 point "move-data moves the folder of the stopped server" move folder /data
 point "move-data moves the unpacked last backup, one file alone, and both are the same" last_backup
 point "From the backup everything is there, saved sign-ins work, and the question gets its answer once" serve
-if [ $failed = 1 ]; then for c in old 1; do echo "--- $c"; docker logs $N-$c 2>&1 | tail -15 | cut -c1-400; done; fi
-exit $failed
+finish
