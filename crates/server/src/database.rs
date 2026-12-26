@@ -191,16 +191,17 @@ macro_rules! parameter_array { ($($n:literal),*) => { $(impl<T: ToSql> Parameter
 parameter_array!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
 
 /// How this service opens a PostgreSQL connection: plain text only to this machine, and
-/// everywhere else TLS with the server's certificate and name checked, even when the
-/// address asks for less. `DATABASE_CA_FILE` names a file with the database's own
-/// certificate authority. No error repeats the address.
+/// everywhere else TLS with the server's certificate and name checked, whatever `sslmode`
+/// says. `sslrootcert` in the address names a file with the database's own certificate
+/// authority. No error repeats the address.
 pub(crate) fn postgres_settings(url: &str) -> Result<(tokio_postgres::Config, MakeTlsConnector)> {
     use tokio_postgres::config::{Host, SslMode};
     let invalid = |problem: &str| {
         tracing::error!(problem, "The database cannot be reached");
         rusqlite::Error::InvalidQuery
     };
-    let mut config: tokio_postgres::Config = url
+    let (address, authorities) = without_tls(url);
+    let mut config: tokio_postgres::Config = address
         .parse()
         .map_err(|_| invalid("DATABASE_URL is not a PostgreSQL address"))?;
     let mut loopback = true;
@@ -226,17 +227,50 @@ pub(crate) fn postgres_settings(url: &str) -> Result<(tokio_postgres::Config, Ma
             SslMode::Require
         });
     let mut tls = native_tls::TlsConnector::builder();
-    if let Some(file) = std::env::var_os("DATABASE_CA_FILE").filter(|file| !file.is_empty()) {
-        let unusable = "DATABASE_CA_FILE is not a readable PEM file with certificates";
-        let pem = std::fs::read(file).map_err(|_| invalid(unusable))?;
-        for authority in
-            native_tls::Certificate::stack_from_pem(&pem).map_err(|_| invalid(unusable))?
-        {
-            tls.add_root_certificate(authority);
+    if let Some(file) = authorities {
+        let certificates = std::fs::read(file)
+            .ok()
+            .and_then(|pem| native_tls::Certificate::stack_from_pem(&pem).ok())
+            .filter(|certificates| !certificates.is_empty())
+            .ok_or_else(|| {
+                invalid(
+                    "sslrootcert in DATABASE_URL does not name a readable PEM file with certificates",
+                )
+            })?;
+        for certificate in certificates {
+            tls.add_root_certificate(certificate);
         }
     }
     let tls = tls.build().map_err(|_| invalid("TLS is not available"))?;
     Ok((config, MakeTlsConnector::new(tls)))
+}
+/// The address without `sslmode` and `sslrootcert`, which the driver would refuse, and the
+/// file that `sslrootcert` names.
+fn without_tls(url: &str) -> (String, Option<String>) {
+    // The settings begin at the first "?" after the password.
+    let host = url.find('@').unwrap_or(0);
+    let Some(query) = url[host..].find('?').map(|at| host + at) else {
+        return (url.to_owned(), None);
+    };
+    let mut file = None;
+    let mut rest = Vec::new();
+    for setting in url[query + 1..].split('&') {
+        match setting.split_once('=').map_or(setting, |(name, _)| name) {
+            "sslmode" => {}
+            "sslrootcert" => {
+                let setting = setting.replace('+', "%2B");
+                file = url::form_urlencoded::parse(setting.as_bytes())
+                    .next()
+                    .map(|(_, file)| file.into_owned());
+            }
+            _ => rest.push(setting),
+        }
+    }
+    let mut address = url[..query].to_owned();
+    if !rest.is_empty() {
+        address += &format!("?{}", rest.join("&"));
+    }
+    (address, file)
 }
 /// Opens one PostgreSQL connection by the rules above.
 pub fn postgres_client(url: &str) -> Result<postgres::Client> {
@@ -690,4 +724,69 @@ mod tests {
             "INSERT INTO public_ids(id) VALUES($1) ON CONFLICT DO NOTHING"
         );
     }
+    #[test]
+    fn every_other_machine_needs_tls_whatever_the_address_says() {
+        use tokio_postgres::config::SslMode;
+        const PASSWORD: &str = "p%40ss%2Fw%3Frd%25";
+        let address = |rest: &str| format!("postgresql://connect:{PASSWORD}@{rest}");
+        // What every pod gets.
+        assert_eq!(
+            without_tls(&address(
+                "db.example:5432/connect?sslmode=verify-full&sslrootcert=/certificates/rds.pem"
+            )),
+            (
+                address("db.example:5432/connect"),
+                Some("/certificates/rds.pem".into())
+            )
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("authority+1.pem");
+        std::fs::write(&file, AUTHORITY).unwrap();
+        let file = file.to_str().unwrap();
+        for (rest, mode) in [
+            (
+                format!("db.example/connect?sslmode=verify-full&sslrootcert={file}"),
+                SslMode::Require,
+            ),
+            (
+                format!(
+                    "db.example/connect?sslrootcert={}&connect_timeout=3",
+                    file.replace('/', "%2F")
+                ),
+                SslMode::Require,
+            ),
+            (
+                "db.example/connect?sslmode=disable".into(),
+                SslMode::Require,
+            ),
+            ("db.example/connect".into(), SslMode::Require),
+            (
+                "127.0.0.1/connect?sslmode=verify-full".into(),
+                SslMode::Disable,
+            ),
+        ] {
+            let (config, _) = postgres_settings(&address(&rest)).unwrap();
+            assert_eq!(config.get_ssl_mode(), mode, "{rest}");
+            assert_eq!(config.get_password(), Some(b"p@ss/w?rd%".as_slice()));
+            assert_eq!(config.get_dbname(), Some("connect"));
+        }
+        std::fs::write(dir.path().join("empty.pem"), "").unwrap();
+        for wrong in ["missing.pem", "empty.pem"] {
+            let wrong = dir.path().join(wrong);
+            let rest = format!("db.example/connect?sslrootcert={}", wrong.display());
+            assert!(postgres_settings(&address(&rest)).is_err());
+        }
+    }
+    /// Made up; its key was thrown away.
+    const AUTHORITY: &str = "-----BEGIN CERTIFICATE-----\n\
+        MIIBjzCCATWgAwIBAgIUWu4oqfVyQ2HGyGSZyLsjp2T81d8wCgYIKoZIzj0EAwIw\n\
+        HDEaMBgGA1UEAwwRTWFkZS11cCBhdXRob3JpdHkwIBcNMjYxMjI2MDE0ODE1WhgP\n\
+        MjEyNjEyMDIwMTQ4MTVaMBwxGjAYBgNVBAMMEU1hZGUtdXAgYXV0aG9yaXR5MFkw\n\
+        EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEeN43c03/D0h+UfleksIIXnVYWa4OSthw\n\
+        QSmOhHajfa/Tp6MKOAOtB7i81xPb//EAno24ceAzBchnzqaIGK3M5aNTMFEwHQYD\n\
+        VR0OBBYEFIi/62S2L5oAp6JPzCmIsw+QXHZ0MB8GA1UdIwQYMBaAFIi/62S2L5oA\n\
+        p6JPzCmIsw+QXHZ0MA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIg\n\
+        dn6Ba0ECerbGGzrwNsum37vTAtjSDxJxRuapHJdofHACIQDjijaMM+WT2ctaz4gY\n\
+        B3JWh4muICB3lPT5rTSB8yoIgQ==\n\
+        -----END CERTIFICATE-----\n";
 }
