@@ -679,6 +679,9 @@ pub enum ServiceCommand {
         /// Use an OAuth app of your own; the secret is asked for without showing it.
         #[arg(long, value_name = "CLIENT_ID")]
         client_id: Option<String>,
+        /// Your own server, for a service whose service show has an address.
+        #[arg(long, value_name = "ADDRESS", requires = "client_id")]
+        address: Option<String>,
     },
     /// Ask for a service that is not ready or not listed. You get a Ting when it is.
     #[command(

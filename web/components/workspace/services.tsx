@@ -141,12 +141,13 @@ function Browse({ services, connections, owner }: { services: Service[]; connect
         <div><SiliconLink href={`/services/${item.slug}`}>{item.name}</SiliconLink><p>{item.description}</p></div>
         {connection?.account?.connected ? <ButtonLink size="sm" variant="ghost" href={`/connections/${connection.id}`}>Connected</ButtonLink>
           : item.ready || connection ? <Button size="sm" variant="secondary" aria-label={`Connect ${item.name}`} loading={signIn.busy === item.slug} disabled={signIn.busy !== null} onClick={() => signIn.run(item.slug, connection ? signInAgain(connection) : connectService(item.slug, { owner }), !item.own_app)}>Connect</Button>
+          : item.address ? <ButtonLink size="sm" variant="secondary" aria-label={`Set up ${item.name}`} href={`/services/${item.slug}`}>Set up</ButtonLink>
           : item.requested ? <Badge>You asked for it</Badge>
           : <Button size="sm" variant="ghost" aria-label={`Ask for it: ${item.name}`} loading={want.isPending && want.variables.service === item.slug} onClick={() => want.mutate({ service: item.slug })}>Ask for it</Button>}
       </li>
     );
   };
-  const ready = found.filter(item => item.ready || mine(item.slug));
+  const ready = found.filter(item => item.ready || item.address || mine(item.slug));
   const later = found.filter(item => !ready.includes(item));
   return (
     <>
@@ -168,18 +169,19 @@ function Browse({ services, connections, owner }: { services: Service[]; connect
   );
 }
 
-/** The fields for an OAuth app of somebody's own. */
-export function OwnApp({ busy, onSubmit }: { busy: boolean; onSubmit: (app: { client_id: string; client_secret?: string }) => void }) {
-  const [app, setApp] = useState({ client_id: "", client_secret: "" });
+/** The fields for an OAuth app of somebody's own, and for their own server where `address` says what it looks like. */
+export function OwnApp({ busy, address, onSubmit }: { busy: boolean; address?: string; onSubmit: (app: { url?: string; client_id: string; client_secret?: string }) => void }) {
+  const [app, setApp] = useState({ url: "", client_id: "", client_secret: "" });
   function submit(event: FormEvent) {
     event.preventDefault();
-    onSubmit({ client_id: app.client_id.trim(), ...(app.client_secret ? { client_secret: app.client_secret.trim() } : {}) });
+    onSubmit({ ...(address ? { url: app.url.trim() } : {}), client_id: app.client_id.trim(), ...(app.client_secret ? { client_secret: app.client_secret.trim() } : {}) });
   }
   return (
     <form className={styles.form} onSubmit={submit}>
       <Notice title="Create an OAuth app with this callback address" action={<><code className={styles.address}>{CALLBACK}</code><CopyButton value={CALLBACK} label="Copy the callback address" iconOnly variant="plain" /></>}>
         You find it in the provider’s developer settings. From then on, this connection signs in with your app instead of ours.
       </Notice>
+      {address && <Input label="Server address" type="url" value={app.url} onChange={event => setApp({ ...app, url: event.target.value })} required autoComplete="off" description={`It looks like ${address}`} />}
       <div className={styles.formRow}>
         <Input label="Client ID" value={app.client_id} onChange={event => setApp({ ...app, client_id: event.target.value })} required autoComplete="off" />
         <Input label="Client secret" type="password" value={app.client_secret} onChange={event => setApp({ ...app, client_secret: event.target.value })} autoComplete="new-password" description="Leave it empty if the provider gave you none." />
@@ -212,18 +214,23 @@ function ServiceView({ service }: { service: Service }) {
       {signIn.note}
       {signIn.error && <Failure error={signIn.error} />}
       {mine.length > 0 && <Box>{mine.map(item => <ConnectionRow key={item.id} item={item} />)}</Box>}
-      <div className={styles.actions}>
+      {service.address ? (
+        <Section title={`Connect your own ${service.name}`} text={`Every ${service.name} customer has their own address and keys. An admin of your ${service.name} sets this up once.`}>
+          <ol className={styles.steps}>{service.steps?.map(step => <li key={step}>{step}</li>)}</ol>
+          <OwnApp address={service.address} busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", connectService(service.slug, app))} />
+        </Section>
+      ) : <><div className={styles.actions}>
         {service.ready || me.data?.admin && service.own_app ? (
           <Button variant={mine.length > 0 ? "secondary" : "primary"} loading={signIn.busy === "connect"} onClick={() => signIn.run("connect", connectService(service.slug, { another: mine.length > 0 }), !service.own_app)}>{mine.length > 0 ? "Connect another account" : `Connect ${service.name}`}</Button>
         ) : service.requested ? <><Badge>You asked for it</Badge><Button size="sm" variant="ghost" loading={unwant.isPending} onClick={() => unwant.mutate()}>Never mind</Button></> : <Button loading={want.isPending} onClick={() => want.mutate()}>{`Ask for ${service.name}`}</Button>}
       </div>
-      {!service.ready && <p className={styles.quiet}>{service.requested ? "You get a Ting as soon as you can connect it." : "It is not ready yet. Ask for it, and you get a Ting as soon as you can connect it."}</p>}
+      {!service.ready && <p className={styles.quiet}>{service.requested ? "You get a Ting as soon as you can connect it." : "It is not ready yet. Ask for it, and you get a Ting as soon as you can connect it."}</p>}</>}
       {service.permissions.length > 0 && (
         <Section title="What you can allow" text="Each Silicon gets only what you switch on, and you can change it at any time.">
           <Box>{service.permissions.map(item => <Row key={item.id} title={item.name} note={item.description} />)}</Box>
         </Section>
       )}
-      {service.own_app && (
+      {service.own_app && !service.address && (
         <details className={styles.section}>
           <summary className={styles.quiet}>Advanced: use an OAuth app of your own</summary>
           <OwnApp busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", connectService(service.slug, { ...app, another: mine.some(item => item.account?.connected) }))} />

@@ -3188,18 +3188,16 @@
   "description": "Search, read and update records such as accounts, contacts and deals.",
   "category": "Sales and support",
   "source_url": "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/references/reference/sobject-all.html",
-  "url": "https://api.salesforce.com/platform/mcp/v1/platform/sobject-all",
+  "url": "https://api.salesforce.com/platform/mcp/v1/d/*/platform/sobject-all",
   "auth": "oauth",
-  "needs_app": true,
-  "issuer": "https://login.salesforce.com",
   "setup": {
    "url": "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview.html",
    "steps": [
-    "This is done by each customer's Salesforce admin, inside their own Salesforce account.",
-    "Turn on usage-based billing if it is a live account, and get the Manage Headless Toolkit permission set.",
-    "In Setup, open API Catalog, then MCP Servers, and turn on SObject All (or SObject Reads for read-only).",
-    "In the Headless Toolkit App, register Silicon Connect as an agent with the redirect URL the callback address above.",
-    "Open the agent in Agent Identity, select Consumer Key and Secret, and copy both into Silicon Connect."
+    "You need to be an admin of your Salesforce. It takes the Enterprise edition or above, or a free Developer edition. A live account also needs Salesforce's usage-based billing.",
+    "In Setup, open Permission Sets, choose Manage Headless Toolkit, then Manage Assignments, and assign it to yourself.",
+    "In Setup, open API Catalog, then MCP Servers, then SObject All. Press Activate and copy the Server URL: it is the server address below.",
+    "Open Headless Toolkit from the App Launcher and start Register an agent. Name it Silicon Connect, keep On a provider's server and With Salesforce (OAuth), and enter the callback address below as the redirect URL.",
+    "On the agent's page, press View in Setup next to Consumer Key & Secret. The key is the client ID below, the secret the client secret."
    ]
   },
   "permissions": [
@@ -3248,7 +3246,7 @@
     ]
    }
   ],
-  "note": "One shared app cannot serve every customer: each customer's Salesforce admin must register Silicon Connect in their own account and hand over that account's client ID and secret. Needs Enterprise edition or above (Developer edition also works), and a live account needs Salesforce usage-based billing. The sign-in service lists automatic registration, but Salesforce says its MCP servers do not support it. For a safer connection use the read-only address https://api.salesforce.com/platform/mcp/v1/platform/sobject-reads. Test accounts (sandboxes) use a different address. The Salesforce site refused our reader, so this comes from archived copies of its own pages dated October to December 2026."
+  "note": "Every customer has their own server address and registers Silicon Connect in their own Salesforce, so one app of ours cannot serve them: Salesforce's shared sign-in (login.salesforce.com) refused the key of an agent that its own account accepted (tried on 26 December 2026 with a Developer edition). The address is /d/ and the customer's My Domain name, then /develop, /sandbox or /scratch for accounts that are not live. The Starter edition has no MCP servers. Salesforce lists automatic registration, but says its MCP servers do not support it. For reading only, connect the address that ends in sobject-reads by hand."
  },
  {
   "slug": "intercom",

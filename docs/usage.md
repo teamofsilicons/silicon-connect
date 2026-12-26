@@ -41,6 +41,12 @@ silicon-connect service cancel acme-mail
 To sign in through an OAuth app of your own instead of ours, add `--client-id <client-id>`. The secret is asked for
 without showing it, and that connection uses your app from then on.
 
+Every Salesforce customer has their own address and keys. `service show salesforce` says how an admin gets them:
+
+```sh
+silicon-connect service connect salesforce --client-id <consumer-key> --address <server-url>
+```
+
 ## Connect any other MCP
 
 ```sh
