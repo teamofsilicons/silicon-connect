@@ -303,7 +303,7 @@ function Account({ connection }: { connection: Connection }) {
                 {account.own_app && <Button size="sm" variant="ghost" loading={signIn.busy === "default"} onClick={() => signIn.run("default", signInAgain(connection, { default_app: true }))}>Use Silicon Connect’s app again</Button>}
                 {account.connected && <ConfirmMorph label="Disconnect" confirmLabel="Disconnect" prompt="Disconnect the account?" onConfirm={() => leave.mutateAsync()} />}
               </div>
-              <Section title={account.own_app ? "Change your OAuth app" : "Use an OAuth app of your own"} text="For developers and companies that want their own name, limits and approval at the provider."><OwnApp busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", signInAgain(connection, app))} /></Section>
+              <Section title={account.own_app ? "Change your OAuth app" : "Use an OAuth app of your own"} text="For developers and companies that want their own name, limits and approval at the provider."><OwnApp service={connection.service} permissions={connection.permissions} busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", signInAgain(connection, app))} /></Section>
               <Section title="Use an API key or token instead">
                 <form className={styles.form} onSubmit={event => { event.preventDefault(); save.mutate(); }}>
                   <div className={styles.formRow}>

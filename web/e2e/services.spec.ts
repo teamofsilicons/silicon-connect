@@ -119,3 +119,13 @@ test("a service where every customer has their own server asks for its address a
   await person.getByRole("button", { name: "Sign in with my app" }).click();
   await expect.poll(() => sent).toEqual({ url, client_id: "key", client_secret: "secret" });
 });
+
+test("Slack's page says how another workspace connects, with Slack's form filled in", async () => {
+  await person.setViewportSize({ width: 390, height: 844 });
+  await person.goto("/services/slack");
+  const form = person.getByRole("link", { name: "Open Slack’s form for a new app" });
+  await expect(form).toBeVisible();
+  expect(await form.getAttribute("href")).toContain(encodeURIComponent("/oauth/callback"));
+  await expect(person.getByLabel("Client ID")).toBeVisible();
+  expect(await person.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

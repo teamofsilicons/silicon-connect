@@ -16,6 +16,7 @@ import { ServiceTile } from "@/components/brand";
 import { canSignIn, connect, managedGroups, signInWorks, titleOf, type Connection, type Permission, type Service } from "@/lib/connect";
 import { plural } from "@/lib/format";
 import { notify } from "@/lib/notify";
+import { slackAppLink } from "@/lib/slack";
 import { StatusBadge } from "./connections";
 import { Box, ConnectionTile, Failure, Loaded, Notice, Row, Screen, Section, nameOf, styles, useChange } from "./ui";
 
@@ -183,20 +184,32 @@ function Browse({ services, connections, owner }: { services: Service[]; connect
   );
 }
 
-/** The fields for an OAuth app of somebody's own, and for their own server where `address` says what it looks like. */
-export function OwnApp({ busy, address, onSubmit }: { busy: boolean; address?: string; onSubmit: (app: { url?: string; client_id: string; client_secret?: string }) => void }) {
+/**
+ * The fields for an OAuth app of somebody's own, for `service`, and for their own server where `address` says what it looks like.
+ * shortcut: only Slack has its steps here, move them to the catalog's `steps` when a second provider needs some.
+ */
+export function OwnApp({ service, permissions, busy, address, onSubmit }: { service: string | null; permissions: Permission[]; busy: boolean; address?: string; onSubmit: (app: { url?: string; client_id: string; client_secret?: string }) => void }) {
   const [app, setApp] = useState({ url: "", client_id: "", client_secret: "" });
-  const service = useQuery({ queryKey: ["discovery"], queryFn: connect.discovery, staleTime: Infinity });
-  const callback = service.data?.callback_url;
+  const discovery = useQuery({ queryKey: ["discovery"], queryFn: connect.discovery, staleTime: Infinity });
+  const callback = discovery.data?.callback_url;
   function submit(event: FormEvent) {
     event.preventDefault();
     onSubmit({ ...(address ? { url: app.url.trim() } : {}), client_id: app.client_id.trim(), ...(app.client_secret ? { client_secret: app.client_secret.trim() } : {}) });
   }
   return (
     <form className={styles.form} onSubmit={submit}>
-      <Notice title="Create an OAuth app with this callback address" action={callback && <><code className={styles.address}>{callback}</code><CopyButton value={callback} label="Copy the callback address" iconOnly variant="plain" /></>}>
-        You find it in the provider’s developer settings. From then on, this connection signs in with your app instead of ours.
-      </Notice>
+      {service === "slack" ? (
+        <ol className={styles.steps}>
+          <li>{callback ? <a href={slackAppLink(permissions, callback)} target="_blank" rel="noopener noreferrer">Open Slack’s form for a new app</a> : "Open Slack’s form for a new app"}. It is filled in already.</li>
+          <li>Choose your workspace and create the app. Slack may ask an admin of the workspace to allow it.</li>
+          <li>In the app’s settings, open Basic Information. Copy the client ID and the client secret into the fields below.</li>
+          <li>Press “Sign in with my app”, and allow it on Slack’s page.</li>
+        </ol>
+      ) : (
+        <Notice title="Create an OAuth app with this callback address" action={callback && <><code className={styles.address}>{callback}</code><CopyButton value={callback} label="Copy the callback address" iconOnly variant="plain" /></>}>
+          You find it in the provider’s developer settings. From then on, this connection signs in with your app instead of ours.
+        </Notice>
+      )}
       {address && <Input label="Server address" type="url" value={app.url} onChange={event => setApp({ ...app, url: event.target.value })} required autoComplete="off" description={`It looks like ${address}`} />}
       <div className={styles.formRow}>
         <Input label="Client ID" value={app.client_id} onChange={event => setApp({ ...app, client_id: event.target.value })} required autoComplete="off" />
@@ -224,6 +237,7 @@ function ServiceView({ service }: { service: Service }) {
   const signIn = useSignIn(id => router.push(`/connections/${id}`));
   const want = useChange(() => connect.want({ service: service.slug }), "Noted. You get a Ting when it is ready.");
   const unwant = useChange(() => connect.unwant(service.slug), "You no longer wait for it");
+  const slack = service.slug === "slack";
   return (
     <>
       <div className={styles.head}><ServiceTile name={service.name} size="lg" /><div><p>{service.description}</p></div></div>
@@ -233,23 +247,24 @@ function ServiceView({ service }: { service: Service }) {
       {service.address ? (
         <Section title={`Connect your own ${service.name}`} text={`Every ${service.name} customer has their own address and keys. An admin of your ${service.name} sets this up once.`}>
           <ol className={styles.steps}>{service.steps?.map(step => <li key={step}>{step}</li>)}</ol>
-          <OwnApp address={service.address} busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", connectService(service.slug, app))} />
+          <OwnApp service={service.slug} permissions={service.permissions} address={service.address} busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", connectService(service.slug, app))} />
         </Section>
       ) : <><div className={styles.actions}>
         {service.ready || me.data?.admin && service.own_app ? (
           <Button variant={mine.length > 0 ? "secondary" : "primary"} loading={signIn.busy === "connect"} onClick={() => signIn.run("connect", connectService(service.slug, { another: mine.length > 0 }), !service.own_app)}>{mine.length > 0 ? "Connect another account" : `Connect ${service.name}`}</Button>
         ) : service.requested ? <><Badge>You asked for it</Badge><Button size="sm" variant="ghost" loading={unwant.isPending} onClick={() => unwant.mutate()}>Never mind</Button></> : <Button loading={want.isPending} onClick={() => want.mutate()}>{`Ask for ${service.name}`}</Button>}
       </div>
-      {!service.ready && <p className={styles.quiet}>{service.requested ? "You get a Ting as soon as you can connect it." : "It is not ready yet. Ask for it, and you get a Ting as soon as you can connect it."}</p>}</>}
+      {!service.ready && <p className={styles.quiet}>{service.requested ? "You get a Ting as soon as you can connect it." : "It is not ready yet. Ask for it, and you get a Ting as soon as you can connect it."}</p>}
+      {slack && service.ready && <p className={styles.quiet}>This works for the Team of Silicons workspace. For any other Slack workspace, use an app of your own, as described below.</p>}</>}
       {service.permissions.length > 0 && (
         <Section title="What you can allow" text="Each Silicon gets only what you switch on, and you can change it at any time.">
           <Box>{service.permissions.map(item => <Row key={item.id} title={item.name} note={item.description} />)}</Box>
         </Section>
       )}
       {service.own_app && !service.address && (
-        <details className={styles.section}>
-          <summary className={styles.quiet}>Advanced: use an OAuth app of your own</summary>
-          <OwnApp busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", connectService(service.slug, { ...app, another: mine.some(item => signInWorks(item.account)) }))} />
+        <details className={styles.section} open={slack}>
+          <summary className={styles.quiet}>{slack ? "Connect another Slack workspace with an app of your own" : "Advanced: use an OAuth app of your own"}</summary>
+          <OwnApp service={service.slug} permissions={service.permissions} busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", connectService(service.slug, { ...app, another: mine.some(item => signInWorks(item.account)) }))} />
         </details>
       )}
     </>

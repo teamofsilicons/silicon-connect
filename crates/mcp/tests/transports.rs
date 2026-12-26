@@ -267,6 +267,101 @@ async fn http_auth_and_modern_legacy_compatibility() {
     }
 }
 
+/// A server from before `server/discover`: the path says how it answers that request
+/// and, where given, the status it refuses `initialize` with.
+async fn odd_discovery(
+    axum::extract::Path((discover, refusal)): axum::extract::Path<(String, u16)>,
+    axum::Json(input): axum::Json<Value>,
+) -> axum::response::Response {
+    use axum::{http::StatusCode, response::IntoResponse};
+    let reply = |mut body: Value| {
+        body["jsonrpc"] = json!("2.0");
+        body["id"] = input["id"].clone();
+        axum::Json(body).into_response()
+    };
+    match input["method"].as_str().unwrap() {
+        "server/discover" => match discover.as_str() {
+            "old-versions" => reply(
+                json!({"result":{"resultType":"complete","supportedVersions":["2025-11-25"],"capabilities":{},"ttlMs":0,"cacheScope":"private"}}),
+            ),
+            "version-error" => reply(
+                json!({"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2025-11-25"],"requested":"2026-07-28"}}}),
+            ),
+            "no-answer" => StatusCode::ACCEPTED.into_response(),
+            "html" => axum::response::Html("<p>secret-page</p>").into_response(),
+            status => StatusCode::from_u16(status.parse().unwrap())
+                .unwrap()
+                .into_response(),
+        },
+        "initialize" if refusal != 200 => {
+            (StatusCode::from_u16(refusal).unwrap(), "secret-page").into_response()
+        }
+        "initialize" => {
+            assert_eq!(input["params"]["protocolVersion"], "2025-11-25");
+            reply(
+                json!({"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"fixture","version":"1"}}}),
+            )
+        }
+        "tools/list" => {
+            reply(json!({"result":{"tools":[{"name":"echo","inputSchema":{"type":"object"}}]}}))
+        }
+        _ => StatusCode::ACCEPTED.into_response(),
+    }
+}
+
+#[tokio::test]
+async fn an_unusable_answer_to_discovery_falls_back_to_initialize() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app =
+        axum::Router::new().route("/{discover}/{refusal}", axum::routing::post(odd_discovery));
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let list = async |path: &str| {
+        execute(
+            &Endpoint::http(format!("http://{address}/{path}")),
+            "tools/list",
+            json!({}),
+            local_options(),
+        )
+        .await
+    };
+    let mut failed = Vec::new();
+    for discover in [
+        "400",
+        "500",
+        "501",
+        "old-versions",
+        "version-error",
+        "no-answer",
+        "html",
+    ] {
+        match list(&format!("{discover}/200")).await {
+            Ok(tools) => assert_eq!(tools["tools"][0]["name"], "echo"),
+            Err(error) => failed.push((discover, error)),
+        }
+    }
+    // The reason names the refusal of `initialize`, never the provider's own text.
+    for discover in ["400", "500"] {
+        for (refusal, code) in [
+            (401, "provider_authentication_required"),
+            (403, "provider_permission_denied"),
+            (503, "connection_failed"),
+        ] {
+            let error = list(&format!("{discover}/{refusal}")).await.unwrap_err();
+            if error.code != code
+                || error.message.contains("secret-page")
+                || (refusal == 503 && !error.message.contains("HTTP 503"))
+            {
+                failed.push((discover, error));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+    server.abort();
+}
+
 #[tokio::test]
 async fn http_sse_is_bounded_and_redirects_are_not_followed() {
     use axum::response::IntoResponse;

@@ -21,6 +21,13 @@ type HttpError = StreamableHttpError<std::io::Error>;
 fn protocol_error(message: &str) -> HttpError {
     StreamableHttpError::UnexpectedServerResponse(message.to_owned().into())
 }
+/// The reason `BoundedHttp` gave for a failure. Its own words only, so it is safe to show.
+pub fn failure(error: &(dyn std::error::Error + Send + Sync + 'static)) -> String {
+    match error.downcast_ref::<HttpError>() {
+        Some(StreamableHttpError::UnexpectedServerResponse(reason)) => reason.to_string(),
+        _ => "the connection closed during the handshake".into(),
+    }
+}
 
 pub fn http_config(
     url: &str,
@@ -211,9 +218,10 @@ impl StreamableHttpClient for BoundedHttp {
                 return Ok(StreamableHttpPostResponse::Json(parsed, session));
             }
         }
-        Err(protocol_error(
-            "MCP server returned an unsupported HTTP status or content type",
-        ))
+        Err(protocol_error(&format!(
+            "the server answered HTTP {} without a usable MCP message",
+            status.as_u16()
+        )))
     }
     async fn delete_session(
         &self,
