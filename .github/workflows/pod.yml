@@ -60,3 +60,13 @@ jobs:
       - run: docker build --build-arg CONNECT_BUILD_REVISION -t "$IMAGE" . && docker image ls "$IMAGE"
       - name: Every backend test, with the finished image
         run: bash deploy/pods/test.sh "$IMAGE"
+      # These measure. No deploy needs them.
+      - name: Size, memory and speed
+        if: ${{ !cancelled() }}
+        run: bash deploy/pods/measure.sh "$IMAGE"
+      - name: Two copies with 128 MB
+        if: ${{ !cancelled() }}
+        run: MEMORY=128m bash deploy/pods/two-copies.sh "$IMAGE"
+      - name: Move a large database
+        if: ${{ !cancelled() }}
+        run: bash deploy/pods/large-move.sh "$IMAGE"
