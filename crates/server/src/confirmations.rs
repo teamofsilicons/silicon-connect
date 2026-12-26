@@ -214,7 +214,7 @@ pub async fn ask(app: &App, r: &CallRecord, a: &Auth, result: &Value) -> Result<
     let asked = if is_group(account) {
         requests::admins(app, a, account).await
     } else {
-        vec![requests::custodian(app, account)?.unwrap_or_else(|| account.clone())]
+        vec![requests::custodian(app, account)?.unwrap_or_else(|| account.to_owned())]
     };
     let mut expires_at = now() + DAY;
     // A team's or organization's connection needs the caller's own sign-in to continue.
@@ -225,7 +225,7 @@ pub async fn ask(app: &App, r: &CallRecord, a: &Auth, result: &Value) -> Result<
         id: r.invocation.id.clone(),
         caller_uuid: r.caller_uuid.clone(),
         fingerprint: r.fingerprint.clone(),
-        account: account.clone(),
+        account: account.to_owned(),
         asked,
         created_at: now(),
         expires_at,
