@@ -3,6 +3,8 @@
  * so the unit tests can pin it down. The rule: forward what describes the request, never what authenticates the browser
  * to this site (cookies stay here, and the browser's own Authorization is replaced by the session's bearer token).
  */
+import { createHmac } from "node:crypto";
+
 /** Request headers passed to the app's service. */
 export const FORWARD_REQUEST_HEADERS = [
   "accept",
@@ -46,6 +48,16 @@ export function forwardRequestHeaders(incoming: Headers, token: string, client: 
   for (const [name, value] of Object.entries(client)) out.set(name, value);
   out.set("authorization", `Bearer ${token}`);
   return out;
+}
+
+/**
+ * Proves to the service that this website sends the request: only the two servers hold the app secret, and the CLI never
+ * does. The service takes answers to confirmations only with it. Sign only the token of this site's own sealed session,
+ * never one that a caller supplied.
+ */
+export function websiteProof(token: string, appSecret: string): Record<string, string> {
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  return { "X-Connect-Timestamp": timestamp, "X-Connect-Signature": `v1=${createHmac("sha256", appSecret).update(`${timestamp}.${token}`).digest("hex")}` };
 }
 
 /** The headers of the answer the browser gets: the allowlist, never cached by anything shared, never sniffed. */

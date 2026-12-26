@@ -3,10 +3,7 @@ use crate::{
     error::{Error, Result},
     public_ids::{Cursor, INITIAL_CURSOR},
 };
-use aes_gcm::{
-    Aes256Gcm, KeyInit, Nonce,
-    aead::{Aead, Payload},
-};
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::AeadInPlace};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
@@ -39,7 +36,7 @@ impl Store {
         }
         let mut db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(10))?;
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
+        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
           CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NOT NULL,environment TEXT NOT NULL,org_id TEXT NOT NULL,owner_id TEXT NOT NULL,name TEXT,revision INTEGER NOT NULL DEFAULT 1,value TEXT NOT NULL,PRIMARY KEY(kind,id),UNIQUE(kind,environment,org_id,name));
           CREATE INDEX IF NOT EXISTS tenant_records ON records(kind,environment,org_id,owner_id);")?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -110,19 +107,12 @@ impl Store {
     }
     pub(crate) fn encrypt<T: Serialize>(&self, value: &T, aad: &str) -> Result<String> {
         let nonce: [u8; 12] = rand::random();
-        let plain = serde_json::to_vec(value)?;
-        let cipher = self
-            .cipher
-            .encrypt(
-                Nonce::from_slice(&nonce),
-                Payload {
-                    msg: &plain,
-                    aad: aad.as_bytes(),
-                },
-            )
+        // In place, here and below: a record can be large.
+        let mut packed = serde_json::to_vec(value)?;
+        self.cipher
+            .encrypt_in_place(Nonce::from_slice(&nonce), aad.as_bytes(), &mut packed)
             .map_err(|_| Error::internal())?;
-        let mut packed = nonce.to_vec();
-        packed.extend(cipher);
+        packed.splice(..0, nonce);
         Ok(STANDARD.encode(packed))
     }
     pub(crate) fn decrypt<T: DeserializeOwned>(&self, value: &str, aad: &str) -> Result<T> {
@@ -138,20 +128,15 @@ impl Store {
         value: &str,
         aad: &str,
     ) -> Result<T> {
-        let packed = STANDARD.decode(value).map_err(|_| Error::internal())?;
+        let mut packed = STANDARD.decode(value).map_err(|_| Error::internal())?;
         if packed.len() < 28 {
             return Err(Error::internal());
         }
-        let plain = cipher
-            .decrypt(
-                Nonce::from_slice(&packed[..12]),
-                Payload {
-                    msg: &packed[12..],
-                    aad: aad.as_bytes(),
-                },
-            )
+        let nonce: Vec<u8> = packed.drain(..12).collect();
+        cipher
+            .decrypt_in_place(Nonce::from_slice(&nonce), aad.as_bytes(), &mut packed)
             .map_err(|_| Error::internal())?;
-        Ok(serde_json::from_slice(&plain)?)
+        Ok(serde_json::from_slice(&packed)?)
     }
     /// Allocate and insert a public resource atomically. Rollback consumes no ID;
     /// committed IDs are never reused, including after deletion or environment cleanup.
@@ -473,7 +458,7 @@ impl Store {
         Ok(())
     }
     /// Remove a connection and all of its provider authority in one transaction.
-    /// Retain call history; its read path still requires the live connection.
+    /// Its call records stay for Activity; `execution::erase_content` empties them.
     pub fn delete_connection(&self, connection_id: &str) -> Result<()> {
         let mut db = self.db.lock().map_err(|_| Error::internal())?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -811,6 +796,38 @@ mod tests {
             .unwrap();
         assert!(created);
         assert_ne!(fresh["id"], id);
+    }
+
+    #[test]
+    fn erased_values_leave_the_database_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.sqlite");
+        let store = Store::open(&path, &[7; 32]).unwrap();
+        let put = |value: &str| {
+            store
+                .put("call", "id", ENV, "o", "o", None, &json!(value), None)
+                .unwrap()
+        };
+        put(&"mail ".repeat(20_000));
+        let db = || store.db.lock().unwrap();
+        let cipher: String = db()
+            .query_row("SELECT value FROM records", [], |r| r.get(0))
+            .unwrap();
+        // The end of a long value: it lies in pages that the short one frees.
+        let kept = || {
+            db().query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap();
+            let tail = &cipher.as_bytes()[cipher.len() - 500..];
+            std::fs::read(&path)
+                .unwrap()
+                .windows(tail.len())
+                .any(|bytes| bytes == tail)
+        };
+        assert!(kept());
+        put("");
+        assert!(!kept(), "backups copy freed pages too");
     }
 
     #[test]

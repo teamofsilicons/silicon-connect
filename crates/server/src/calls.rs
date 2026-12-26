@@ -2,6 +2,8 @@
 //! `pending_calls`, with the copy that took it. So copies can tell each other's running
 //! calls from those of a copy that is gone, and nobody reads old calls to find the few
 //! that are waiting. Both tables, and the message to the other copies, change together.
+//! A call that waits for a person's answer belongs to no copy and has no `alive_until`:
+//! it outlives every copy, until somebody answers and that copy takes it.
 use crate::{
     database::Transaction,
     error::Result,
@@ -11,12 +13,12 @@ use crate::{
 };
 use rusqlite::{OptionalExtension, params};
 use silicon_connect_core::ApiError;
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 
 /// Seconds after which a copy that stopped renewing its calls counts as gone.
 const ALIVE: i64 = 40;
 
-/// Who has to look again when this call was made or is over.
+/// Who has to look again when this call was made, is over or waits for an answer.
 fn call_topic(id: &str) -> String {
     format!("call:{id}")
 }
@@ -24,14 +26,19 @@ pub fn host_topic(id: &str) -> String {
     format!("host:{id}")
 }
 fn topics(r: &CallRecord) -> impl Iterator<Item = String> {
-    let over = (!r.pending()).then(|| call_topic(&r.invocation.id));
-    over.into_iter().chain(r.host_id.as_deref().map(host_topic))
+    let settled = !r.pending() || r.awaits_answer();
+    let call = settled.then(|| call_topic(&r.invocation.id));
+    call.into_iter().chain(r.host_id.as_deref().map(host_topic))
 }
 fn track(app: &App, tx: &Transaction<'_>, r: &CallRecord) -> Result<()> {
     if r.pending() {
+        let (copy, alive) = match r.awaits_answer() {
+            true => ("", None),
+            false => (app.copies.id.as_str(), Some(ALIVE)),
+        };
         tx.execute(
-            "INSERT OR IGNORE INTO pending_calls(id,host_id,copy,alive_until) VALUES(?,?,?,unixepoch()+?)",
-            params![r.invocation.id, r.host_id, app.copies.id, ALIVE],
+            "INSERT INTO pending_calls(id,host_id,copy,alive_until) VALUES(?,?,?,unixepoch()+?) ON CONFLICT(id) DO UPDATE SET copy=excluded.copy,alive_until=excluded.alive_until",
+            params![r.invocation.id, r.host_id, copy, alive],
         )?;
     } else {
         tx.execute("DELETE FROM pending_calls WHERE id=?", [&r.invocation.id])?;
@@ -63,23 +70,28 @@ pub fn create(
     }
     Ok((r, created))
 }
-/// Change a call that is not over. `change` answers whether it did.
+/// Change a call that is not over. `change` answers whether it did. A call that begins to
+/// wait for an answer leaves its copy, and one that stops waiting belongs to this copy.
 pub fn update(
     app: &App,
     id: &str,
     change: impl FnOnce(&mut CallRecord) -> bool,
 ) -> Result<Option<CallRecord>> {
-    let mut over = false;
+    let waited = Cell::new(false);
+    let mut moved = false;
     let r = app.store.update_and(
         "call",
         id,
-        |r: &mut CallRecord| r.pending() && change(r),
+        |r: &mut CallRecord| {
+            waited.set(r.awaits_answer());
+            r.pending() && change(r)
+        },
         |tx, r| {
-            over = !r.pending();
-            if over { track(app, tx, r) } else { Ok(()) }
+            moved = !r.pending() || r.awaits_answer() != waited.get();
+            if moved { track(app, tx, r) } else { Ok(()) }
         },
     )?;
-    if let Some(r) = r.as_ref().filter(|_| over) {
+    if let Some(r) = r.as_ref().filter(|_| moved) {
         topics(r).for_each(|topic| app.copies.say(&topic));
     }
     Ok(r)
@@ -101,17 +113,22 @@ pub fn pending(app: &App, host: Option<&str>) -> Result<Vec<CallRecord>> {
         .map(|(aad, value)| app.store.decrypt(value, aad))
         .collect()
 }
+/// Whether a copy or a host still has to do something for this call.
 pub fn is_pending(app: &App, id: &str) -> Result<bool> {
     Ok(app
         .store
         .db
         .lock()?
-        .query_row("SELECT 1 FROM pending_calls WHERE id=?", [id], |_| Ok(()))
+        .query_row(
+            "SELECT 1 FROM pending_calls WHERE id=? AND alive_until IS NOT NULL",
+            [id],
+            |_| Ok(()),
+        )
         .optional()?
         .is_some())
 }
-/// Wait until a call is over, whichever copy ends it, but not longer than `at_most`.
-/// Answers whether it is over. A database that is away for a moment changes nothing.
+/// Wait until a call is over or needs somebody's answer, whichever copy says so, but not
+/// longer than `at_most`. Answers whether that happened. A database that is away for a moment changes nothing.
 pub async fn over(app: &App, id: &str, at_most: Duration) -> Result<bool> {
     let end = tokio::time::Instant::now() + at_most;
     let mut messages = app.copies.listen();
@@ -156,11 +173,14 @@ pub fn end_own(app: &App) -> Result<()> {
 }
 /// With SQLite there is no other copy: every call of an earlier start is over.
 pub fn end_earlier(app: &App) -> Result<()> {
-    end(app, ids(app, "<>?")?)
+    end(app, ids(app, "<>? AND alive_until IS NOT NULL")?)
 }
 fn end(app: &App, calls: Vec<String>) -> Result<()> {
     for id in calls {
         update(app, &id, |r| {
+            if r.awaits_answer() {
+                return false;
+            }
             let unknown = r.invocation.status == "running";
             r.invocation.status = if unknown { "unknown" } else { "failed" }.into();
             r.invocation.completed_at = Some(now());
@@ -176,13 +196,18 @@ fn end(app: &App, calls: Vec<String>) -> Result<()> {
     Ok(())
 }
 /// Find the calls that were not over when a version without `pending_calls` stopped. They
-/// belong to no copy, so the next copy that starts ends them.
+/// belong to no copy, so the next copy that starts ends them, except those that wait for
+/// an answer.
 pub fn find_pending(app: &App) -> Result<()> {
     app.store.each::<CallRecord>(Some("call"), |r| {
         if r.pending() {
             app.store.db.lock()?.execute(
-                "INSERT OR IGNORE INTO pending_calls(id,host_id,copy,alive_until) VALUES(?,?,'',0)",
-                params![r.invocation.id, r.host_id],
+                "INSERT OR IGNORE INTO pending_calls(id,host_id,copy,alive_until) VALUES(?,?,'',?)",
+                params![
+                    r.invocation.id,
+                    r.host_id,
+                    (!r.awaits_answer()).then_some(0)
+                ],
             )?;
         }
         Ok(true)

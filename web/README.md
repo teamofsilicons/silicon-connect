@@ -11,7 +11,8 @@ token. Tokens stay in sealed HTTP-only cookies; sign-in is Silicon Accounts' hos
 1. A page load goes through `proxy.ts`. It refreshes the sign-in when needed, sends signed-out visitors of the workspace
    to the sign-in, and sets the security headers.
 2. In the browser, `lib/connect.ts` calls this site's `/api/...`. `app/api/[...path]/route.ts` checks that the request
-   comes from this site, opens the cookie, adds the token and passes the request on to the service.
+   comes from this site, opens the cookie, adds the token and passes the request on to the service. It also signs the
+   token with `APP_SECRET`: the service takes answers to confirmations only from this website.
 3. `app/auth/` has the sign-in: `sign-in` sends the browser to Silicon Accounts, `callback` exchanges the code, `refresh`
    and `sign-out` do what they say. `lib/server/tokens.ts` talks to Silicon Accounts.
 4. The catalog pages are rendered on the server from the service's public answers (`lib/server/catalog.ts`).
@@ -20,9 +21,10 @@ token. Tokens stay in sealed HTTP-only cookies; sign-in is Silicon Accounts' hos
 
 ## Pages
 
-- Public: the landing page (`components/site/`), the catalog and its entries, the docs, sign-in.
+- Public: the landing page (`components/site/`), the catalog and its entries, the docs, the privacy policy, the terms,
+  sign-in.
 - Signed in (`components/workspace/`, one file per area): connections with their tools, access, account and resources;
-  permission requests; the catalog and your own MCPs with their public release; permissions; organizations; activity;
+  permission requests; questions a service asks before it runs a tool; the catalog and your own MCPs with their public release; permissions; organizations; activity;
   hosts; settings; and the release review for accounts in `CONNECT_ADMINS`.
 
 `lib/app.config.ts` holds the name, links and navigation; `lib/connect.ts` every call to the API; `styles/global.css` the
@@ -47,7 +49,7 @@ The fake Accounts has no hosted pages, so signing in by hand needs the real one.
 | Variable | Purpose |
 | --- | --- |
 | `APP_ID` | Defaults to `silicon-connect`. |
-| `APP_SECRET` | Silicon Accounts app credential, server only. |
+| `APP_SECRET` | Silicon Accounts app credential, server only. The service must hold the same one. |
 | `SILICON_ACCOUNTS_BACKEND_URL` | The Silicon Accounts backend. Default: the public one. |
 | `SILICON_ACCOUNTS_URL` | Origin of the Accounts pages with the hosted sign-in. Default: what the Accounts backend says. |
 | `SILICON_CONNECT_BACKEND_URL` | Product API origin (`http://127.0.0.1:4241` locally). Default: the public one. |
@@ -70,8 +72,8 @@ pnpm test:e2e      # starts the service, the fixtures and Next itself; needs Rus
 pnpm build
 ```
 
-The browser tests follow one connection from setup through a Silicon's request, the answer, a call and its removal, and
-check the shell, refresh concurrency, cross-site requests, the phone layout and WCAG 2.2 AA on every page.
+The browser tests follow one connection from setup through a Silicon's request, the answer, a call and its removal, answer a
+service's confirmations, and check the shell, refresh concurrency, cross-site requests, the phone layout and WCAG 2.2 AA on every page.
 `E2E_CHANNEL=chrome` uses the installed Chrome instead of Playwright's Chromium. They do not cover organizations, real
 Tings or the hosted sign-in pages.
 

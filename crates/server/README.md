@@ -21,8 +21,12 @@ this page explains the code.
    public, opens an MCP session with [`silicon-connect-mcp`](../mcp/README.md), checks all access again and sends the call.
 5. An MCP on a computer: the [daemon](../daemon/README.md) there asks for work (`hosts.rs`, `poll`), runs it and sends
    the result back.
-6. The result is encrypted and saved, and the answer goes out. A lost or late answer is saved as unknown and never
+6. If the provider asks for a confirmation first, the call waits (`confirmations.rs`). A yes on the website sends it once more
+   with the answer.
+7. The result is encrypted and saved, and the answer goes out. A lost or late answer is saved as unknown and never
    repeated.
+7. After 30 days the input and result are erased (`expiry_worker` in `execution.rs`), or at once when the connection is
+   deleted or its provider account disconnected. The record stays for Activity.
 
 ## Files in `src`
 
@@ -36,6 +40,7 @@ this page explains the code.
 | `services.rs`, `directory.rs` | Services people connect by name, the public catalog, entries of your own and their release |
 | `oauth.rs` | Signing in to a provider such as Google, and keeping its tokens fresh |
 | `execution.rs`, `hosts.rs`, `assets.rs` | Calls, computers with a daemon, files in results |
+| `confirmations.rs` | Questions a provider asks before it runs a tool, and the answers |
 | `ting.rs`, `operations.rs` | Notices through Silicon Ting, bug reports by mail |
 | `store.rs`, `database.rs`, `postgres_store.rs`, `identity_store.rs`, `public_ids.rs` | Encrypted records on SQLite or PostgreSQL, and short IDs |
 

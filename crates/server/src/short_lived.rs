@@ -23,6 +23,14 @@ impl Store {
             name,
         )
     }
+    /// When the value ends that is kept under `name`; 0 when there is none.
+    pub fn kept_until(&self, name: &str) -> Result<i64> {
+        Ok(self.db.lock()?.query_row(
+            "SELECT COALESCE(MAX(expires_at),0) FROM short_lived WHERE name=? AND expires_at>?",
+            params![name, now()],
+            |r| r.get(0),
+        )?)
+    }
     /// Take it away. Only one caller, in any copy, gets it.
     pub fn take<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>> {
         self.short_lived(

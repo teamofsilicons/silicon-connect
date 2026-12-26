@@ -4,6 +4,7 @@ mod allowances;
 mod assets;
 mod auth;
 mod calls;
+mod confirmations;
 mod connections;
 mod copies;
 #[cfg(test)]
@@ -283,6 +284,11 @@ fn router(app: App) -> Router {
             "/api/v1/requests/{request}/decision",
             post(requests::decide),
         )
+        .route("/api/v1/confirmations", get(confirmations::list))
+        .route(
+            "/api/v1/confirmations/{call}",
+            get(confirmations::get).post(confirmations::answer),
+        )
         .route("/api/v1/people", get(people::list))
         .route("/api/v1/people/resolve", get(people::resolve))
         .route(
@@ -420,6 +426,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
         tokio::spawn(operations::report_worker(app.clone())),
         tokio::spawn(accounts::account_worker(app.clone())),
         tokio::spawn(ting::worker(app.clone())),
+        tokio::spawn(execution::expiry_worker(app.clone())),
     ] {
         app.tasks.spawn(worker);
     }

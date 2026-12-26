@@ -56,8 +56,8 @@ managers see the name without a description.
 
 Every notice is written to an outbox in the same transaction as the change it reports, then delivered to Silicon Ting
 with an idempotency key for up to 13 days. It is dropped when the subject has changed since: an answered request, a
-removed grant, a newer review. Creating a connection or sending a request subscribes the account, unless it turned Tings
-off. Ting being unavailable never delays or fails a request.
+removed grant, a newer review, a closed question. Creating a connection or sending a request subscribes the account,
+unless it turned Tings off. Ting being unavailable never delays or fails a request.
 
 ## Services
 
@@ -115,8 +115,48 @@ provider account and the tool. Access that changes while a call waits cancels it
 checked against the tool's schema.
 
 A call records its caller, provider account, method, times, progress and outcome. Results are encrypted and belong to the
-caller; its custodian can read them, the connection's owner cannot. [Files in results](ASSETS.md) come only from what the
-MCP already returned.
+caller; its custodian can read them, the connection's owner cannot. Whoever answers a confirmation sees the input of that
+call, not its result. [Files in results](ASSETS.md) come only from what the MCP already returned.
+
+## Confirmations
+
+A provider can ask a person before it runs a tool. Google Workspace does so before it sends, shares or deletes. In MCP
+2026-07-28 the call then ends with a question and an opaque state, and the tool has not run. The service keeps both, sets
+the call to `awaiting_confirmation` and answers the caller at once with `confirmation_required` and a link.
+
+Only the Carbon behind the provider account can answer: the account itself, the custodian of a Silicon's account, or an
+admin of the team or organization. Without a provider account it is the calling Carbon, or the calling Silicon's
+custodian. No Silicon can answer: the service refuses it, a call cannot carry an answer in its parameters, and the state
+never leaves the service.
+
+The answer must also come through the website, because a program on a Carbon's computer can use that Carbon's command-line
+sign-in. The access tokens of the two look the same. So the website's server signs each token it sends with the app secret
+(HMAC-SHA256, valid for five minutes), and the service takes an answer only with that signature. Both servers hold this
+secret already, to talk to Silicon Accounts; the CLI is a public client and has none. The website signs only tokens from its
+own sealed sessions. What this cannot tell apart is a Carbon and a
+program that operates their signed-in browser.
+
+The page shows the provider's text, what the call really sends, and the choices the provider offers. A yes sends the same
+call once more, after the checks that every call gets. If that answer is lost, the outcome is unknown and nothing is
+repeated. A no, or no answer within 24 hours, sends nothing. The question's text, choices and state are deleted when it
+closes; who answered what is kept until a day after those 24 hours.
+
+"Always allow" is remembered by the provider, not here. At Google it lasts up to 90 days and may cover every Silicon that
+uses the account through Silicon Connect. Grants and tool switches here still decide who may call the tool.
+
+A connection of a team or organization needs the caller's own sign-in to continue. That is kept encrypted until it ends,
+after 30 minutes at most, and the question closes with it.
+
+The input, progress and result of a call are erased:
+
+- 30 days after it finished, by a pass at start and then every hour;
+- when its connection is deleted, whoever made the call, also when the owner's account is deleted;
+- when the provider account it ran through is disconnected. For a shared account those are the calls of everybody. This
+  is how a person deletes what a Silicon read from their mailbox. The credentials of a local MCP live on its host, so
+  disconnecting there erases nothing here.
+
+The rest of the record stays for Activity: who, which tool, when, and the outcome. So does its idempotency key: a repeat
+answers `result_expired` and is never sent again. Signing in again to the same provider account erases nothing.
 
 ## Storage
 
@@ -125,7 +165,9 @@ S3 every hour. A SQLite file has one process only. With `DATABASE_URL` the servi
 on disk, and [runs as any number of copies](#several-copies).
 
 Records are encrypted with AES-256-GCM, bound to their id and owner. The database is useless without its master key: back
-up both together, and never use one key for two deployments. On disk the data directory is 0700 and its files 0600.
+up both together, and never use one key for two deployments. SQLite overwrites what is erased (`secure_delete`), so new
+backups do not contain it; older ones do until they are gone, within 40 days. On disk the data directory is 0700 and its
+files 0600.
 
 Public IDs are allocated in the same transaction as the record they name. They walk through every three-character
 combination of letters and digits (62³ = 238,328) in a shuffled order, then four characters, and so on. A deleted ID is
@@ -145,13 +187,15 @@ With PostgreSQL, any copy can take any request. Nothing that matters is in one c
   lost, so everybody who waits also looks for themselves every five seconds.
 - **Calls.** `pending_calls` names every call that is not over and the copy that took it. A copy renews its entries every
   ten seconds. When it has not done so for forty seconds, another copy ends its calls: outcome unknown, never repeated.
+  A call that waits for a confirmation belongs to no copy and outlives them all. The copy that gets the yes takes it, in
+  the same write that ends the wait, so two answers never run it twice.
 - **Renewing a sign-in.** A refresh token works once. The copy that renews marks the record first; the others wait for
   what it saves. The renewal is a task of its own, so it ends properly even when the call that needed it does not. If a
   copy dies in the middle, the account has to sign in again.
 - **Short-lived values.** Download links, access tokens that running work needs, and counters of limits are in tables that
   are swept every minute. Tokens there are encrypted and bound to their name and end.
-- **Timed work.** Tings, mails, and refreshing accounts: each piece is claimed by one write before it is done. If its copy
-  dies, it is due again after a minute.
+- **Timed work.** Tings, mails, refreshing accounts, closing old questions and erasing old content: each piece is claimed
+  by one write before it is done. If its copy dies, it is due again after a minute, and erasing after an hour.
 
 `silicon-connect-server migrate` prepares the database: tables, the check of the master key, the catalog. It can run any
 number of times, also while copies run. `serve` changes no tables. It refuses to start when `migrate` has not run for its
@@ -178,5 +222,7 @@ and save the new pair before using it.
 
 ## Limits
 
-Interactive MCP features such as elicitation and sampling answer with an explicit error. Proofs made for other apps are
+Confirmations work for MCPs on the internet that speak MCP 2026-07-28, with one question that has a single choice. Other
+interactive features answer with an explicit error: typed answers, questions in the middle of a call, sampling, and
+questions of local MCPs. Proofs made for other apps are
 not accepted.
