@@ -12,7 +12,7 @@ use rmcp::{
         ClientCapabilities, ClientConfig, ClientRequest, Implementation, ProgressNotificationParam,
         ProgressToken, ProtocolVersion, RequestMetaObject,
     },
-    service::{NotificationContext, PeerRequestOptions, RunningService},
+    service::{ClientInitializeError, NotificationContext, PeerRequestOptions, RunningService},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -131,23 +131,34 @@ impl McpError {
     }
 }
 
-fn connection_error(error: impl std::fmt::Display) -> McpError {
-    let message = error.to_string();
-    if message.contains("provider_authentication_required") {
-        McpError::new(
+/// Why a handshake failed: a status or code, never text the provider wrote.
+fn handshake_failure(error: &ClientInitializeError) -> String {
+    match error {
+        ClientInitializeError::LegacyFallbackFailed { fallback, .. } => handshake_failure(fallback),
+        ClientInitializeError::TransportError { error, .. } => transport::failure(&*error.error),
+        ClientInitializeError::JsonRpcError(error) => {
+            format!("the server answered JSON-RPC code {}", error.code.0)
+        }
+        _ => "the server's answer is not a usable MCP handshake".into(),
+    }
+}
+
+fn connection_error(error: ClientInitializeError) -> McpError {
+    match handshake_failure(&error).as_str() {
+        "provider_authentication_required" => McpError::new(
             "provider_authentication_required",
             "The MCP provider rejected its credential. Connect or refresh this account before retrying.",
-        )
-    } else if message.contains("provider_permission_denied") {
-        McpError::new(
+        ),
+        "provider_permission_denied" => McpError::new(
             "provider_permission_denied",
             "The MCP provider denied the requested operation. Authorize the required provider scopes.",
-        )
-    } else {
-        McpError::new(
+        ),
+        reason => McpError::new(
             "connection_failed",
-            "MCP connection failed. Check endpoint availability, protocol support and provider authentication.",
-        )
+            format!(
+                "MCP connection failed: {reason}. Check endpoint availability, protocol support and provider authentication."
+            ),
+        ),
     }
 }
 
@@ -176,6 +187,7 @@ impl ClientHandler for Handler {
             ClientCapabilities::default(),
             Implementation::new("silicon-connect", env!("CARGO_PKG_VERSION")),
         )
+        .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE)
     }
     async fn create_message(
         &self,
@@ -380,13 +392,32 @@ impl McpSession {
                     bearer_token.as_deref(),
                     options.max_response_bytes,
                 )?;
-                let transport =
-                rmcp::transport::streamable_http_client::StreamableHttpClientTransport::with_client(
-                    http, config,
-                );
+                let start = async |lifecycle| {
+                    let transport = rmcp::transport::streamable_http_client::StreamableHttpClientTransport::with_client(
+                        http.clone(),
+                        config.clone(),
+                    );
+                    handler
+                        .clone()
+                        .serve_with_lifecycle(transport, lifecycle)
+                        .await
+                        .map_err(connection_error)
+                };
+                let handshake = async {
+                    match start(lifecycle).await {
+                        // No tool has run yet, so a server that mishandles `server/discover`
+                        // can safely get a fresh connection with the older handshake.
+                        Err(error)
+                            if error.code == "connection_failed" && !options.legacy_handshake =>
+                        {
+                            start(ClientLifecycleMode::Initialize).await
+                        }
+                        started => started,
+                    }
+                };
                 service = tokio::select! {
                     _ = options.cancellation.cancelled() => return Err(McpError::new("cancelled", "Execution cancelled during connection.")),
-                    result = tokio::time::timeout(options.connect_timeout, handler.serve_with_lifecycle(transport, lifecycle)) => result.map_err(|_| McpError::new("connection_timeout", "MCP connection timed out. Check the endpoint and host status."))?.map_err(connection_error)?,
+                    result = tokio::time::timeout(options.connect_timeout, handshake) => result.map_err(|_| McpError::new("connection_timeout", "MCP connection timed out. Check the endpoint and host status."))??,
                 };
             }
             Endpoint::Stdio {
