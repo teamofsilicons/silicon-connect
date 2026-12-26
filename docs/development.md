@@ -57,7 +57,7 @@ The website runs on its own and calls the same API; see [web/README.md](../web/R
 | `CONNECT_DATA_DIR` | Data directory, only without `DATABASE_URL`. Default `.local/server`. |
 | `CONNECT_MASTER_KEY` | The encryption key, 64 hex characters. Required with `DATABASE_URL`. Otherwise a key is made once in the data directory. |
 | `CONNECT_THREADS` | Threads that work on requests. Default 2. |
-| `CONNECT_STOP_SECONDS` | The longest time running requests get to finish after `SIGTERM`. Default 590. |
+| `CONNECT_STOP_SECONDS` | The longest time running requests get to finish after `SIGTERM`. Default 590; with SQLite 5, because no other copy answers meanwhile. |
 | `CONNECT_ADMINS` | Who runs it: Accounts uuids, separated by commas. They add services, enter the providers' keys and review public releases. |
 | `SILICON_ORGANIZATIONS_BACKEND_URL`, `SILICON_CONTACTS_BACKEND_URL`, `SILICON_TING_BACKEND_URL` | Where the service calls Silicon Organizations, Contacts and Ting. Default: the public ones. |
 | `SILICON_TING_URL`, `SILICON_APPS_URL` | The pages of Ting and Silicon Apps that it links to. Default: the public ones. |

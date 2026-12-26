@@ -167,6 +167,8 @@ impl Config {
                 .filter(|number| *number >= least)
                 .ok_or_else(|| format!("{name} must be a number, at least {least}.")),
         };
+        // With SQLite no other copy answers while this one waits for its last requests.
+        let stop = if database_url.is_some() { 590 } else { 5 };
         let accounts_backend_url = address(
             "SILICON_ACCOUNTS_BACKEND_URL",
             endpoints::ACCOUNTS_BACKEND,
@@ -222,7 +224,7 @@ impl Config {
                 database_connections: number("CONNECT_DATABASE_CONNECTIONS", 5, 2)? as usize,
                 master_key,
                 threads: number("CONNECT_THREADS", 2, 1)? as usize,
-                stop: Duration::from_secs(number("CONNECT_STOP_SECONDS", 590, 1)?),
+                stop: Duration::from_secs(number("CONNECT_STOP_SECONDS", stop, 1)?),
                 bind: env("CONNECT_BIND", "127.0.0.1:4380"),
                 app_id,
                 app_secret,
