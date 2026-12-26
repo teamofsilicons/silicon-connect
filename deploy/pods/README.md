@@ -30,8 +30,10 @@ deploy/pods/large-move.sh connect:work   # how long a large database takes to mo
 ```
 
 `two-copies.sh` prints one line for each point, with pass or fail. People, Accounts, Ting and the MCP servers are made up
-([world.py](world.py)), and everything is removed at the end. `.github/workflows/pod.yml` runs `test.sh` on every push to
-`next/pods`.
+([world.py](world.py)), and everything is removed at the end.
+
+`.github/workflows/pod.yml` builds the image and runs `test.sh` with it, for every pull request and every push to `main`
+that changes the backend. An image that did not pass goes nowhere.
 
 ## Moving the data
 
@@ -41,8 +43,8 @@ the key. Only when all of that is right does the copy stay; otherwise PostgreSQL
 
 - It prints tables, numbers and kinds of records, never what is in them.
 - It only reads the old folder. No file there changes, and it writes nothing to any disk.
-- It works while the old server runs and does not block it. Only the server's `-wal` file cannot get
-  shorter for that time.
+- It works while the old server runs and does not block it. Only the server's `-wal` file cannot get shorter for
+  that time.
 - Running it again follows the old database, deletions included. If both are the same, nothing changes.
 - **Run it before `migrate`, on a new, empty database.** It stops when there is anything in it that `move-data` did not put
   there, or once a server worked on it. There is no switch to force it.
@@ -77,8 +79,10 @@ forward if you can.
 
 As root in an SSM session. First put Amazon's public list for RDS
 (`https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`) at `/certificates/rds.pem`, as in every pod. Then the
-same `DATABASE_URL` works here, ending in `?sslmode=verify-full&sslrootcert=/certificates/rds.pem`. The program is the release that `.github/workflows/server.yml` publishes, or `/server` from the
-image: that one starts on Amazon Linux 2023 too, which has the glibc 2.34 and OpenSSL 3 it needs.
+same `DATABASE_URL` works here, ending in `?sslmode=verify-full&sslrootcert=/certificates/rds.pem`.
+
+The program is the release that `.github/workflows/server.yml` publishes: it is started on Amazon Linux 2023 there, which
+this server runs. Do not take `/server` out of the image. It is made for Debian 13 and needs a newer glibc.
 
 ```sh
 read -rs DATABASE_URL && export DATABASE_URL      # typed or pasted, so it is in no history and no file

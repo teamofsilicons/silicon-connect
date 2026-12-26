@@ -1,6 +1,7 @@
 # The server for ARM64 Linux, as a pod runs it. Settings: .env.example. More: deploy/pods/README.md.
 #   docker build --build-arg CONNECT_BUILD_REVISION=$(git rev-parse HEAD) -t silicon-connect .
-FROM rust:1.98.1-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e AS rust
+# Both images are Debian 13: a program built on it does not start on 12.
+FROM rust:1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS rust
 WORKDIR /src
 
 # Only the Cargo files, with empty programs. What comes out changes only when a library does.
@@ -22,7 +23,7 @@ RUN find crates -name '*.rs' -exec touch {} + \
  && cargo build --release --locked -p silicon-connect-server --bin silicon-connect-server \
  && install -D target/release/silicon-connect-server /out/server
 
-FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=build /out/server /server
 ENV CONNECT_BIND=0.0.0.0:8080
 EXPOSE 8080
