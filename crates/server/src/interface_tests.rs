@@ -103,6 +103,14 @@ pub(crate) fn routes() -> Router<Arc<Stub>> {
             };
             Json(json!({"jsonrpc":"2.0","id":v["id"],"result":result})).into_response()
         }))
+        .route("/v1/apps/silicon-connect/types", post(async |State(s): State<Arc<Stub>>, Json(v): Json<Value>| {
+            // Like Ting: a kind that it knows keeps its definition.
+            let new = (v["description"].clone(), v["schema"].clone());
+            let mut types = s.ting_types.lock().unwrap();
+            let known = types.entry(v["type"].as_str().unwrap().into()).or_insert_with(|| new.clone());
+            if *known == new { Json(v).into_response() }
+            else { (StatusCode::CONFLICT, Json(json!({"error":{"code":"type_exists","message":"This type already has a different definition."}}))).into_response() }
+        }))
         .route("/v1/integrations/silicon-connect/me", get(org))
         .route("/v1/integrations/silicon-connect/orgs/studio", get(async |State(s): State<Arc<Stub>>| {
             let accounts = s.accounts.lock().unwrap();
@@ -1067,4 +1075,37 @@ async fn an_address_that_is_not_allowed_is_the_callers_mistake() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
         assert_eq!(body["error"]["code"], "invalid_input");
     }
+}
+
+/// Ting keeps the words it knows for a kind of message. Connect changed one description on
+/// 25 December 2026 and sent no Ting from then on.
+#[tokio::test]
+async fn tings_arrive_although_ting_keeps_an_older_description() {
+    let f = fixture().await;
+    f.carbon("Ada", "c:ada");
+    f.carbon("Bob", "c:bob");
+    let kind = "silicon-connect.permissionRequested";
+    let old = (json!("Older words."), json!({"type":"object"}));
+    let types = &f.stub.ting_types;
+    types.lock().unwrap().insert(kind.into(), old.clone());
+    let body = crate::test_support::connection("notes", "none", "");
+    let made = ok(&f, "Ada", "POST", "/api/v1/connections", Some(body)).await;
+    let access = format!(
+        "/api/v1/connections/{}/access",
+        made["id"].as_str().unwrap()
+    );
+    ok(&f, "Ada", "POST", &access, Some(json!({"account":"c:bob"}))).await;
+    let worker = tokio::spawn(crate::ting::worker(f.app.clone()));
+    let arrived = async {
+        while f.stub.tings.lock().unwrap().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    let arrived = tokio::time::timeout(std::time::Duration::from_secs(10), arrived).await;
+    f.app.stopping.cancel();
+    worker.await.unwrap();
+    assert!(arrived.is_ok(), "no Ting arrived");
+    assert_eq!(f.stub.tings.lock().unwrap()[0]["for"], "Bob");
+    let types = types.lock().unwrap();
+    assert_eq!((types.len(), &types[kind]), (9, &old));
 }

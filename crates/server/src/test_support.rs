@@ -63,6 +63,8 @@ pub struct Stub {
     pub contacts: Mutex<BTreeMap<(String, String), Value>>,
     pub tings: Mutex<Vec<Value>>,
     pub ting_subscribers: Mutex<HashSet<String>>,
+    /// The kinds of Tings that Ting knows, with their description and schema.
+    pub ting_types: Mutex<BTreeMap<String, (Value, Value)>>,
     pub keys: Mutex<Vec<Value>>,
     /// What an app's lookup answers: the public identity only (no name or photo).
     pub accounts: Mutex<BTreeMap<String, Value>>,
