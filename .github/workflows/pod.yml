@@ -40,8 +40,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace --no-fail-fast
+      - run: cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+      - run: cargo test --locked --workspace --exclude silicon-connect-server --no-fail-fast
+        if: ${{ !cancelled() }}
+      - run: cargo test --locked -p silicon-connect-server --no-fail-fast
         if: ${{ !cancelled() }}
       - name: Tests that need PostgreSQL
         if: ${{ !cancelled() }}
