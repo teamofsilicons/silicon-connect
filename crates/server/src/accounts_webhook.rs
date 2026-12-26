@@ -511,7 +511,7 @@ mod tests {
             expires_at: now() + 60,
             ..Default::default()
         };
-        crate::execution::save(&f.app, &pending).unwrap();
+        crate::calls::save(&f.app, &pending).unwrap();
         let signed_out = |id: &str, reason: &str| {
             event(
                 id,

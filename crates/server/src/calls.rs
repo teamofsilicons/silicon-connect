@@ -111,19 +111,22 @@ pub fn is_pending(app: &App, id: &str) -> Result<bool> {
         .is_some())
 }
 /// Wait until a call is over, whichever copy ends it, but not longer than `at_most`.
-/// Answers whether it is over.
+/// Answers whether it is over. A database that is away for a moment changes nothing.
 pub async fn over(app: &App, id: &str, at_most: Duration) -> Result<bool> {
     let end = tokio::time::Instant::now() + at_most;
     let mut messages = app.copies.listen();
     let topic = call_topic(id);
-    while is_pending(app, id)? {
+    loop {
+        let pending = is_pending(app, id);
+        if let Ok(false) = pending {
+            return Ok(true);
+        }
         let left = end.saturating_duration_since(tokio::time::Instant::now());
         if left.is_zero() {
-            return Ok(false);
+            return pending.map(|pending| !pending);
         }
         app.copies.wait(&mut messages, &topic, left).await;
     }
-    Ok(true)
 }
 
 fn ids(app: &App, condition: &str) -> Result<Vec<String>> {

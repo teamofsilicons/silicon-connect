@@ -11,7 +11,7 @@ python3 tests/e2e/run.py                                        # the real progr
 python3 scripts/check.py                                        # all of the above and the website
 ```
 
-The Rust tests need no database or network. They use temporary SQLite files and small stand-ins for Silicon Accounts, MCP
+Apart from the ones for PostgreSQL, the Rust tests need no database or network. They use temporary SQLite files and small stand-ins for Silicon Accounts, MCP
 providers and mail. The `silicon-connect-mcp` transport tests need Python 3 (`CONNECT_TEST_PYTHON=/abs/python3`).
 
 The end-to-end journey runs the real CLI, host daemon and service against a fake Silicon Accounts and sample MCPs on this
@@ -51,9 +51,13 @@ The website runs on its own and calls the same API; see [web/README.md](../web/R
 | `CONNECT_ACCOUNTS_WEBHOOK_SECRET` | The `whsec_` secret of the app's webhook. Without it the webhook answers 503. |
 | `SILICON_CONNECT_BACKEND_URL`, `SILICON_CONNECT_URL` | The public addresses of the service and the website: OAuth callback, download links, links in Tings. |
 | `CONNECT_BIND` | Where it listens. Default `127.0.0.1:4380`. |
-| `DATABASE_URL` | PostgreSQL. Without it the service uses SQLite in its data directory. |
-| `CONNECT_DATA_DIR` | Data directory. Default `.local/server`. |
-| `CONNECT_MASTER_KEY` | The encryption key, 64 hex characters. Without it a key is made once in the data directory. |
+| `DATABASE_URL` | PostgreSQL, directly and not through a pooler. Without it the service uses SQLite in its data directory. |
+| `DATABASE_CA_FILE` | A PEM file with the database's own certificate authority. Every database that is not on this machine needs TLS and a valid certificate. |
+| `CONNECT_DATABASE_CONNECTIONS` | The most connections one copy opens. Default 5, at least 2: one is for locks and messages. |
+| `CONNECT_DATA_DIR` | Data directory, only without `DATABASE_URL`. Default `.local/server`. |
+| `CONNECT_MASTER_KEY` | The encryption key, 64 hex characters. Required with `DATABASE_URL`. Otherwise a key is made once in the data directory. |
+| `CONNECT_THREADS` | Threads that work on requests. Default 2. |
+| `CONNECT_STOP_SECONDS` | The longest time running requests get to finish after `SIGTERM`. Default 590. |
 | `CONNECT_ADMINS` | Who runs it: Accounts uuids, separated by commas. They add services, enter the providers' keys and review public releases. |
 | `SILICON_ORGANIZATIONS_BACKEND_URL`, `SILICON_CONTACTS_BACKEND_URL`, `SILICON_TING_BACKEND_URL` | Where the service calls Silicon Organizations, Contacts and Ting. Default: the public ones. |
 | `SILICON_TING_URL`, `SILICON_APPS_URL` | The pages of Ting and Silicon Apps that it links to. Default: the public ones. |
@@ -72,8 +76,13 @@ own.
 Admins can change them on the website; a change made there wins over the file. Keep `source_url` when you edit an entry:
 the ID of its catalog entry comes from it.
 
-Never use one master key for two deployments, and never lose it: the database cannot be read without it. Run one
-instance only. `/health` reports that the service and its database work, and the version.
+Never use one master key for two deployments, and never lose it: the database cannot be read without it.
+
+With PostgreSQL, run `silicon-connect-server migrate` before `serve`, once for every new version. Then start as many copies
+as you like. With SQLite, run one process only; it prepares its file itself.
+
+`/healthz` answers while the program runs. `/readyz` answers 200 when it can take requests, and 503 when its database does
+not answer or it is stopping. `/health` also names the version. Logs are one JSON object per line on standard output.
 
 ## Silicon Accounts setup
 

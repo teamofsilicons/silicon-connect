@@ -378,34 +378,47 @@ impl Store {
             })
             .collect()
     }
-    /// Every record of `kind`, or of all kinds, newest first and only a few at a time in
-    /// memory. `f` answers whether to go on; it may use the store.
+    /// Every record of `kind`, or of all kinds, newest first, with only about 4 MB of them
+    /// in memory: one can hold a large result. `f` answers whether to go on; it may use the
+    /// store.
     pub fn each<T: DeserializeOwned>(
         &self,
         kind: Option<&str>,
         mut f: impl FnMut(T) -> Result<bool>,
     ) -> Result<()> {
+        const TOGETHER: i64 = 4 * 1024 * 1024;
         let mut before = i64::MAX;
         loop {
-            let page: Vec<(i64, String, String)> = {
+            let page: Vec<(String, String)> = {
                 let db = self.db.lock()?;
-                let mut query = db.prepare("SELECT rowid,kind,id,environment,org_id,owner_id,value FROM records WHERE (CAST(? AS TEXT) IS NULL OR kind=?) AND rowid<? ORDER BY rowid DESC LIMIT 25")?;
-                query
-                    .query_map(params![kind, kind, before], |r| {
+                let sizes: Vec<(i64, i64)> = db
+                    .prepare("SELECT rowid,length(value) FROM records WHERE (CAST(? AS TEXT) IS NULL OR kind=?) AND rowid<? ORDER BY rowid DESC LIMIT 25")?
+                    .query_map(params![kind, kind, before], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let Some((first, mut size)) = sizes.first().copied() else {
+                    return Ok(());
+                };
+                let mut last = first;
+                for (rowid, length) in &sizes[1..] {
+                    size += length;
+                    if size > TOGETHER {
+                        break;
+                    }
+                    last = *rowid;
+                }
+                before = last;
+                db.prepare("SELECT kind,id,environment,org_id,owner_id,value FROM records WHERE (CAST(? AS TEXT) IS NULL OR kind=?) AND rowid BETWEEN ? AND ? ORDER BY rowid DESC")?
+                    .query_map(params![kind, kind, last, first], |r| {
                         let text = |i| r.get::<_, String>(i);
-                        let aad = Self::aad(&text(1)?, &text(2)?, &text(3)?, &text(4)?, &text(5)?);
-                        Ok((r.get(0)?, aad, text(6)?))
+                        let aad = Self::aad(&text(0)?, &text(1)?, &text(2)?, &text(3)?, &text(4)?);
+                        Ok((aad, text(5)?))
                     })?
                     .collect::<rusqlite::Result<_>>()?
             };
-            for (rowid, aad, value) in page.iter() {
-                before = *rowid;
-                if !f(self.decrypt(value, aad)?)? {
+            for (aad, value) in page {
+                if !f(self.decrypt(&value, &aad)?)? {
                     return Ok(());
                 }
-            }
-            if page.is_empty() {
-                return Ok(());
             }
         }
     }
@@ -551,6 +564,39 @@ mod tests {
     use serde_json::{Value, json};
     use std::{collections::HashSet, sync::Arc};
 
+    #[test]
+    fn every_record_is_read_once_whatever_its_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("connect.sqlite"), &[7; 32]).unwrap();
+        for i in 0..60 {
+            let kind = if i % 10 == 0 { "other" } else { "call" };
+            let size = if i % 20 == 5 { 4_000_000 } else { 10 };
+            store
+                .put(
+                    kind,
+                    &i.to_string(),
+                    ENV,
+                    "o",
+                    "o",
+                    None,
+                    &(i, "x".repeat(size)),
+                    None,
+                )
+                .unwrap();
+        }
+        let read = |kind| {
+            let mut all = Vec::new();
+            let add = |(i, _): (i32, String)| {
+                all.push(i);
+                Ok(true)
+            };
+            store.each(kind, add).unwrap();
+            all
+        };
+        assert_eq!(read(None), (0..60).rev().collect::<Vec<_>>());
+        let calls = (0..60).rev().filter(|i| i % 10 != 0).collect::<Vec<_>>();
+        assert_eq!(read(Some("call")), calls);
+    }
     fn resource(store: &Store, kind: &str, name: Option<&str>) -> (Value, bool) {
         store
             .create_public(

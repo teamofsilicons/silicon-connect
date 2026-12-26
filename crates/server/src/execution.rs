@@ -526,11 +526,7 @@ async fn run(app: App, r: CallRecord) {
     let limit = Duration::from_millis(r.timeout_ms);
     let provider = tokio::time::timeout(limit, remote(&app, &r, cancel.clone()));
     tokio::pin!(provider);
-    let ended = async {
-        while !calls::over(&app, id, limit).await.unwrap_or(false) {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-    };
+    let ended = async { while !matches!(calls::over(&app, id, limit).await, Ok(true)) {} };
     let output = tokio::select! {
         output = &mut provider => output,
         _ = ended => {
