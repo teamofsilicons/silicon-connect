@@ -113,23 +113,7 @@ async fn deciders(app: &App, a: &Auth, c: &ConnectionRecord) -> Result<Vec<Strin
     let mut out = BTreeSet::new();
     if is_group(&c.owner_uuid) {
         out.insert(c.created_by.clone());
-        // Telling the admins is best effort; the request itself reaches all of them.
-        if let Ok(detail) = organizations::detail(app, a, org_of(&c.owner_uuid)).await {
-            out.extend(
-                detail
-                    .members
-                    .iter()
-                    .filter(|m| m.admin)
-                    .map(|m| m.account.uuid.clone()),
-            );
-            out.extend(
-                detail
-                    .teams
-                    .into_iter()
-                    .filter(|t| c.owner_uuid.rsplit('/').next() == Some(t.id.as_str()))
-                    .flat_map(|t| t.admins),
-            );
-        }
+        out.extend(admins(app, a, &c.owner_uuid).await);
     } else {
         out.insert(c.owner_uuid.clone());
     }
@@ -148,6 +132,23 @@ async fn deciders(app: &App, a: &Auth, c: &ConnectionRecord) -> Result<Vec<Strin
     out.remove(a.uuid());
     out.remove("");
     Ok(out.into_iter().take(50).collect())
+}
+/// The admins of a team or organization that `a` belongs to. Telling them is best effort;
+/// what they are asked reaches all of them.
+pub async fn admins(app: &App, a: &Auth, group: &str) -> Vec<String> {
+    let Ok(detail) = organizations::detail(app, a, org_of(group)).await else {
+        return vec![];
+    };
+    let teams = detail.teams.into_iter();
+    (detail.members.into_iter())
+        .filter(|m| m.admin)
+        .map(|m| m.account.uuid)
+        .chain(
+            teams
+                .filter(|t| group.rsplit('/').next() == Some(t.id.as_str()))
+                .flat_map(|t| t.admins),
+        )
+        .collect()
 }
 /// Who looks after `uuid` when it is a Silicon: they decide for it, so they hear too.
 pub fn custodian(app: &App, uuid: &str) -> Result<Option<String>> {
@@ -641,7 +642,7 @@ pub async fn list(State(app): State<App>, a: Auth) -> Result<Json<Value>> {
     Ok(Json(json!({"data": out})))
 }
 /// Whether `who` answers what `owner` is asked: the owner, or a Silicon's custodian.
-async fn answers_for(app: &App, who: &AccountRow, owner: &str) -> Result<bool> {
+pub async fn answers_for(app: &App, who: &AccountRow, owner: &str) -> Result<bool> {
     if who.uuid == owner {
         return Ok(true);
     }

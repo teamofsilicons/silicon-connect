@@ -223,6 +223,7 @@ pub fn delete_account_data(app: &App, uuid: &str) -> Result<()> {
         if c.owner_uuid == uuid {
             app.store.delete_connection(&c.id)?;
             execution::invalidate_connection(app, &c.id)?;
+            execution::erase_content(app, |r| r.invocation.connection_id == c.id)?;
         }
     }
     for (kind, id) in app.store.owned_by(
@@ -233,6 +234,7 @@ pub fn delete_account_data(app: &App, uuid: &str) -> Result<()> {
             "credential",
             "account_epoch",
             "call",
+            "confirmation",
             "contacts_connection",
             "ting_subscription",
             "ting_event",

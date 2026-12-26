@@ -48,7 +48,7 @@ The website runs on its own and calls the same API; see [web/README.md](../web/R
 |---|---|
 | `ACCOUNTS_URL` | Silicon Accounts' public address, the issuer of access tokens. Default `https://accounts.teamofsilicons.com`. |
 | `ACCOUNTS_API_URL` | Where the service calls Silicon Accounts, when that is another address. |
-| `CONNECT_APP_ID`, `CONNECT_APP_SECRET` | The app at Silicon Accounts (default `silicon-connect`) and its secret. The secret is required. |
+| `CONNECT_APP_ID`, `CONNECT_APP_SECRET` | The app at Silicon Accounts (default `silicon-connect`) and its secret. The secret is required. It must be the same as the website's `APP_SECRET`: the service checks with it that an answer to a confirmation comes from the website. |
 | `CONNECT_ACCOUNTS_WEBHOOK_SECRET` | The `whsec_` secret of the app's webhook. Without it the webhook answers 503. |
 | `CONNECT_PUBLIC_URL`, `CONNECT_WEB_URL` | The public addresses of the service and the website: OAuth callback, download links, links in Tings. |
 | `CONNECT_BIND` | Where it listens. Default `127.0.0.1:4380`. |

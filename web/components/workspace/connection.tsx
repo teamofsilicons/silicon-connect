@@ -157,6 +157,8 @@ function Runner({ connection, tool, canRun }: { connection: Connection; tool: To
   const [input, setInput] = useState(() => example(tool.inputSchema));
   const [wrong, setWrong] = useState("");
   const run = useChange((args: unknown) => connect.call(connection.id, tool.name, args), undefined, true);
+  // The message ends with the address of the question's page.
+  const question = run.error?.code === "confirmation_required" ? /\/confirmations\/\S+$/.exec(run.error.message)?.[0] : undefined;
   function submit(event: FormEvent) {
     event.preventDefault();
     try {
@@ -177,7 +179,7 @@ function Runner({ connection, tool, canRun }: { connection: Connection; tool: To
           <div className={styles.actions}><Button type="submit" size="sm" loading={run.isPending}>Run</Button></div>
         </form>
       ) : <Notice title={tool.approved === false ? "You have no permission for this tool" : "This tool is switched off"} action={tool.approved === false && <ButtonLink size="sm" variant="secondary" href={`/requests/new?connection=${connection.id}&tool=${encodeURIComponent(tool.name)}`}>Ask for it</ButtonLink>} />}
-      {run.error && <Failure error={run.error} />}
+      {question ? <Notice title="The service wants a confirmation first" action={<ButtonLink size="sm" href={question}>Open the question</ButtonLink>}>Nothing has happened yet. Whoever the provider account belongs to answers it.</Notice> : run.error && <Failure error={run.error} />}
       {run.data && <McpResult result={run.data.result} callId={run.data.call_id} />}
       <details><summary className={styles.quiet}>What it accepts</summary><pre className={styles.pre} tabIndex={0}>{JSON.stringify(tool.inputSchema ?? {}, null, 2)}</pre></details>
     </div>
@@ -284,7 +286,7 @@ function Account({ connection }: { connection: Connection }) {
           <Box>
             <Row
               title={connection.auth_mode === "shared" ? "The account behind this connection" : "Your account with the provider"}
-              note={`${connection.auth_mode === "shared" ? "Everybody you allow works through this one account, within what you allow." : "Only your own calls use it. Everybody else connects their own."}${account.own_app ? " It signs in with your own OAuth app." : ""}`}
+              note={`${connection.auth_mode === "shared" ? "Everybody you allow works through this one account, within what you allow." : "Only your own calls use it. Everybody else connects their own."}${account.own_app ? " It signs in with your own OAuth app." : ""}${account.connected && !connection.host_id ? " Disconnecting it erases the answers of its calls." : ""}`}
               end={account.connected ? <Badge tone="success">{account.label ? `Connected: ${account.label}` : "Connected"}</Badge> : <Badge tone="warning">Not connected</Badge>}
             />
           </Box>
@@ -361,7 +363,7 @@ function SettingsTab({ connection }: { connection: Connection }) {
           <div><dt>Added</dt><dd><Ago at={connection.created_at} /></dd></div>
         </dl>
       </Section>
-      {owns && <Section title="Delete" text="Everybody loses access at once, and the saved provider account is removed. This cannot be undone."><div className={styles.actions}><ConfirmMorph label="Delete connection" prompt={`Delete ${connection.name}?`} confirmMode="hold" onConfirm={() => remove.mutateAsync()} /></div></Section>}
+      {owns && <Section title="Delete" text="Everybody loses access at once. The saved provider account and the answers of all calls are erased. This cannot be undone."><div className={styles.actions}><ConfirmMorph label="Delete connection" prompt={`Delete ${connection.name}?`} confirmMode="hold" onConfirm={() => remove.mutateAsync()} /></div></Section>}
     </>
   );
 }

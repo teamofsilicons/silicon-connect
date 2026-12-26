@@ -13,6 +13,8 @@ CONNECT_E2E_BASE sets the default base port (scripts/check.py passes the environ
 import argparse
 import concurrent.futures
 import csv
+import hashlib
+import hmac
 import io
 import shutil
 import html
@@ -373,6 +375,7 @@ class Journey:
         directory_journey.run(self, request)
         self.connections_and_tools()
         self.permission_requests()
+        self.confirmations()
         self.services()
         self.provider_accounts()
         self.oauth_refresh_journey()
@@ -489,6 +492,56 @@ class Journey:
         self.check("The approved tool works; the rejected one answers permission_required",
                    allowed["result"]["structuredContent"]["arguments"]["message"] == "approved" and denied["error"]["code"] == "permission_required", denied)
         self.cli("owner", "connection", "rm", "asked")
+        erased = self.cli("silicon", "activity", "show", allowed["call_id"])
+        assets = self.cli("silicon", "asset", "ls", allowed["call_id"], expected=False)
+        self.check("Deleting a connection erases what others' calls returned; the call and a clear reason stay",
+                   erased["result"] is None and erased["result_expired"] is True and assets["error"]["code"] == "result_expired", assets)
+
+    def confirmations(self):
+        """A provider asks before it runs a tool; only the Silicon's custodian can answer, on the website, and a yes runs it once."""
+        self.cli("owner", "connection", "new", "asking", "--transport", "http", "--url", self.provider + "/mcp/asking", "--auth", "none", "--visibility", "circle")
+        sent = lambda: [call["answer"] for call in request(self.provider + "/fixture/stats")["calls"] if call["account"] == "asking"]
+        silicon = self.api_session("silicon")
+        command_line = {"Authorization": "Bearer " + self.access_token("owner")[1]["access_token"]}
+        app_secret = json.loads((self.directory / "accounts.json").read_text())["apps"]["silicon-connect"]["app_secret"]
+
+        def website():
+            """The owner's headers as the website's server sends them: signed with the app secret."""
+            headers, timestamp = self.api_session("owner"), str(int(time.time()))
+            signed = f"{timestamp}.{headers['Authorization'].removeprefix('Bearer ')}"
+            signature = hmac.new(app_secret.encode(), signed.encode(), hashlib.sha256).hexdigest()
+            return {**headers, "X-Connect-Timestamp": timestamp, "X-Connect-Signature": "v1=" + signature}
+
+        def ask(tool, to):
+            error = self.cli("silicon", "tool", "call", "asking", tool, "--input", json.dumps({"to": to}), expected=False)["error"]
+            assert error["code"] == "confirmation_required" and not error["outcome_unknown"], error
+            return error["message"].rsplit("/", 1)[1]
+
+        def answer(call, choice, headers=None, expected=200):
+            return request(self.backend + "/api/v1/confirmations/" + call, {"choice": choice}, headers=headers or website(), expected=expected)
+        first = ask("send_message", "dana@example.com")
+        self.check("A call that needs a confirmation waits, and nothing was sent",
+                   sent() == [] and self.cli("silicon", "activity", "show", first)["status"] == "awaiting_confirmation")
+        refused = answer(first, "ALLOW_ONCE", silicon, 403)
+        self.check("The Silicon cannot confirm for itself", refused["error"]["code"] == "carbon_required" and sent() == [], refused)
+        refused = answer(first, "ALLOW_ONCE", command_line, 403)
+        self.check("The custodian's own command-line sign-in cannot confirm either, and the call goes on waiting",
+                   refused["error"]["code"] == "website_required" and sent() == []
+                   and self.cli("silicon", "activity", "show", first)["status"] == "awaiting_confirmation", refused)
+        answer(first, "ALLOW_ONCE")
+        done = self.wait("the confirmed call", lambda: next((c for c in [self.cli("silicon", "activity", "show", first)] if c["status"] == "completed"), None))
+        self.check("After the yes it ran once and the Silicon reads its result",
+                   sent() == ["ALLOW_ONCE"] and done["result"]["content"][0]["text"] == "Done for dana@example.com", done)
+        second = ask("trash_message", "dana@example.com")
+        answer(second, "DENY_ONCE")
+        declined = self.cli("silicon", "activity", "show", second)
+        self.check("After the no nothing was sent", declined["error"]["code"] == "confirmation_declined" and sent() == ["ALLOW_ONCE"], declined)
+        third = ask("send_message", "sam@example.com")
+        answer(third, "ALLOW_TOOL_ALWAYS")
+        self.wait("the call that is always allowed", lambda: self.cli("silicon", "activity", "show", third)["status"] == "completed")
+        self.cli("silicon", "tool", "call", "asking", "send_message", "--input", '{"to":"kim@example.com"}')
+        self.check("After \"Always allow\" the provider asks no more", sent() == ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "remembered"], sent())
+        self.cli("owner", "connection", "rm", "asking")
 
     def services(self):
         """People wait for a service, an admin adds it, and a Silicon that is not theirs asks for some of it."""
@@ -540,7 +593,11 @@ class Journey:
         inspected = self.cli("owner", "account", "show", "personal", "--account", "si:researcher")
         self.check("The custodian inspects its Silicon's personal account without seeing the secret",
                    inspected["connected"] is True and "fixture-silicon-token" not in json.dumps(inspected))
+        personal_call = self.cli("silicon", "tool", "call", "personal", "whoami")["call_id"]
         self.cli("owner", "account", "disconnect", "personal", "--account", "si:researcher")
+        erased = self.cli("silicon", "activity", "show", personal_call)
+        self.check("Disconnecting an account erases what its calls returned, and Activity says so",
+                   erased["result"] is None and erased["result_expired"] is True and erased["status"] == "completed", erased)
         self.cli("silicon", "tool", "call", "personal", "whoami", expected=False)
         self.check("The custodian's disconnect immediately blocks further personal use")
         self.cli("owner", "connection", "new", "oauth", "--transport", "http", "--url", self.provider + "/mcp/oauth", "--auth", "shared", "--visibility", "circle")

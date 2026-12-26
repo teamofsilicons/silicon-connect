@@ -75,7 +75,8 @@ test("the person connects it from the request, in one press, and allows a part",
   await expect(person.getByText("Partly allowed")).toBeVisible();
 
   await silicon.goto("/connections");
-  await silicon.getByRole("link", { name: new RegExp(NAME) }).first().click();
+  // The service has a link of the same name, which can be there first.
+  await silicon.getByRole("link", { name: new RegExp(NAME) }).and(silicon.locator('[href^="/connections/"]')).click();
   await expect(silicon.getByText("You may use: 1 tool.")).toBeVisible();
 });
 

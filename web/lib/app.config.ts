@@ -45,6 +45,6 @@ export const appConfig = {
 
 /** The section an address belongs to. */
 export const sectionFor = (pathname: string) => {
-  const path = pathname.replace(/^\/services(?=\/|$)/, "/connections");
+  const path = pathname.replace(/^\/services(?=\/|$)/, "/connections").replace(/^\/confirmations(?=\/|$)/, "/requests");
   return appConfig.nav.find(item => path === item.href || path.startsWith(`${item.href}/`));
 };

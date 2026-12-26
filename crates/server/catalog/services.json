@@ -102,7 +102,7 @@
     ]
    }
   ],
-  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now. The access for drafts also permits sending at Google, so Connect itself blocks the send tools when Send is off."
+  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect shows them that question, and the tool runs only after a yes. The access for drafts also permits sending at Google, so Connect itself blocks the send tools when Send is off."
  },
  {
   "slug": "google-calendar",
@@ -168,7 +168,7 @@
     ]
    }
   ],
-  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now."
+  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect shows them that question, and the tool runs only after a yes."
  },
  {
   "slug": "google-drive",
@@ -251,7 +251,7 @@
     ]
    }
   ],
-  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now. Editing, sharing and deleting only reach files that Connect created or that the person opened with it. Any other file needs the full drive scope."
+  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect shows them that question, and the tool runs only after a yes. Editing, sharing and deleting only reach files that Connect created or that the person opened with it. Any other file needs the full drive scope."
  },
  {
   "slug": "notion",
@@ -928,7 +928,7 @@
     ]
    }
   ],
-  "note": "It cannot search for documents or create new ones; pair it with Google Drive. Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now."
+  "note": "It cannot search for documents or create new ones; pair it with Google Drive. Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect shows them that question, and the tool runs only after a yes."
  },
  {
   "slug": "google-sheets",
@@ -992,7 +992,7 @@
     ]
    }
   ],
-  "note": "It cannot search for spreadsheets; pair it with Google Drive. Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now."
+  "note": "It cannot search for spreadsheets; pair it with Google Drive. Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect shows them that question, and the tool runs only after a yes."
  },
  {
   "slug": "google-slides",
@@ -1251,7 +1251,7 @@
     ]
    }
   ],
-  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect cannot show that question yet, so those tools fail for now. Tools that write need a Chat app in the Google Cloud project."
+  "note": "Google asks the person to confirm before a tool sends, shares, deletes or changes something that others can see. Connect shows them that question, and the tool runs only after a yes. Tools that write need a Chat app in the Google Cloud project."
  },
  {
   "slug": "google-meet",

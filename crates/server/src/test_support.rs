@@ -73,6 +73,8 @@ pub struct Stub {
     pub lookups: AtomicUsize,
     pub introspections: AtomicUsize,
     pub user_reads: AtomicUsize,
+    /// Tools that ran behind a confirmation, each with the answer that let it.
+    pub answers: Mutex<Vec<String>>,
 }
 async fn jwks(State(stub): State<Arc<Stub>>) -> Json<Value> {
     stub.jwks_requests.fetch_add(1, Ordering::SeqCst);
@@ -185,6 +187,7 @@ pub async fn fixture_with(change: impl FnOnce(&mut Config)) -> Fixture {
         .route("/v1/apps/{app}/users/{uuid}", get(user))
         .route("/v1/oauth/introspect", post(introspect))
         .merge(crate::interface_tests::routes())
+        .merge(crate::confirmations::tests::routes())
         .with_state(stub.clone());
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let dir = tempfile::tempdir().unwrap();
@@ -282,8 +285,11 @@ impl Fixture {
             }
             None => Body::empty(),
         };
+        self.send(request.body(body).unwrap()).await
+    }
+    pub async fn send(&self, request: Request<Body>) -> (StatusCode, Value) {
         let response = crate::router(self.app.clone())
-            .oneshot(request.body(body).unwrap())
+            .oneshot(request)
             .await
             .unwrap();
         let status = response.status();

@@ -3,6 +3,7 @@ mod accounts_webhook;
 mod allowances;
 mod assets;
 mod auth;
+mod confirmations;
 mod connections;
 mod database;
 mod directory;
@@ -206,6 +207,11 @@ fn router(app: App) -> Router {
             "/api/v1/requests/{request}/decision",
             post(requests::decide),
         )
+        .route("/api/v1/confirmations", get(confirmations::list))
+        .route(
+            "/api/v1/confirmations/{call}",
+            get(confirmations::get).post(confirmations::answer),
+        )
         .route("/api/v1/people", get(people::list))
         .route("/api/v1/people/resolve", get(people::resolve))
         .route(
@@ -325,6 +331,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let worker = tokio::spawn(operations::report_worker(app.clone(), shutdown.clone()));
     let account_worker = tokio::spawn(accounts::account_worker(app.clone(), shutdown.clone()));
     let ting_worker = tokio::spawn(ting::worker(app.clone(), shutdown.clone()));
+    let expiry_worker = tokio::spawn(execution::expiry_worker(app.clone(), shutdown.clone()));
     let store = app.store.clone();
     let database_shutdown = shutdown.clone();
     let database_worker = tokio::spawn(async move {
@@ -365,14 +372,12 @@ async fn serve(config: Config) -> anyhow::Result<()> {
                 tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = worker_shutdown.cancelled() => {} }
             }
             worker_shutdown.cancel();
-            if let Ok(connections) = shutdown_app
-                .store
-                .list::<connections::ConnectionRecord>("connection", None)
-            {
-                for connection in connections {
-                    let _ = execution::invalidate_connection(&shutdown_app, &connection.id);
-                }
-            }
+            // A call that waits for a confirmation has not started; it survives a restart.
+            let _ = execution::cancel_pending(
+                &shutdown_app,
+                |r| !r.awaits_answer(),
+                execution::invalidated_error,
+            );
             for cancel in shutdown_app
                 .active
                 .lock()
@@ -388,6 +393,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let _ = worker.await;
     let _ = account_worker.await;
     let _ = ting_worker.await;
+    let _ = expiry_worker.await;
     if database_worker.await.unwrap_or(true) {
         anyhow::bail!("Database connection lost; a fresh backend instance is required");
     }
