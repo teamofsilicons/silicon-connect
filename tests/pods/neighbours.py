@@ -33,7 +33,23 @@ import fixtures  # noqa: E402
 APP_ID = accounts_fake.APP_ID
 ADMIN_UUID = "Adm1n"
 WEBHOOK_SECRET = "whsec_made_up_for_the_api_test_only"
+STATE = "provider_state_fixture_"  # begins what a provider wants back with an answer; nobody else may see it
 ApiError = accounts_fake.ApiError
+
+
+def asking_result(message, state, ask=fixtures.asking_result):
+    """The provider that asks for a confirmation, with a state that is easy to find when it leaks."""
+    params = message.get("params", {})
+    if "requestState" in params:
+        ours = params["requestState"].startswith(STATE)
+        params["requestState"] = params["requestState"].removeprefix(STATE) if ours else None
+    result = ask(message, state)
+    if "requestState" in result:
+        result["requestState"] = STATE + result["requestState"]
+    return result
+
+
+fixtures.asking_result = asking_result
 
 
 class Services(fixtures.Fixtures):
@@ -65,6 +81,13 @@ class AccountsHandler(accounts_fake.Handler):
                 fake.proofs[token] = {"app": body["receiving_app"], "uuid": uuid, "scopes": set(body.get("scopes", [])),
                                       "expires": time.time() + body.get("access_ttl_seconds", 1800)}
             return 200, {"proof_id": secrets.token_hex(8), "proof_token": token, "receiving_app": body["receiving_app"]}
+        if method == "POST" and path == "/fixture/token" and "seconds" in body:
+            with fake.lock:
+                usual, fake.token_ttl = fake.token_ttl, body["seconds"]
+                try:
+                    return 200, fake.issue(fake.account(body["uuid"]), method="fixture")
+                finally:
+                    fake.token_ttl = usual
         if method == "POST" and path == "/fixture/odd-token":
             now = int(time.time())
             account = fake.account(body["uuid"])
