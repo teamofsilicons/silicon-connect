@@ -161,8 +161,9 @@ pub struct Accounts {
     pub client: AccountsClient,
     pub app_id: String,
     app_secret: String,
-    /// The `iss` of every access token: configured, or read once from Accounts.
-    issuer: tokio::sync::OnceCell<String>,
+    /// The `iss` of every access token, when it is configured. Otherwise the client reads it
+    /// from Accounts once.
+    issuer: Option<String>,
     jwks: tokio::sync::RwLock<Option<CachedJwks>>,
     jwks_fetch: tokio::sync::Mutex<Option<Instant>>,
     resolved: Mutex<HashMap<String, (AccountSummary, Instant)>>,
@@ -180,7 +181,7 @@ impl Accounts {
             client,
             app_id: app_id.into(),
             app_secret: app_secret.into(),
-            issuer: tokio::sync::OnceCell::new_with(issuer),
+            issuer,
             jwks: tokio::sync::RwLock::new(None),
             jwks_fetch: tokio::sync::Mutex::new(None),
             resolved: Mutex::new(HashMap::new()),
@@ -208,18 +209,18 @@ impl Accounts {
     /// The name Accounts signs its tokens with. It is not an address to call, and it is
     /// never derived from one.
     pub async fn issuer(&self) -> Result<&str> {
-        let read = async || match tokio::time::timeout(LOOKUP_TIMEOUT, self.client.oidc_discovery())
-            .await
-        {
-            Ok(Ok(found)) if !found.issuer.is_empty() => Ok(found.issuer),
+        if let Some(issuer) = &self.issuer {
+            return Ok(issuer);
+        }
+        match tokio::time::timeout(LOOKUP_TIMEOUT, self.client.issuer()).await {
+            Ok(Ok(issuer)) => Ok(issuer),
             _ => {
                 tracing::warn!("Silicon Accounts' openid-configuration could not be read");
                 Err(unavailable(
                     "Silicon Connect could not read the issuer from Silicon Accounts, so it cannot check access tokens.",
                 ))
             }
-        };
-        self.issuer.get_or_try_init(read).await.map(String::as_str)
+        }
     }
     async fn keys(&self, unknown_kid: bool) -> Result<Jwks> {
         if let Some(cached) = &*self.jwks.read().await

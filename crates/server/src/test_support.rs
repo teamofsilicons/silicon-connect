@@ -186,6 +186,7 @@ pub async fn fixture_with(change: impl FnOnce(&mut Config)) -> Fixture {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let stub = Arc::new(Stub::default());
+    *stub.issuer.lock().unwrap() = Some(url.clone());
     let key = TestKey::new("k1", 7);
     stub.keys.lock().unwrap().push(key.jwk());
     let router = Router::new()

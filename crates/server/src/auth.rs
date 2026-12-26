@@ -426,6 +426,7 @@ mod tests {
     #[tokio::test]
     async fn an_accounts_of_your_own_names_its_issuer_itself() {
         let f = crate::test_support::fixture_with(|c| c.accounts_issuer = None).await;
+        *f.stub.issuer.lock().unwrap() = None;
         f.carbon("Ca1", "c:ada");
         let named = f.token_with("Ca1", |c| c["iss"] = json!("https://accounts.own.example"));
         // Until Accounts says who it is no token passes, and discovery still answers.
