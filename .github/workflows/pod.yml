@@ -18,7 +18,7 @@ on:
       - 'docs/API.md'
       - 'docs/openapi.yaml'
   push:
-    branches: [main, next/pods]
+    branches: [main]
     paths: *backend
   workflow_dispatch:
 permissions:
@@ -30,8 +30,6 @@ env:
   CONNECT_BUILD_REVISION: ${{ github.sha }}
 jobs:
   test:
-    # Each push to next/pods runs this already.
-    if: github.head_ref != 'next/pods'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     env:
@@ -70,7 +68,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: .github/shown.sh cargo test --locked -p silicon-connect-server --no-fail-fast -- --ignored --test-threads=1
   image:
-    if: github.head_ref != 'next/pods'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     env:
@@ -87,10 +84,10 @@ jobs:
       - name: Every backend test, with the finished image
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .github/shown.sh bash deploy/pods/test.sh "$IMAGE"
-      # These measure. No deploy needs them, so they run only on next/pods and when somebody starts this by hand.
+      # These measure. No deploy needs them, so they run only when somebody starts this by hand.
       - name: Size, memory and speed
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'workflow_dispatch' }}
         run: .github/shown.sh bash deploy/pods/measure.sh "$IMAGE"
       - name: Move a large database
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'workflow_dispatch' }}
         run: .github/shown.sh bash deploy/pods/large-move.sh "$IMAGE"

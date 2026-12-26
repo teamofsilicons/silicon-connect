@@ -96,8 +96,9 @@ As root in an SSM session. First put Amazon's public list for RDS
 (`https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`) at `/certificates/rds.pem`, as in every pod. Then the
 same `DATABASE_URL` works here, ending in `?sslmode=verify-full&sslrootcert=/certificates/rds.pem`.
 
-The program is the release that `.github/workflows/server.yml` publishes: it is started on Amazon Linux 2023 there, which
-this server runs. Do not take `/server` out of the image. It is made for Debian 13 and needs a newer glibc.
+The program is the release that `.github/workflows/server.yml` publishes when somebody starts it on `main`. It is tried
+there on Amazon Linux 2023, which this server runs. Do not take `/server` out of the image: it is made for Debian 13 and
+needs a newer glibc.
 
 ```sh
 read -rs DATABASE_URL && export DATABASE_URL      # typed or pasted, so it is in no history and no file

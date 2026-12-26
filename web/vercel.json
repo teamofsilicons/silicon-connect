@@ -5,6 +5,7 @@
   "buildCommand": "pnpm build",
   "git": {
     "deploymentEnabled": {
+      "main": false,
       "next/pods": false
     }
   }

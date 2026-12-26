@@ -1,15 +1,8 @@
 name: Build the server
+# The program for the old server, which moves its data (deploy/pods/README.md). It starts by hand only: on `main` it
+# publishes a GitHub release. pod.yml tests every change of the backend.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**'
-      - 'docs/API.md'
-      - 'docs/openapi.yaml'
-      - '.github/workflows/server.yml'
 permissions:
   contents: read
 concurrency:

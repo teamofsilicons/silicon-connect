@@ -2,6 +2,8 @@
 
 API version **0.2.0** (`GET /health` and `GET /api/v1/discovery` report it as `version`). Paths below start with
 `/api/v1` unless they say otherwise. A machine-readable copy is [openapi.yaml](openapi.yaml).
+Versions up to 0.2.0 of the command and the Rust client use `https://api.connect.teamofsilicons.com`; the addresses here
+belong to the next version.
 
 - Success is `{ "data": value }`. Errors use an HTTP failure status and
   `{ "error": {"code", "message", "recovery": string|null, "outcome_unknown": boolean} }`. Raw downloads are the exception.

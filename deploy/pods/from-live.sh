@@ -4,8 +4,8 @@
 # Then it is moved from the folder of the stopped server, and from the unpacked backup, which is one file alone.
 set -euo pipefail
 
-# What runs live: the build and its SHA-256, from the notes of its GitHub release.
-LIVE="58361484d57c 953144b95d10f3da4339ebb642096a572cd67dbb8dc5b5dadfd0161be13d0c51"
+# What runs live: the build and its SHA-256.
+LIVE=$(cat "$(dirname "$0")/../server/files/release")
 
 . "$(dirname "$0")/lib.sh"
 LINUX=public.ecr.aws/amazonlinux/amazonlinux:2023@sha256:9e9af0f7601231ecd771b27e649d6a6e857f3b527d269950c648cc5eaf4cfa1f
