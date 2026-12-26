@@ -420,8 +420,8 @@ struct Old {
     file: PathBuf,
     /// Set when SQLite reads without locks: how the file looked at the start.
     alone: Option<Look>,
-    /// SQLite's number for the state this transaction reads.
-    version: i64,
+    /// The files as they looked when the read began.
+    before: Look,
 }
 type Look = (Option<u64>, u64, Option<SystemTime>);
 
@@ -442,11 +442,6 @@ fn look(file: &Path) -> Look {
     )
 }
 
-/// Another number after every change that another connection made.
-fn data_version(db: &rusqlite::Connection) -> rusqlite::Result<i64> {
-    db.query_row("PRAGMA data_version", [], |r| r.get(0))
-}
-
 impl Old {
     /// Opens the file and starts the one read transaction. A normal open would create `-wal`
     /// and `-shm` beside the file, also when it only reads. So there are two ways:
@@ -460,8 +455,9 @@ impl Old {
             size(&beside(&file, "-journal")).unwrap_or(0) == 0,
             "connect.sqlite-journal shows an unfinished write. Start and stop the old server once, then try again."
         );
+        let shared =
+            size(&beside(&file, "-wal")).is_some() && size(&beside(&file, "-shm")).is_some();
         let now = look(&file);
-        let shared = now.0.is_some() && size(&beside(&file, "-shm")).is_some();
         ensure!(
             shared || now.0.is_none(),
             "connect.sqlite-wal holds changes, but connect.sqlite-shm is missing. Copy all three files together."
@@ -485,12 +481,11 @@ impl Old {
                 db.execute_batch("PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; BEGIN")
             })
             .map_err(unreadable)?;
-        let version = data_version(&db).map_err(unreadable)?;
         Ok(Self {
             db,
             file,
             alone: (!shared).then_some(now),
-            version,
+            before: now,
         })
     }
     /// Ends the read transaction, so that a server that still runs can shorten its `-wal`
@@ -501,14 +496,10 @@ impl Old {
             false => self.db.execute_batch("ROLLBACK"),
         }
     }
-    /// Whether somebody wrote since the read transaction began, as far as SQLite can tell.
+    /// Whether the SQLite files changed while the read was copied.
     fn went_on(&self) -> bool {
-        // A standalone backup has no other SQLite connection; its file check is enough.
-        if self.alone.is_some() {
-            return false;
-        }
-        let now = self.let_go().and_then(|()| data_version(&self.db));
-        !now.is_ok_and(|now| now == self.version)
+        let released = self.let_go().is_ok();
+        released && self.before != look(&self.file)
     }
 
     fn number(&self, sql: &str) -> Result<i64> {
