@@ -6,7 +6,8 @@
   "git": {
     "deploymentEnabled": {
       "main": false,
-      "next/pods": false
+      "next/pods": false,
+      "release/cli-0.3.0": false
     }
   }
 }
