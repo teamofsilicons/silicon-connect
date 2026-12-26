@@ -19,6 +19,10 @@ use silicon_connect_mcp::{Endpoint, ExecutionOptions, McpSession, NetworkPolicy}
 use std::{collections::BTreeMap, time::Duration};
 use tokio_util::sync::CancellationToken;
 
+/// How long a finished call keeps its input and result. The privacy policy and the
+/// docs name this number.
+const CONTENT_DAYS: i64 = 30;
+
 /// Stored invocation. `other` keeps fields of earlier releases verbatim.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct InvocationData {
@@ -51,12 +55,19 @@ pub struct CallRecord {
     pub connection_version: i64,
     pub fingerprint: String,
     pub progress: Option<Value>,
+    /// The input, progress and result were erased; the rest stays for Activity.
+    #[serde(default)]
+    pub erased: bool,
     #[serde(flatten)]
     pub other: Map<String, Value>,
 }
 impl CallRecord {
     pub fn pending(&self) -> bool {
         matches!(self.invocation.status.as_str(), "queued" | "running") || self.awaits_answer()
+    }
+    /// There was a result, and it was erased (a failed call has only its error).
+    pub fn result_expired(&self) -> bool {
+        self.erased && self.invocation.error.is_none()
     }
     /// The public view: identities are shown by their current ids.
     pub fn view(&self, app: &App) -> Invocation {
@@ -76,6 +87,7 @@ impl CallRecord {
             created_at: i.created_at,
             completed_at: i.completed_at,
             result: i.result.clone(),
+            result_expired: self.result_expired(),
             error: i.error.clone(),
         }
     }
@@ -145,6 +157,57 @@ pub fn cancel_pending(
     app.jobs.notify_waiters();
     Ok(())
 }
+/// Erase the input, progress and result of every finished call `select` picks. The
+/// record and its idempotency key stay, so an erased call is never sent again.
+pub fn erase_content(app: &App, select: impl Fn(&CallRecord) -> bool) -> Result<()> {
+    for r in app.store.list::<CallRecord>("call", None)? {
+        if !r.erased && !r.pending() && select(&r) {
+            app.store
+                .update::<CallRecord>("call", &r.invocation.id, |current| {
+                    current.params = Value::Null;
+                    current.progress = None;
+                    current.invocation.result = None;
+                    current.erased = true;
+                    true
+                })?;
+        }
+    }
+    Ok(())
+}
+/// Erase what is older than `CONTENT_DAYS`, and what a connection that no longer
+/// exists left behind (deleted by an earlier release, or just before a stop).
+fn expire_content(app: &App) -> Result<()> {
+    let oldest = now() - CONTENT_DAYS * 86_400;
+    erase_content(app, |r| {
+        r.invocation.completed_at.unwrap_or(r.invocation.created_at) <= oldest
+            || matches!(
+                app.store
+                    .get::<Value>("connection", &r.invocation.connection_id),
+                Ok(None)
+            )
+    })
+}
+pub async fn expiry_worker(app: App, shutdown: CancellationToken) {
+    let mut interval = tokio::time::interval(Duration::from_secs(3600));
+    loop {
+        tokio::select! { _ = shutdown.cancelled() => break, _ = interval.tick() => {} }
+        if let Err(error) = expire_content(&app) {
+            tracing::warn!(code=%error.1.code, "Erasing old call content will retry later");
+        }
+    }
+}
+pub fn result_expired_error(id: &str) -> Error {
+    Error::new(
+        410,
+        "result_expired",
+        format!(
+            "Call {id} finished, but its result was erased. Results are kept for {CONTENT_DAYS} days, and only while their connection exists and its provider account stays connected."
+        ),
+        &format!(
+            "silicon-connect activity show {id} still shows its outcome. To read something again, make a new call with a new idempotency key; do not repeat an action that changed something."
+        ),
+    )
+}
 /// End the pending work of an account that signed out, lost access or was deleted.
 pub fn cancel_account_work(app: &App, uuid: &str) -> Result<()> {
     cancel_pending(
@@ -207,6 +270,9 @@ fn result_response(r: &CallRecord) -> Result<Json<Value>> {
         return Ok(Json(
             json!({"data":RpcOutput{call_id:r.invocation.id.clone(),result:result.clone()}}),
         ));
+    }
+    if r.erased {
+        return Err(result_expired_error(&r.invocation.id));
     }
     Err(Error::new(
         409,
@@ -501,6 +567,7 @@ pub async fn execute(
         connection_version: c.version,
         fingerprint: fingerprint.clone(),
         progress: None,
+        erased: false,
         other: Map::new(),
     };
     if crate::organizations::is_group(&c.owner_uuid) {
@@ -758,7 +825,10 @@ pub async fn readable(app: &App, r: &CallRecord, viewer: &AccountRow) -> Result<
 }
 pub async fn get(State(app): State<App>, a: Auth, Path(id): Path<String>) -> Result<Json<Value>> {
     let r = owned(&app, &a.account, &id).await?;
-    readable(&app, &r, &a.account).await?;
+    // An erased call shows only what Activity lists, also after its connection is gone.
+    if !r.erased {
+        readable(&app, &r, &a.account).await?;
+    }
     let mut value = serde_json::to_value(r.view(&app))?;
     value["progress"] = r.progress.unwrap_or(Value::Null);
     Ok(Json(json!({"data":value})))
@@ -818,4 +888,195 @@ pub fn recover(app: &App) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::test_support::{Fixture, connection, fixture};
+
+    const DAY: i64 = 86_400;
+
+    /// A call by `caller` that finished `age` seconds ago, stored directly.
+    fn finished(app: &App, id: &str, caller: &str, connection: &str, age: i64) {
+        let record = CallRecord {
+            invocation: InvocationData {
+                id: id.into(),
+                connection_id: connection.into(),
+                connection_name: "mail".into(),
+                method: "tools/call".into(),
+                tool_name: Some("read".into()),
+                status: "completed".into(),
+                created_at: now() - age,
+                completed_at: Some(now() - age),
+                result: Some(json!({"content":[{"type":"text","text":"private mail"}]})),
+                ..Default::default()
+            },
+            caller_uuid: caller.into(),
+            execution_account_uuid: Some(caller.into()),
+            params: json!({"name":"read","arguments":{"query":"private search"}}),
+            progress: Some(json!({"message":"private progress"})),
+            ..Default::default()
+        };
+        save(app, &record).unwrap();
+    }
+    fn stored(app: &App, id: &str) -> CallRecord {
+        app.store.get("call", id).unwrap().unwrap()
+    }
+    /// Nothing private is left in the record, and Activity still has the rest.
+    fn erased(app: &App, id: &str) -> bool {
+        let record = stored(app, id);
+        let private = serde_json::to_string(&record).unwrap().contains("private");
+        assert_eq!(record.erased, !private, "{id}");
+        assert_eq!(record.invocation.tool_name.as_deref(), Some("read"));
+        assert_eq!(record.invocation.connection_name, "mail");
+        record.erased
+    }
+    async fn connect(f: &Fixture, name: &str, auth_mode: &str) -> String {
+        let (status, body) = f
+            .as_(
+                "Ada",
+                "POST",
+                "/api/v1/connections",
+                Some(connection(name, auth_mode, "circle")),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"]["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Also run against PostgreSQL, by `postgres_runtime_contract`.
+    pub async fn content_is_erased(f: Fixture) {
+        f.carbon("Ada", "c:ada");
+        f.silicon("Scout", "si:scout", "Ada");
+        f.carbon("Cy", "c:cy");
+        f.auth("Scout").await;
+        let app = &f.app;
+
+        // Age: only finished calls past the limit lose their content.
+        let open = connect(&f, "open", "none").await;
+        finished(app, "old", "Scout", &open, CONTENT_DAYS * DAY);
+        finished(app, "new", "Scout", &open, CONTENT_DAYS * DAY - 60);
+        finished(app, "failed", "Scout", &open, CONTENT_DAYS * DAY);
+        finished(app, "waiting", "Scout", &open, CONTENT_DAYS * DAY);
+        let change = |id: &str, change: fn(&mut CallRecord)| {
+            app.store
+                .update::<CallRecord>("call", id, |r| {
+                    change(r);
+                    true
+                })
+                .unwrap();
+        };
+        change("failed", |r| {
+            r.invocation.status = "failed".into();
+            r.invocation.result = None;
+            r.invocation.error = Some(Error::internal().1);
+        });
+        change("waiting", |r| r.invocation.status = "queued".into());
+        expire_content(app).unwrap();
+        assert!(erased(app, "old") && erased(app, "failed"));
+        assert!(!erased(app, "new") && !erased(app, "waiting"));
+        for who in ["Scout", "Ada"] {
+            let (status, body) = f.as_(who, "GET", "/api/v1/calls/old", None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let data = &body["data"];
+            assert_eq!(data["result_expired"], true, "{who}: {body}");
+            assert_eq!(
+                (&data["result"], &data["progress"]),
+                (&json!(null), &json!(null))
+            );
+            assert_eq!(data["status"], "completed");
+        }
+        let (_, body) = f.as_("Scout", "GET", "/api/v1/calls/failed", None).await;
+        assert_eq!(body["data"]["result_expired"], false, "it never had one");
+        assert_eq!(body["data"]["error"]["code"], "internal_error");
+        let (_, body) = f.as_("Scout", "GET", "/api/v1/calls/new", None).await;
+        assert_eq!(body["data"]["result_expired"], false);
+        assert!(body["data"]["result"].is_object());
+        assert_eq!(
+            f.as_("Cy", "GET", "/api/v1/calls/old", None).await.0,
+            StatusCode::NOT_FOUND
+        );
+        for (method, path) in [
+            ("GET", "/api/v1/calls/old/assets"),
+            ("GET", "/api/v1/calls/old/assets/0"),
+            ("POST", "/api/v1/calls/old/assets/0/ticket"),
+        ] {
+            let (status, body) = f.as_("Scout", method, path, None).await;
+            assert_eq!(status, StatusCode::GONE, "{path}: {body}");
+            assert_eq!(body["error"]["code"], "result_expired");
+        }
+
+        // An erased call still answers its idempotency key instead of running again.
+        let path = format!("/api/v1/connections/{open}/mcp");
+        let request = json!({"method":"tools/call","params":{"name":"read"},"idempotency_key":"k"});
+        f.as_("Scout", "POST", &path, Some(request.clone())).await;
+        let calls = || app.store.list::<CallRecord>("call", None).unwrap();
+        let (id, count) = (calls()[0].invocation.id.clone(), calls().len());
+        change(&id, |r| {
+            r.invocation.error = None;
+            r.invocation.result = Some(json!({"content":[]}));
+            r.invocation.completed_at = Some(0);
+        });
+        expire_content(app).unwrap();
+        let (status, body) = f.as_("Scout", "POST", &path, Some(request)).await;
+        assert_eq!(status, StatusCode::GONE, "{body}");
+        assert_eq!(body["error"]["code"], "result_expired");
+        assert_eq!(calls().len(), count);
+
+        // Disconnecting erases what ran through that account, and nothing else.
+        let secret = json!({"kind":"bearer","secret":"provider-token"});
+        let own = connect(&f, "own", "per-user").await;
+        let account = format!("/api/v1/connections/{own}/account");
+        for who in ["Ada", "Scout"] {
+            f.as_(who, "POST", &account, Some(secret.clone())).await;
+        }
+        finished(app, "adas", "Ada", &own, 0);
+        finished(app, "scouts", "Scout", &own, 0);
+        let (status, body) = f.as_("Ada", "DELETE", &account, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(erased(app, "adas"));
+        assert!(!erased(app, "scouts") && !erased(app, "new"));
+
+        // Behind a shared account that is every caller's content: the Silicon's
+        // calls read Ada's mailbox.
+        let shared = connect(&f, "shared", "shared").await;
+        let account = format!("/api/v1/connections/{shared}/account");
+        f.as_("Ada", "POST", &account, Some(secret)).await;
+        finished(app, "read", "Scout", &shared, 0);
+        change("read", |r| r.execution_account_uuid = Some("Ada".into()));
+        f.as_("Ada", "DELETE", &account, None).await;
+        assert!(erased(app, "read"));
+
+        // Deleting the connection erases its calls; their caller still sees them.
+        let gone = format!("/api/v1/connections/{own}");
+        assert_eq!(f.as_("Ada", "DELETE", &gone, None).await.0, StatusCode::OK);
+        assert!(erased(app, "scouts") && !erased(app, "new"));
+        let (status, body) = f.as_("Scout", "GET", "/api/v1/calls/scouts", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["result_expired"], true);
+
+        // What an earlier release left behind a deleted connection goes too.
+        finished(app, "orphan", "Scout", &own, 0);
+        let stop = CancellationToken::new();
+        let worker = tokio::spawn(expiry_worker(app.clone(), stop.clone()));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !stored(app, "orphan").erased {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            stop.cancel();
+            worker.await.unwrap();
+        })
+        .await
+        .expect("the worker erases at start and stops when told");
+        assert!(erased(app, "orphan") && !erased(app, "new"));
+
+        // So does what others did through the connections of a deleted account.
+        crate::accounts_webhook::delete_account_data(app, "Ada").unwrap();
+        assert!(erased(app, "new"));
+    }
+    #[tokio::test]
+    async fn old_deleted_and_disconnected_calls_lose_their_content() {
+        content_is_erased(fixture().await).await;
+    }
 }

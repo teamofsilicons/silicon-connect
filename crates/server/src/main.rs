@@ -331,6 +331,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let worker = tokio::spawn(operations::report_worker(app.clone(), shutdown.clone()));
     let account_worker = tokio::spawn(accounts::account_worker(app.clone(), shutdown.clone()));
     let ting_worker = tokio::spawn(ting::worker(app.clone(), shutdown.clone()));
+    let expiry_worker = tokio::spawn(execution::expiry_worker(app.clone(), shutdown.clone()));
     let store = app.store.clone();
     let database_shutdown = shutdown.clone();
     let database_worker = tokio::spawn(async move {
@@ -392,6 +393,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     let _ = worker.await;
     let _ = account_worker.await;
     let _ = ting_worker.await;
+    let _ = expiry_worker.await;
     if database_worker.await.unwrap_or(true) {
         anyhow::bail!("Database connection lost; a fresh backend instance is required");
     }

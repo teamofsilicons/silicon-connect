@@ -302,7 +302,7 @@ manager); or `per-user` (each caller connects their own; it never falls back to 
 |---|---|
 | GET `/connections/{connection}/account?account=` | `{connected, account, label, kind}`, never secrets. `account=` names a Silicon the caller looks after. |
 | POST `/connections/{connection}/account` | `{kind:"bearer"|"header", secret, label?, header_name?}`. A custom header must start with `X-`. |
-| DELETE `/connections/{connection}/account?account=` | `{disconnected:true}`. A custodian can disconnect its Silicon's account, but never connect one for it. |
+| DELETE `/connections/{connection}/account?account=` | `{disconnected:true}`. Also erases the results of the calls that ran through that account. A custodian can disconnect its Silicon's account, but never connect one for it. |
 | POST `/connections/{connection}/account/authorize` | `{client_id?, client_secret?, default_app?}` → `{authorization_url, state}`. Starts the provider's OAuth sign-in. |
 
 Open `authorization_url` within ten minutes. It first shows a page that names the account, then goes to the provider.
@@ -338,7 +338,8 @@ The answer is `{call_id, result}`. Methods: `tools/list`, `tools/call`, `resourc
 - Tool input and declared output are checked against the tool's schema. A tool's own failure keeps `isError`.
 - `timeout_ms` is 100–600000 (default 120000).
 - `idempotency_key` belongs to the caller and connection. The same request returns the stored result; a different one
-  gets 409 `idempotency_conflict`. Calls with an unknown outcome are never repeated automatically.
+  gets 409 `idempotency_conflict`, and one whose result was erased 410 `result_expired`. Calls with an unknown outcome
+  are never repeated automatically.
 - 409 `confirmation_required` means the provider wants a person to confirm first. The tool has not run. The message ends
   with the page for the answer, whose last part is the call's ID. The same call sent again gives the same page. See
   [Confirmations](#confirmations).
@@ -346,7 +347,7 @@ The answer is `{call_id, result}`. Methods: `tools/list`, `tools/call`, `resourc
 | Method and path | Behaviour |
 |---|---|
 | GET `/calls?connection_id=` | Calls made by the caller or by Silicons it looks after, without results. |
-| GET `/calls/{id}` | One call with its result and latest `progress`. |
+| GET `/calls/{id}` | One call with its result and latest `progress`, or `result_expired: true`. |
 | POST `/calls/{id}/cancel` | Ask to stop it. This cannot undo what the provider already did. |
 | GET `/calls/{id}/assets` | Files and media in the result. |
 | GET `/calls/{id}/assets/{index}` | The raw bytes, as an attachment. |
@@ -355,6 +356,10 @@ The answer is `{call_id, result}`. Methods: `tools/list`, `tools/call`, `resourc
 
 A result belongs to its caller; the owner of the connection does not see other accounts' calls. Losing access to the
 connection or the tool also hides its old results.
+
+The input, progress and result of a call are erased 30 days after it finished, and at once when its connection is deleted
+or its provider account is disconnected. The call stays in the list. `result` is then null and `result_expired` true, and
+its files answer 410 `result_expired`. A call that failed keeps its `error`.
 
 ## Confirmations
 

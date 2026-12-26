@@ -243,8 +243,18 @@ mod tests {
         );
         assert!(reopened.webhook_handled("new-event").unwrap());
         drop(reopened);
-        control
-            .batch_execute("DROP SCHEMA connect CASCADE")
-            .unwrap();
+        let mut clear = || {
+            control
+                .batch_execute("DROP SCHEMA connect CASCADE")
+                .unwrap()
+        };
+        clear();
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            crate::execution::tests::content_is_erased(
+                crate::test_support::fixture_with(|c| c.database_url = Some(url)).await,
+            )
+            .await
+        });
+        clear();
     }
 }

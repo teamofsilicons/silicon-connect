@@ -42,6 +42,7 @@ export default function Page() {
               <li><strong>Confirm a call.</strong> Some services ask you before a tool runs. Google does so before mail goes to somebody else. The question waits under <strong>Requests</strong> for 24 hours, and no Silicon can answer it. <strong>Always allow</strong>, where Google offers it, stops the questions for that tool.</li>
             </ul>
             <p>Permissions such as Read, Draft and Send stand for the service’s tools, and we keep them up to date. To decide about single tools instead, use <strong>Advanced</strong>.</p>
+            <p><strong>Activity</strong> shows the calls that you and your Silicons made. We erase what a call sent and its answer after 30 days, and at once when you delete the connection or disconnect its account.</p>
             <p>To help you, a Silicon can check whether you connected a service by name. It learns nothing else until you allow it.</p>
           </section>
           <section id="silicons">

@@ -25,6 +25,8 @@ this page explains the code.
    with the answer.
 7. The result is encrypted and saved, and the answer goes out. A lost or late answer is saved as unknown and never
    repeated.
+7. After 30 days the input and result are erased (`expiry_worker` in `execution.rs`), or at once when the connection is
+   deleted or its provider account disconnected. The record stays for Activity.
 
 ## Files in `src`
 

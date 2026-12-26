@@ -519,6 +519,7 @@ components:
         created_at: {type: integer}
         completed_at: {type: [integer, 'null']}
         result: {}
+        result_expired: {type: boolean, description: 'The call finished with a result that was since erased: after 30 days, or with its connection or provider account.'}
         error: {oneOf: [{$ref: '#/components/schemas/ApiError'}, {type: 'null'}]}
         progress: {description: 'Latest provider progress (GET /calls/{call} only).'}
     Confirmation:
@@ -1030,18 +1031,21 @@ paths:
       parameters: [{$ref: '#/components/parameters/Call'}]
       responses:
         '200': {description: Assets, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/ResultAsset'}}}}}}}
+        '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/calls/{call}/assets/{index}:
     get:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Call'}, {$ref: '#/components/parameters/Index'}]
       responses:
         '200': {description: Raw bytes as an attachment.}
+        '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/calls/{call}/assets/{index}/ticket:
     post:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Call'}, {$ref: '#/components/parameters/Index'}]
       responses:
         '200': {description: One-time link, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DownloadTicket'}}}}}}
+        '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/downloads/{ticket}:
     get:
       tags: [execution]
@@ -1049,6 +1053,7 @@ paths:
       parameters: [{name: ticket, in: path, required: true, schema: {type: string}}]
       responses:
         '200': {description: Raw bytes as an attachment.}
+        '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '404': {description: '`download_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/hosts:
     get:

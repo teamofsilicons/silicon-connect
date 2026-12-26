@@ -147,6 +147,17 @@ uses the account through Silicon Connect. Grants and tool switches here still de
 A connection of a team or organization needs the caller's own sign-in to continue, and that is only in memory. Its
 question closes when that sign-in ends, after 30 minutes at most, and does not survive a restart.
 
+The input, progress and result of a call are erased:
+
+- 30 days after it finished, by a pass at start and then every hour;
+- when its connection is deleted, whoever made the call, also when the owner's account is deleted;
+- when the provider account it ran through is disconnected. For a shared account those are the calls of everybody. This
+  is how a person deletes what a Silicon read from their mailbox. The credentials of a local MCP live on its host, so
+  disconnecting there erases nothing here.
+
+The rest of the record stays for Activity: who, which tool, when, and the outcome. So does its idempotency key: a repeat
+answers `result_expired` and is never sent again. Signing in again to the same provider account erases nothing.
+
 ## Storage
 
 In production the service is one process on [its own server](../deploy/server/README.md) with one SQLite file, copied to
@@ -154,7 +165,9 @@ S3 every hour. Run one process only, because part of the coordination is in memo
 never repeated after a restart. With `DATABASE_URL` it uses PostgreSQL instead, where an advisory lock allows one writer.
 
 Records are encrypted with AES-256-GCM, bound to their id and owner. The database is useless without its master key: back
-up both together, and never use one key for two deployments. On disk the data directory is 0700 and its files 0600.
+up both together, and never use one key for two deployments. SQLite overwrites what is erased (`secure_delete`), so new
+backups do not contain it; older ones do until they are gone, within 40 days. On disk the data directory is 0700 and its
+files 0600.
 
 Public IDs are allocated in the same transaction as the record they name. They walk through every three-character
 combination of letters and digits (62³ = 238,328) in a shuffled order, then four characters, and so on. A deleted ID is
