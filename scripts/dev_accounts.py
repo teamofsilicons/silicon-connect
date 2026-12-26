@@ -17,8 +17,9 @@ arrive and verify; a stale secret is replaced and the service restarted.
 Configuration (environment):
   CONNECT_TEST_STACK   JSON file describing the stack: accounts_public_url, accounts_api_url and
                       apps.silicon-connect.app_secret (the shape of the Silicon Accounts testkit's stack file)
-  ACCOUNTS_URL        Silicon Accounts public URL, the token issuer (default: stack file, else http://localhost:9590)
-  ACCOUNTS_API_URL    where Silicon Connect calls Silicon Accounts (default: stack file, else ACCOUNTS_URL)
+  SILICON_ACCOUNTS_BACKEND_URL
+                      where Silicon Connect calls Silicon Accounts (default: stack file, else http://localhost:9590);
+                      the service reads the token issuer from there
   CONNECT_APP_SECRET   silicon-connect's app secret at that stack (default: stack file)
   CONNECT_DEV_BASE     port block base (default 4240: website 4240, service 4241, providers 4242)
   CONNECT_DEV_DIR      state directory (default .local/dev-accounts): server data, logs, pids, webhook secret
@@ -127,8 +128,9 @@ def load_config():
             stack = json.loads(Path(stack_file).read_text())
         except (OSError, ValueError) as error:
             raise Failure(f"CONNECT_TEST_STACK={stack_file} is not a readable JSON stack file: {error}") from None
-    accounts_url = loopback_url("ACCOUNTS_URL", env("ACCOUNTS_URL") or stack.get("accounts_public_url") or "http://localhost:9590")
-    api_url = loopback_url("ACCOUNTS_API_URL", env("ACCOUNTS_API_URL") or stack.get("accounts_api_url") or accounts_url)
+    api_url = loopback_url("SILICON_ACCOUNTS_BACKEND_URL", env("SILICON_ACCOUNTS_BACKEND_URL") or stack.get("accounts_api_url")
+                           or stack.get("accounts_public_url") or "http://localhost:9590")
+    accounts_url = loopback_url("SILICON_ACCOUNTS_URL", env("SILICON_ACCOUNTS_URL") or stack.get("accounts_public_url") or api_url)
     secret = env("CONNECT_APP_SECRET") or stack.get("apps", {}).get(APP_ID, {}).get("app_secret")
     if not secret:
         raise Failure("silicon-connect's app secret at the stack is missing: set CONNECT_APP_SECRET, or CONNECT_TEST_STACK to a stack "
@@ -325,19 +327,20 @@ def test_delivery(cfg, timeout=25):
 # -- commands ----------------------------------------------------------------------------------------------------
 
 def service_env(cfg, secret):
-    env = {key: value for key, value in os.environ.items() if key not in SCRUBBED and not key.startswith("CONNECT_")}
+    # No address of the caller's own reaches the service: it must stay on this machine.
+    env = {key: value for key, value in os.environ.items()
+           if key not in SCRUBBED and not key.startswith(("CONNECT_", "SILICON_"))}
     env.update(
         CONNECT_BIND=f"127.0.0.1:{cfg['service_port']}",
-        CONNECT_PUBLIC_URL=cfg["backend_url"],
-        CONNECT_WEB_URL=cfg["web_url"],
+        SILICON_CONNECT_BACKEND_URL=cfg["backend_url"],
+        SILICON_CONNECT_URL=cfg["web_url"],
         CONNECT_APP_ID=APP_ID,
         CONNECT_APP_SECRET=cfg["app_secret"],
         CONNECT_ACCOUNTS_WEBHOOK_SECRET=secret,
         CONNECT_ADMINS=os.environ.get("CONNECT_DEV_ADMINS", ""),
         CONNECT_DATA_DIR=str(cfg["data"]),
         CONNECT_ALLOWED_UPSTREAM_ORIGINS=cfg["providers_url"],
-        ACCOUNTS_URL=cfg["accounts_url"],
-        ACCOUNTS_API_URL=cfg["accounts_api_url"],
+        SILICON_ACCOUNTS_BACKEND_URL=cfg["accounts_api_url"],
         RUST_LOG=os.environ.get("RUST_LOG", "silicon_connect_server=info"),
         NO_COLOR="1",
     )

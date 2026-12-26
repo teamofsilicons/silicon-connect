@@ -20,17 +20,17 @@ export const TEST_ENV: Record<string, string> = {
   NODE_ENV: "test",
   APP_ID: "silicon-connect",
   APP_SECRET: "sa_app_connect_testtesttesttesttesttest",
-  ACCOUNTS_URL: "http://localhost:9590",
-  ACCOUNTS_API_URL: "http://127.0.0.1:9589",
-  APP_API_URL: "http://127.0.0.1:4261",
+  SILICON_ACCOUNTS_URL: "http://localhost:9590",
+  SILICON_ACCOUNTS_BACKEND_URL: "http://127.0.0.1:9589",
+  SILICON_CONNECT_BACKEND_URL: "http://127.0.0.1:4261",
   SESSION_SECRET: SECRET,
-  PUBLIC_URL: "http://127.0.0.1:4260",
+  SILICON_CONNECT_URL: "http://127.0.0.1:4260",
 };
 
 /** Puts the test environment in place (call before the code under test reads it). */
 export function applyTestEnv(overrides: Record<string, string | undefined> = {}): void {
   const env = process.env as Record<string, string | undefined>;
-  for (const key of ["APP_ID", "APP_SECRET", "ACCOUNTS_URL", "ACCOUNTS_API_URL", "APP_API_URL", "SESSION_SECRET", "PUBLIC_URL", "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS"]) delete env[key];
+  for (const key of [...Object.keys(TEST_ENV), "EXTRA_IMG_ORIGINS", "EXTRA_ORIGINS"]) delete env[key];
   Object.assign(env, TEST_ENV);
   setRefreshStoreForTests(memoryRefreshStore());
   for (const [key, value] of Object.entries(overrides)) {

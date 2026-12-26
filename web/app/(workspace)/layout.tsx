@@ -6,5 +6,5 @@ import { accountsOrigin } from "@/lib/server/site";
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const { account, expiresAt } = await requireSession();
-  return <Workspace key={account.uuid} session={{ signedIn: true, account, expiresAt }} accountsUrl={accountsOrigin()}>{children}</Workspace>;
+  return <Workspace key={account.uuid} session={{ signedIn: true, account, expiresAt }} accountsUrl={await accountsOrigin()}>{children}</Workspace>;
 }

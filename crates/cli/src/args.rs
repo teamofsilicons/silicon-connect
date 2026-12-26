@@ -7,7 +7,7 @@ Then: silicon-connect connection ls, silicon-connect tool ls <connection>, silic
 
 Before signing in: silicon-connect accounts --json (offline), silicon-connect login status --json, silicon-connect docs
 Install and updates: silicon-apps install silicon-connect (Silicon Apps keeps it current)
-Backend: https://api.connect.teamofsilicons.com unless --backend, CONNECT_URL or silicon-connect config set backend says otherwise
+Backend: https://backend.connect.teamofsilicons.com unless --connect-backend-url, SILICON_CONNECT_BACKEND_URL or silicon-connect config set connect-backend-url says otherwise
 Repository: https://github.com/teamofsilicons/silicon-connect
 Documentation: https://github.com/teamofsilicons/silicon-connect/tree/main/docs
 Rust package: https://github.com/teamofsilicons/silicon-connect/tree/main/crates/client
@@ -26,22 +26,22 @@ pub struct Cli {
     /// Print compact machine-readable JSON, including structured errors.
     #[arg(long, global = true)]
     pub json: bool,
-    /// Silicon Connect backend URL; overrides CONNECT_URL, then saved configuration, then https://api.connect.teamofsilicons.com.
+    /// Silicon Connect backend URL; overrides saved configuration, then https://backend.connect.teamofsilicons.com.
     #[arg(
-        long = "backend",
-        env = "CONNECT_URL",
+        long = "connect-backend-url",
+        env = "SILICON_CONNECT_BACKEND_URL",
         global = true,
         value_name = "URL"
     )]
-    pub url: Option<String>,
-    /// Silicon Accounts URL; overrides saved configuration, then https://accounts.teamofsilicons.com.
+    pub backend_url: Option<String>,
+    /// Silicon Accounts backend URL; overrides saved configuration, then https://backend.accounts.teamofsilicons.com.
     #[arg(
-        long = "accounts-url",
-        env = "ACCOUNTS_URL",
+        long = "accounts-backend-url",
+        env = "SILICON_ACCOUNTS_BACKEND_URL",
         global = true,
         value_name = "URL"
     )]
-    pub accounts_url: Option<String>,
+    pub accounts_backend_url: Option<String>,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -157,7 +157,7 @@ pub enum Command {
     /// View local settings or change home, backend and Silicon Accounts URL.
     #[command(
         subcommand,
-        after_help = "Example: silicon-connect config set backend https://your-silicon-connect-backend.example\nSettings choose the backend and Silicon Accounts; home chooses an existing storage base.\nRelated: silicon-connect config show, silicon-connect config set --help, silicon-connect config home --help"
+        after_help = "Example: silicon-connect config set connect-backend-url https://your-silicon-connect-backend.example\nSettings choose the backend and Silicon Accounts; home chooses an existing storage base.\nRelated: silicon-connect config show, silicon-connect config set --help, silicon-connect config home --help"
     )]
     Config(ConfigCommand),
     /// Read the bundled usage or development guide, offline and without signing in.
@@ -545,7 +545,7 @@ pub enum ToolCommand {
 pub enum AccountCommand {
     /// Connect your provider account (or, as its manager, a connection's shared one), or start provider consent.
     #[command(
-        after_help = "Example: silicon-connect account connect notes\nRemote OAuth returns a consent URL to open in a browser. Some providers (GitHub, Google) need an OAuth app you register with them first: use https://api.connect.teamofsilicons.com/oauth/callback as its callback URL, then pass --client-id and, when it has one, --client-secret.\nManual HTTP credential: silicon-connect account connect notes --input @credentials.json\nThe file holds {\"kind\":\"bearer\",\"secret\":\"...\"} or {\"kind\":\"header\",\"header_name\":\"X-API-Key\",\"secret\":\"...\"}.\nLocal connections are set up on their host: HTTP takes bearer/header; stdio takes {\"kind\":\"env\",\"env\":{\"API_TOKEN\":\"...\"}}. A shared local connection with no input uses the host's existing application account.\nSigned in with another home on the host's machine? Point --host-home at the home that registered the host.\nRelated: silicon-connect account show --help, silicon-connect account disconnect --help, silicon-connect connection new --help"
+        after_help = "Example: silicon-connect account connect notes\nRemote OAuth returns a consent URL to open in a browser. Some providers (GitHub, Google) need an OAuth app you register with them first: use https://backend.connect.teamofsilicons.com/oauth/callback as its callback URL, then pass --client-id and, when it has one, --client-secret.\nManual HTTP credential: silicon-connect account connect notes --input @credentials.json\nThe file holds {\"kind\":\"bearer\",\"secret\":\"...\"} or {\"kind\":\"header\",\"header_name\":\"X-API-Key\",\"secret\":\"...\"}.\nLocal connections are set up on their host: HTTP takes bearer/header; stdio takes {\"kind\":\"env\",\"env\":{\"API_TOKEN\":\"...\"}}. A shared local connection with no input uses the host's existing application account.\nSigned in with another home on the host's machine? Point --host-home at the home that registered the host.\nRelated: silicon-connect account show --help, silicon-connect account disconnect --help, silicon-connect connection new --help"
     )]
     Connect {
         /// Connection name or ID with shared or per-user authentication.
@@ -668,7 +668,7 @@ pub enum ServiceCommand {
     },
     /// Connect a service of your own and print the page where you sign in to it.
     #[command(
-        after_help = "Example: silicon-connect service connect notion\nOpen authorization_url and sign in with the provider; account show <connection> then says connected.\nRelated: silicon-connect account show --help, silicon-connect access new --help"
+        after_help = "Example: silicon-connect service connect notion\nOpen authorization_url and sign in with the provider; account show <connection> then says connected: true and sign_in_again: false.\nRelated: silicon-connect account show --help, silicon-connect access new --help"
     )]
     Connect {
         /// Service from service ls.
@@ -991,12 +991,12 @@ pub enum ConfigCommand {
         after_help = "Example: silicon-connect config show --json\nRelated: silicon-connect config set --help, silicon-connect config home --help, silicon-connect accounts --json"
     )]
     Show,
-    /// Save the backend URL or the Silicon Accounts URL for this home.
+    /// Save the address of the Silicon Connect or the Silicon Accounts backend for this home.
     #[command(
-        after_help = "Example: silicon-connect config set backend https://your-silicon-connect-backend.example\nSilicon Accounts: silicon-connect config set accounts https://accounts.example (sign in again afterwards)\nKeys: backend (also url, backend_url), accounts (also accounts_url). --backend/CONNECT_URL and --accounts-url/ACCOUNTS_URL override the saved values.\nRelated: silicon-connect config show, silicon-connect config home --help, silicon-connect accounts"
+        after_help = "Example: silicon-connect config set connect-backend-url https://your-silicon-connect-backend.example\nSilicon Accounts: silicon-connect config set accounts-backend-url https://backend.accounts.example (sign in again afterwards)\n--connect-backend-url/SILICON_CONNECT_BACKEND_URL and --accounts-backend-url/SILICON_ACCOUNTS_BACKEND_URL override the saved values.\nRelated: silicon-connect config show, silicon-connect config home --help, silicon-connect accounts"
     )]
     Set {
-        /// Setting name: backend or accounts.
+        /// Setting name: connect-backend-url or accounts-backend-url.
         key: String,
         /// URL (https, or http on this machine).
         value: String,

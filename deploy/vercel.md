@@ -8,7 +8,7 @@ in through Silicon Accounts' hosted pages, keeps the sign-in in a sealed httpOnl
 refreshes it, and calls the Silicon Connect service with `Authorization: Bearer`. The browser
 only ever talks to the website's own origin and never sees a token or the app secret.
 
-The service at `https://api.connect.teamofsilicons.com` deploys separately
+The service at `https://backend.connect.teamofsilicons.com` deploys separately
 ([server/README.md](server/README.md)).
 
 ## Project settings
@@ -33,13 +33,13 @@ wildcard is ever registered). Mark `APP_SECRET` and `SESSION_SECRET` sensitive.
 |---|---|
 | `APP_ID` | `silicon-connect` |
 | `APP_SECRET` | the `silicon-connect` app secret from Silicon Accounts: the same secret the service holds as `CONNECT_APP_SECRET`; never in the repository |
-| `ACCOUNTS_URL` | `https://accounts.teamofsilicons.com` |
-| `APP_API_URL` | `https://api.connect.teamofsilicons.com` |
-| `PUBLIC_URL` | `https://connect.teamofsilicons.com` |
+| `SILICON_CONNECT_URL` | `https://connect.teamofsilicons.com` |
+| `SILICON_CONNECT_BACKEND_URL` | leave unset: `https://backend.connect.teamofsilicons.com` |
+| `SILICON_ACCOUNTS_BACKEND_URL` | leave unset: `https://backend.accounts.teamofsilicons.com` |
 | `SESSION_SECRET` | a new `openssl rand -base64 48` for this environment only |
 | `REFRESH_STATE_TABLE`, `REFRESH_STATE_REGION` | `silicon-browser-sessions-production`, `us-east-2`: the family's DynamoDB table for browser sessions |
 | `REFRESH_STATE_ROLE_ARN` | the `silicon-connect-browser-sessions` IAM role. It trusts only this Vercel project's production OIDC identity and may read and write only keys that start with `silicon-connect#` |
-| `ACCOUNTS_API_URL`, `EXTRA_IMG_ORIGINS` | leave unset |
+| `SILICON_ACCOUNTS_URL`, `EXTRA_IMG_ORIGINS` | leave unset |
 
 ## Silicon Accounts
 
@@ -51,7 +51,7 @@ replace, so read the current setup and send it back whole with its version.
 
 The site sets its own Content Security Policy on every page: scripts by nonce,
 `connect-src 'self'` (the browser calls only this site), images from this site, Silicon
-Accounts (`ACCOUNTS_URL`, for profile photos) and Iris, `frame-ancestors 'none'`. Add no
+Accounts (for profile photos) and Iris, `frame-ancestors 'none'`. Add no
 Vercel header rules that weaken it. API answers pass through the site's `/api` routes
 with `Cache-Control: private, no-store`.
 
@@ -60,7 +60,7 @@ with `Cache-Control: private, no-store`.
 Tool results and files stay on the service. For a file, the website asks the service for
 a one-time, 60-second ticket (`POST /api/v1/calls/{call}/assets/{index}/ticket`) and the
 browser downloads it straight from the service's absolute ticket URL
-(`https://api.connect.teamofsilicons.com/api/v1/downloads/{ticket}`), so no body
+(`https://backend.connect.teamofsilicons.com/api/v1/downloads/{ticket}`), so no body
 larger than Vercel's function limit passes through the website. Small JSON goes through
 the site's `/api` proxy. Tool calls can take up to the service's deadline; a call interrupted by the network
 has an unknown outcome: check Activity before repeating it.

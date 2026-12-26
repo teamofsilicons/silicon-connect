@@ -28,7 +28,7 @@ mod ting;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
-    http::{HeaderValue, header},
+    http::{HeaderValue, Method, StatusCode, header},
     middleware,
     routing::{delete, get, post},
 };
@@ -54,14 +54,15 @@ enum Command {
 async fn discovery(State(app): State<App>) -> Json<Value> {
     Json(json!({"data": silicon_connect_core::Discovery {
         app_id: app.config.app_id.clone(),
-        accounts_url: app.config.accounts_url.clone(),
+        accounts_url: app.accounts.issuer().await.unwrap_or_default().into(),
         client_id: app.config.app_id.clone(),
         backend_url: app.config.public_url.clone(),
+        callback_url: format!("{}/oauth/callback", app.config.public_url),
         website_url: app.config.web_url.clone(),
         repository_url: REPOSITORY.into(),
         docs_url: format!("{}/interface-api",app.config.public_url),
         package_url: "https://github.com/teamofsilicons/silicon-connect/tree/main/crates/client".into(),
-        install_url: format!("https://apps.teamofsilicons.com/apps/{}", app.config.app_id),
+        install_url: format!("{}/apps/{}", app.config.apps_url, app.config.app_id),
         version: env!("CARGO_PKG_VERSION").into(),
     }}))
 }
@@ -133,6 +134,42 @@ async fn secure_headers(
     if !h.contains_key(header::CONTENT_SECURITY_POLICY) {
         // JSON, two small provider-consent pages with inline styles, and downloads.
         h.insert(header::CONTENT_SECURITY_POLICY,HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"));
+    }
+    response
+}
+/// Interfaces on other addresses call the API from the browser, with the bearer they have.
+/// The API never reads a cookie, so an address by itself gives nobody anything.
+async fn cross_origin(
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !request.uri().path().starts_with("/api/v1/") {
+        return next.run(request).await;
+    }
+    let mut response = if request.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(request).await
+    };
+    for (name, value) in [
+        (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+        (
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
+        ),
+        (
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            "Authorization, Content-Type, Accept, Idempotency-Key, If-Match, Range",
+        ),
+        (
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            "Content-Disposition, Content-Range, Retry-After",
+        ),
+    ] {
+        response
+            .headers_mut()
+            .insert(name, HeaderValue::from_static(value));
     }
     response
 }
@@ -314,6 +351,7 @@ fn router(app: App) -> Router {
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024))
         .layer(middleware::from_fn(secure_headers))
+        .layer(middleware::from_fn(cross_origin))
         .with_state(app)
 }
 async fn serve(config: Config) -> anyhow::Result<()> {
@@ -348,7 +386,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
         }
     });
     let listener = tokio::net::TcpListener::bind(&bind).await?;
-    tracing::info!(address=%bind,accounts=%app.config.accounts_url,"Silicon Connect listening");
+    tracing::info!(address=%bind,accounts=%app.config.accounts_backend_url,"Silicon Connect listening");
     let shutdown_app = app.clone();
     let worker_shutdown = shutdown.clone();
     axum::serve(listener, router(app))

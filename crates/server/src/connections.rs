@@ -385,6 +385,7 @@ pub fn account_status(
             label: "No authentication".into(),
             kind: "none".into(),
             own_app: false,
+            sign_in_again: false,
         });
     }
     let owner = execution_account(c, &account.uuid).to_owned();
@@ -418,15 +419,22 @@ pub fn account_status(
             .into(),
             kind: "host".into(),
             own_app: false,
+            sign_in_again: false,
         });
     }
     let key = credential_key(&c.id, &owner);
     let own_app = app.store.get::<Value>("own_app", &key)?.is_some();
+    // While a renewal runs, the saved sign-in looks like one that was refused. It can start
+    // or end during this read, so its lock is looked at before and after.
+    let lock = format!("credential:{key}");
+    let renewing = app.locked(&lock);
     let grant = app.store.get::<ProviderGrant>("credential", &key)?;
+    let renewing = renewing || app.locked(&lock);
     Ok(match grant {
         Some(g) => AccountStatus {
             connected: true,
             account: reference,
+            sign_in_again: !renewing && crate::oauth::stopped_working(&g).is_some(),
             label: g.label,
             kind: g.kind,
             own_app,
@@ -437,6 +445,7 @@ pub fn account_status(
             label: "Not connected".into(),
             kind: c.auth_mode.clone(),
             own_app,
+            sign_in_again: false,
         },
     })
 }
@@ -475,7 +484,7 @@ pub fn view(
             }
             _ => "offline",
         }
-    } else if !account.connected {
+    } else if !account.connected || account.sign_in_again {
         "authentication_required"
     } else {
         "ready"

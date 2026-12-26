@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use silicon_connect_api::{Client, HostContext};
-use silicon_connect_core::{Actor, ApiError, HostJob, HostJobResult, HostPoll, HostPollResult};
+use silicon_connect_core::{
+    Actor, ApiError, HostJob, HostJobResult, HostPoll, HostPollResult, endpoints,
+};
 use silicon_connect_mcp::{Endpoint, ExecutionOptions, McpSession, NetworkPolicy};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -118,8 +120,11 @@ impl Registry {
         if bytes.len() > 4 * 1024 * 1024 {
             return Err(DaemonError::Config("registry exceeds 4 MiB".into()));
         }
-        let registry: Self = serde_json::from_slice(&bytes)
+        let mut registry: Self = serde_json::from_slice(&bytes)
             .map_err(|_| DaemonError::Config("registry JSON cannot be decoded".into()))?;
+        if registry.host.backend_url.trim_end_matches('/') == endpoints::SAVED_CONNECT_BACKEND {
+            registry.host.backend_url = endpoints::CONNECT_BACKEND.into();
+        }
         registry.validate()?;
         Ok(registry)
     }
@@ -830,6 +835,30 @@ mod tests {
     use super::*;
     pub(super) fn host() -> HostConfig {
         HostConfig::new("http://127.0.0.1:4380", "host", "secret", "Own", None)
+    }
+    #[test]
+    fn hosts_saved_before_the_service_moved_keep_everything_and_use_its_address_now() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("host/registry.json");
+        for (saved, used) in [
+            (
+                "https://api.connect.teamofsilicons.com",
+                endpoints::CONNECT_BACKEND,
+            ),
+            ("https://connect.example", "https://connect.example"),
+        ] {
+            let mut before = Registry::new(HostConfig {
+                backend_url: saved.into(),
+                ..host()
+            });
+            let endpoint = Endpoint::http("http://127.0.0.1:1234/mcp");
+            before.register("connection", endpoint, "none").unwrap();
+            before.save(&path).unwrap();
+            let loaded = Registry::load(&path).unwrap();
+            assert_eq!(loaded.host.backend_url, used);
+            assert_eq!(loaded.host.host_token, "secret");
+            assert!(loaded.connections.contains_key("connection"));
+        }
     }
     #[test]
     fn registry_keeps_secrets_private() {

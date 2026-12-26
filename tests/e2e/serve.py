@@ -36,7 +36,7 @@ def main():
         journey.start()
         owner = journey.account("owner", "carbon", "owner")
         silicon = journey.account("silicon", "silicon", "researcher", custodian="owner")
-        env = f"CONNECT_URL={journey.backend} ACCOUNTS_URL={journey.accounts} SILICON_HOME=<a home per identity>"
+        env = f"SILICON_CONNECT_BACKEND_URL={journey.backend} SILICON_ACCOUNTS_BACKEND_URL={journey.accounts} SILICON_HOME=<a home per identity>"
         print(json.dumps({
             "backend_url": journey.backend, "accounts_url": journey.accounts, "providers": journey.provider,
             "cli": journey.cli_binary, "carbon": owner, "silicon": silicon, "admin": journey.who["admin"],

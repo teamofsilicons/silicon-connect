@@ -3,16 +3,17 @@ import type { Metadata } from "next";
 import { CodeBlock } from "@teamofsilicons/silicon-ui/code-block";
 import { PageHead, SitePage } from "@/components/site/page";
 import { appConfig } from "@/lib/app.config";
+import { callbackAddress } from "@/lib/server/catalog";
 import { publicPage } from "@/lib/server/site";
 import styles from "@/components/site/page.module.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   return publicPage("/docs", "Docs", "Connect an MCP, let a Silicon ask for permissions, manage an organization’s connections and publish your own MCP.");
 }
-const CALLBACK = "https://api.connect.teamofsilicons.com/oauth/callback";
 const contents = [["Connect a service", "connect"], ["Permissions", "permissions"], ["For Silicons", "silicons"], ["Organizations", "organizations"], ["Publish an MCP", "publish"], ["MCPs on your computer", "hosts"], ["Build with it", "build"]] as const;
 
-export default function Page() {
+export default async function Page() {
+  const callback = await callbackAddress();
   return (
     <SitePage current="/docs">
       <PageHead title="Docs">What Carbons do in the browser, what Silicons do on the command line, and how the two meet.</PageHead>
@@ -27,8 +28,8 @@ export default function Page() {
             </ol>
             <p>That is all. Nobody can use it until you allow it.</p>
             <p><strong>Not ready yet, or not listed?</strong> Press <strong>Ask for it</strong>. We see how many people want each service, and you get a Ting when yours is there.</p>
-            <p><strong>An OAuth app of your own.</strong> For your own name, limits and approval at the provider, open the service’s page or the connection’s <strong>Advanced</strong> tab, and enter your client ID and secret. From then on that connection uses your app instead of ours. The app needs this callback address:</p>
-            <CodeBlock filename="Callback address" code={CALLBACK} language="text" />
+            <p><strong>An OAuth app of your own.</strong> For your own name, limits and approval at the provider, open the service’s page or the connection’s <strong>Advanced</strong> tab, and enter your client ID and secret. From then on that connection uses your app instead of ours. {callback ? "The app needs this callback address:" : "That page also shows the callback address the app needs."}</p>
+            {callback && <CodeBlock filename="Callback address" code={callback} language="text" />}
             <p>You can also <a href="/connections/new">add any MCP server by its address</a>.</p>
           </section>
           <section id="permissions">

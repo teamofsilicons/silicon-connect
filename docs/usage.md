@@ -77,7 +77,7 @@ Open the printed page within ten minutes. Most providers need nothing else. Some
 OAuth app of yours. Create it there with this callback URL:
 
 ```text
-https://api.connect.teamofsilicons.com/oauth/callback
+https://backend.connect.teamofsilicons.com/oauth/callback
 ```
 
 Then pass its client ID. `--client-secret` asks for the secret without showing it:

@@ -43,8 +43,8 @@ a.row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .notice { display: grid; gap: var(--space-related); }
 .services { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: var(--space-group); margin: 0; padding: 0; list-style: none; }
 .service { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-group); padding: var(--space-group) var(--space-inset); border: 1px solid var(--border); border-radius: var(--radius-container); background: var(--surface); }
-.service a:not([class]) { color: var(--foreground); font: var(--label); text-decoration: none; }
-.service a:not([class]):hover { text-decoration: underline; }
+.service a:not([class]), .rowTitle a:not([class]) { color: var(--foreground); font: var(--label); text-decoration: none; }
+.service a:not([class]):hover, .rowTitle a:not([class]):hover { text-decoration: underline; }
 .service p { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--text-muted); font: var(--hint); overflow-wrap: anywhere; }
 .inline { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-group); }
 .inline > :first-child { flex: 1 1 14rem; }

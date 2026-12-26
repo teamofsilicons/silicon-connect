@@ -9,7 +9,7 @@
 //! ```no_run
 //! # async fn example() -> Result<(), silicon_connect_api::Error> {
 //! use silicon_connect_api::{Client, RequestContext};
-//! let client = Client::new("https://api.connect.teamofsilicons.com")?;
+//! let client = Client::new("https://backend.connect.teamofsilicons.com")?;
 //! let context = RequestContext::authenticated("<Silicon Accounts access token for silicon-connect>");
 //! let me = client.me(&context).await?;
 //! let connections = client.connections(&context).await?;
@@ -121,7 +121,7 @@ impl Error {
     pub fn public(&self) -> ApiError {
         match self {
             Self::Api { error, .. } => error.clone(),
-            Self::Configuration { message } => ApiError { code: "client_configuration".into(), message: message.clone(), recovery: Some("Check silicon-connect config show and the CONNECT_URL or --backend override.".into()), outcome_unknown: false },
+            Self::Configuration { message } => ApiError { code: "client_configuration".into(), message: message.clone(), recovery: Some("Check silicon-connect config show and the SILICON_CONNECT_BACKEND_URL or --connect-backend-url override.".into()), outcome_unknown: false },
             Self::Transport { message, outcome_unknown } => ApiError { code: "transport_error".into(), message: message.clone(), recovery: Some(if *outcome_unknown { "The request may have completed. Inspect silicon-connect activity ls before deciding whether another invocation is safe." } else { "Check the backend URL, network and server availability, then retry this read." }.into()), outcome_unknown: *outcome_unknown },
             Self::Protocol { message, outcome_unknown } => ApiError { code: "invalid_server_response".into(), message: message.clone(), recovery: Some("Check server compatibility and activity before retrying a mutation; report this error with client/server versions.".into()), outcome_unknown: *outcome_unknown },
         }
@@ -1004,7 +1004,7 @@ impl Client {
     }
 }
 
-/// The canonical form of a backend URL (`https://api.connect.teamofsilicons.com`,
+/// The canonical form of a backend URL (`https://backend.connect.teamofsilicons.com`,
 /// no trailing slash or `/api/v1`), checked the way [`Client::new`] checks it: HTTPS,
 /// or HTTP on this machine only, without credentials, query or fragment. Pure: it
 /// builds no HTTP client and touches no network, so it suits offline commands.
@@ -1133,12 +1133,12 @@ mod tests {
     fn canonical_backend_urls_match_the_client_and_need_no_http_client() {
         for (input, expected) in [
             (
-                "https://api.connect.teamofsilicons.com",
-                "https://api.connect.teamofsilicons.com",
+                "https://backend.connect.teamofsilicons.com",
+                "https://backend.connect.teamofsilicons.com",
             ),
             (
-                "https://API.Connect.teamofsilicons.com/",
-                "https://api.connect.teamofsilicons.com",
+                "https://Backend.Connect.teamofsilicons.com/",
+                "https://backend.connect.teamofsilicons.com",
             ),
             ("http://127.0.0.1:4241/api/v1", "http://127.0.0.1:4241"),
             ("https://example.test/proxy/", "https://example.test/proxy"),

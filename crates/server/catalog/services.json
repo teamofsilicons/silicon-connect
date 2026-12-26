@@ -1883,7 +1883,7 @@
    "executeWrite",
    "executeDestructive"
   ],
-  "note": "Each customer's Atlassian admin must first add https://api.connect.teamofsilicons.com/** as a trusted domain in Atlassian Administration (Rovo MCP server settings), because only domains on Atlassian's own list are allowed by default. The older /v1/mcp address moves to v2 on 1 March 2027. The ?tools=all ending lists every tool; without it most tools hide behind discover and the execute tools. The delete_jira and manage_jira tools stay off until an admin turns them on. The search tool, the infographic tools and a few others use paid Rovo credits. Ungrouped tools belong to other Atlassian products (Bitbucket, Loom, Goals, service desk and more) and need their own permissions."
+  "note": "Each customer's Atlassian admin must first add https://backend.connect.teamofsilicons.com/** as a trusted domain in Atlassian Administration (Rovo MCP server settings), because only domains on Atlassian's own list are allowed by default. The older /v1/mcp address moves to v2 on 1 March 2027. The ?tools=all ending lists every tool; without it most tools hide behind discover and the execute tools. The delete_jira and manage_jira tools stay off until an admin turns them on. The search tool, the infographic tools and a few others use paid Rovo credits. Ungrouped tools belong to other Atlassian products (Bitbucket, Loom, Goals, service desk and more) and need their own permissions."
  },
  {
   "slug": "asana",
@@ -3611,7 +3611,7 @@
     "scopes": []
    }
   ],
-  "note": "Once they approved our callback address, enter https://mcp.squareup.com/mcp here; no key is needed. Cannot be offered yet: Square refuses return addresses it has not approved, and its staff said on 9 December 2026 that approvals are paused with no date. The same three tools do everything, so the groups differ only by the permissions asked for at sign-in, which Square enforces. The tool names come from Square's own code project; the hosted server's list is not published separately. It works on real business accounts only, not test accounts, and is in beta. What to do: Fill in Square's MCP allowlist request form. Give the return address the callback address from Keys and the domain api.connect.teamofsilicons.com. Use an email address you check: Square sends its decision there. Wait for approval (paused as of 9 December 2026), then test one connection. There is no client ID or secret to copy. https://forms.gle/tFJLDX4skizJMp9X8"
+  "note": "Once they approved our callback address, enter https://mcp.squareup.com/mcp here; no key is needed. Cannot be offered yet: Square refuses return addresses it has not approved, and its staff said on 9 December 2026 that approvals are paused with no date. The same three tools do everything, so the groups differ only by the permissions asked for at sign-in, which Square enforces. The tool names come from Square's own code project; the hosted server's list is not published separately. It works on real business accounts only, not test accounts, and is in beta. What to do: Fill in Square's MCP allowlist request form. Give the return address the callback address from Keys and the domain backend.connect.teamofsilicons.com. Use an email address you check: Square sends its decision there. Wait for approval (paused as of 9 December 2026), then test one connection. There is no client ID or secret to copy. https://forms.gle/tFJLDX4skizJMp9X8"
  },
  {
   "slug": "shopify",

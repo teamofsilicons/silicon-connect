@@ -14,7 +14,7 @@ import { EmptyState } from "@teamofsilicons/silicon-ui/empty-state";
 import { Input } from "@teamofsilicons/silicon-ui/input";
 import { Select } from "@teamofsilicons/silicon-ui/select";
 import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
-import { connect, titleOf, type PermissionRequest, type RequestedTool, type ToolSummary } from "@/lib/connect";
+import { connect, signInWorks, titleOf, type PermissionRequest, type RequestedTool, type ToolSummary } from "@/lib/connect";
 import { plural } from "@/lib/format";
 import { PermissionSwitches, connectService, signInAgain, useSignIn } from "./services";
 import { Ago, Box, ConnectionTile, Failure, Loaded, Notice, Row, Screen, Section, Who, nameOf, styles, useChange } from "./ui";
@@ -80,7 +80,8 @@ function Answer({ request }: { request: PermissionRequest }) {
   const signIn = useSignIn();
   // A service is asked for by name: its owner may have to connect it first, or has several accounts to choose from.
   const own = connections.data?.filter(item => item.service === request.service && item.owner.uuid === request.owner.uuid && item.auth_mode !== "per-user") ?? [];
-  const usable = own.filter(item => item.account?.connected);
+  const usable = own.filter(item => signInWorks(item.account));
+  const again = own[0]?.account?.sign_in_again;
   const missing = deciding && request.service !== null && connections.data !== undefined && usable.length === 0;
   const decide = useChange(({ allow, block }: { allow: boolean; block?: boolean }) => connect.decide(request.id, {
     decisions: Object.fromEntries(pending.map(tool => [tool.tool, allow && on.includes(tool.tool)])), note: note.trim(), block,
@@ -106,8 +107,8 @@ function Answer({ request }: { request: PermissionRequest }) {
       {deciding && (
         <div className={styles.form}>
           {missing && (
-            <Notice title={`Connect ${request.connection_name} first`} action={<Button size="sm" loading={signIn.busy !== null} onClick={() => signIn.run("connect", own[0] ? signInAgain(own[0]) : connectService(request.service!))}>{`Connect ${request.connection_name}`}</Button>}>
-              Sign in once. After that, {who} gets only what is switched on here.
+            <Notice title={again ? `Sign in to ${request.connection_name} again first` : `Connect ${request.connection_name} first`} action={<Button size="sm" loading={signIn.busy !== null} onClick={() => signIn.run("connect", own[0] ? signInAgain(own[0]) : connectService(request.service!))}>{again ? "Sign in again" : `Connect ${request.connection_name}`}</Button>}>
+              {again ? "Its sign-in stopped working. Once you sign in again," : "Sign in once. After that,"} {who} gets only what is switched on here.
             </Notice>
           )}
           {signIn.note}

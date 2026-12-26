@@ -10,12 +10,10 @@ use silicon_connect_client::accounts::{
     APP_ID, DeviceProgress, DeviceStart, SignIn, SignInError, Tokens,
 };
 use silicon_connect_client::session::{SessionError, SessionFile, StoredSignIn};
-use silicon_connect_client::{Client, RequestContext};
+use silicon_connect_client::{Client, RequestContext, canonical_backend_url, endpoints};
 use std::io::{self, IsTerminal, Read, Write};
 use std::time::Duration;
 
-pub const DEFAULT_BACKEND: &str = "https://api.connect.teamofsilicons.com";
-pub const WEBSITE: &str = "https://connect.teamofsilicons.com";
 pub const REPOSITORY: &str = "https://github.com/teamofsilicons/silicon-connect";
 /// Refresh when the access token has less than this left.
 pub const MIN_VALID: Duration = Duration::from_secs(60);
@@ -23,34 +21,58 @@ pub const MIN_VALID: Duration = Duration::from_secs(60);
 /// Where this invocation signs in and which backend it talks to.
 pub struct Target {
     pub backend: String,
+    /// The Silicon Accounts backend.
     pub accounts_url: String,
     pub app_id: String,
 }
 
+/// An environment variable that is set to something.
+fn variable(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+/// The form of an address that sign-ins are kept under. What is not a valid address stays
+/// as it is, for the message that refuses it.
+fn canonical(url: &str) -> String {
+    canonical_backend_url(url).unwrap_or_else(|_| url.trim().trim_end_matches('/').to_owned())
+}
+
 impl Target {
     pub fn resolve(cli: &Cli, settings: &Settings) -> Self {
-        let backend = cli
-            .url
-            .clone()
-            .filter(|url| !url.trim().is_empty())
-            .or_else(|| settings.backend_url.clone())
-            .unwrap_or_else(|| DEFAULT_BACKEND.into());
-        let accounts_url = cli
-            .accounts_url
-            .clone()
-            .filter(|url| !url.trim().is_empty())
-            .or_else(|| settings.accounts_url.clone())
-            .unwrap_or_else(|| silicon_connect_client::accounts::DEFAULT_ACCOUNTS_URL.into());
-        let app_id = std::env::var("CONNECT_APP_ID")
-            .ok()
-            .map(|id| id.trim().to_owned())
-            .filter(|id| !id.is_empty())
-            .unwrap_or_else(|| APP_ID.into());
+        // The flag or its variable, the saved setting, the default.
+        let address = |given: &Option<String>, saved: &Option<String>, or: &str| {
+            let given = given.as_deref().filter(|url| !url.trim().is_empty());
+            canonical(given.or(saved.as_deref()).unwrap_or(or))
+        };
         Self {
-            backend: backend.trim_end_matches('/').to_owned(),
-            accounts_url: accounts_url.trim_end_matches('/').to_owned(),
-            app_id,
+            backend: address(
+                &cli.backend_url,
+                &settings.backend_url,
+                endpoints::CONNECT_BACKEND,
+            ),
+            accounts_url: address(
+                &cli.accounts_backend_url,
+                &settings.accounts_backend_url,
+                endpoints::ACCOUNTS_BACKEND,
+            ),
+            app_id: variable("CONNECT_APP_ID").unwrap_or_else(|| APP_ID.into()),
         }
+    }
+    /// The pages of the Silicon Accounts this signs in at, as far as an offline command can
+    /// know them.
+    pub fn accounts_pages(&self) -> &str {
+        if self.accounts_url == endpoints::ACCOUNTS_BACKEND {
+            endpoints::ACCOUNTS
+        } else {
+            &self.accounts_url
+        }
+    }
+    /// The file with this home's sign-in for this backend at this Accounts.
+    pub fn session_file(&self, store: &Store) -> SessionFile {
+        SessionFile::new(store.sign_in_path(&self.backend, &self.accounts_url))
     }
     fn silicon_sign_in(&self) -> String {
         format!(
@@ -74,10 +96,11 @@ pub fn accounts_json(cli: &Cli) -> Value {
     json!({
         "app_id": target.app_id,
         "client_id": target.app_id,
-        "accounts_url": target.accounts_url,
+        "accounts_url": target.accounts_pages(),
+        "accounts_backend_url": target.accounts_url,
         "api_url": target.backend,
         "backend_url": target.backend,
-        "website_url": WEBSITE,
+        "website_url": variable("SILICON_CONNECT_URL").unwrap_or_else(|| endpoints::CONNECT.into()),
         "version": env!("CARGO_PKG_VERSION"),
         "device_flow": true,
         "public_client": true,
@@ -96,7 +119,7 @@ pub fn accounts_json(cli: &Cli) -> Value {
 /// The canonical form of a backend URL, as host registries and sign-ins are keyed.
 /// Pure: no HTTP client, no network (discovery commands rely on it).
 pub fn backend_key(backend: &str) -> Result<String> {
-    Ok(silicon_connect_client::canonical_backend_url(backend)?)
+    Ok(canonical_backend_url(backend)?)
 }
 
 fn status_json(stored: &StoredSignIn, verified: bool) -> Value {
@@ -138,7 +161,7 @@ pub fn status(cli: &Cli, offline: bool) -> (Value, bool) {
     let Ok(backend) = backend_key(&target.backend) else {
         return signed_out(json!({}));
     };
-    let file = SessionFile::new(store.sign_in_path(&backend));
+    let file = target.session_file(&store);
     let stored = match file.load() {
         Ok(Some(stored)) => stored,
         Ok(None) => return signed_out(json!({})),
@@ -303,20 +326,24 @@ async fn check_backend(client: &Client, sign_in: &SignIn) -> Result<()> {
     else {
         return Ok(());
     };
-    if !discovery.accounts_url.is_empty()
-        && normalized(&discovery.accounts_url) != normalized(&sign_in.accounts_url())
-    {
+    // The backend trusts an issuer, which is a name: compare it with the name that the
+    // Silicon Accounts at this address goes by. Its address serves when it does not say.
+    let trusted = &discovery.accounts_url;
+    let same = trusted.is_empty() || canonical(trusted) == sign_in.accounts_url() || {
+        let issuer = tokio::time::timeout(Duration::from_secs(5), sign_in.issuer()).await;
+        matches!(issuer, Ok(Ok(issuer)) if normalized(&issuer) == normalized(trusted))
+    };
+    if !same {
         return Err(CliError::Coded {
             code: "accounts_mismatch".into(),
             message: format!(
                 "The Silicon Connect backend at {} trusts Silicon Accounts at {}, but this CLI signs in at {}.",
                 client.backend_url(),
-                discovery.accounts_url,
+                trusted,
                 sign_in.accounts_url()
             ),
             recovery: format!(
-                "Set ACCOUNTS_URL={0} (or silicon-connect config set accounts {0}), or choose the backend that trusts {1} with --backend or CONNECT_URL.",
-                discovery.accounts_url,
+                "Set SILICON_ACCOUNTS_BACKEND_URL (or silicon-connect config set accounts-backend-url <url>) to the backend of {trusted}, or choose the Silicon Connect that trusts {} with SILICON_CONNECT_BACKEND_URL.",
                 sign_in.accounts_url()
             ),
         });
@@ -465,7 +492,8 @@ pub async fn login(cli: &Cli, args: LoginArgs) -> Result<Value> {
     let sign_in = SignIn::new(&target.accounts_url, &target.app_id)?;
     // Find out now whether the sign-in can be kept, before a single-use token or a
     // Carbon's approval is spent on it.
-    let file = SessionFile::new(store.prepare_sign_in(&backend)?);
+    store.prepare_sign_ins()?;
+    let file = target.session_file(&store);
     check_backend(&client, &sign_in).await?;
     let (tokens, method) = match slt {
         Some(slt) => (sign_in.exchange_slt(&slt).await?, "slt"),
@@ -498,10 +526,9 @@ pub async fn login(cli: &Cli, args: LoginArgs) -> Result<Value> {
 pub async fn logout(cli: &Cli) -> Result<Value> {
     let store = Store::discover()?;
     let target = Target::resolve(cli, &store.settings()?);
-    let backend = backend_key(&target.backend)?;
-    let path = store.sign_in_path(&backend);
-    let file = SessionFile::new(&path);
-    let _lock = if path.parent().is_some_and(|parent| parent.is_dir()) {
+    backend_key(&target.backend)?;
+    let file = target.session_file(&store);
+    let _lock = if file.path().parent().is_some_and(|parent| parent.is_dir()) {
         Some(file.lock(Duration::from_secs(30)).await?)
     } else {
         None
@@ -542,8 +569,8 @@ pub async fn logout(cli: &Cli) -> Result<Value> {
 
 /// The sign-in every authenticated command uses, refreshed single-flight when it has
 /// less than [`MIN_VALID`] left (or always, with `force`).
-pub async fn signed_in(store: &Store, backend: &str, force: bool) -> Result<StoredSignIn> {
-    let file = SessionFile::new(store.sign_in_path(backend));
+pub async fn signed_in(store: &Store, target: &Target, force: bool) -> Result<StoredSignIn> {
+    let file = target.session_file(store);
     let min_valid = if force {
         Duration::from_secs(u64::from(u32::MAX))
     } else {
@@ -552,7 +579,7 @@ pub async fn signed_in(store: &Store, backend: &str, force: bool) -> Result<Stor
     match file.fresh(min_valid).await {
         Ok(stored) => Ok(stored),
         Err(SessionError::NotSignedIn) => Err(CliError::NotSignedIn {
-            backend: backend.into(),
+            backend: target.backend.clone(),
         }),
         // Silicon Accounts is briefly unreachable but the access token still works:
         // use it rather than fail a command that does not need a new one yet.
@@ -568,10 +595,7 @@ pub async fn signed_in(store: &Store, backend: &str, force: bool) -> Result<Stor
 /// a passing reason.
 const USABLE_WITHOUT_REFRESH: i64 = 10;
 
-/// The account signed in here for `backend`, read from the stored sign-in only.
-pub fn stored(store: &Store, backend: &str) -> Option<StoredSignIn> {
-    SessionFile::new(store.sign_in_path(backend))
-        .load()
-        .ok()
-        .flatten()
+/// The account signed in here for `target`, read from the stored sign-in only.
+pub fn stored(store: &Store, target: &Target) -> Option<StoredSignIn> {
+    target.session_file(store).load().ok().flatten()
 }

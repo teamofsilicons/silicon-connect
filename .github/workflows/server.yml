@@ -57,7 +57,7 @@ jobs:
         run: |
           start() {
             docker run --detach --network host --volume "$PWD/target/release:/program:ro" --volume "$RUNNER_TEMP/data:/data" \
-              --env CONNECT_DATA_DIR=/data --env CONNECT_APP_SECRET=ci --env ACCOUNTS_URL=http://127.0.0.1:9 \
+              --env CONNECT_DATA_DIR=/data --env CONNECT_APP_SECRET=ci --env SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9 \
               public.ecr.aws/amazonlinux/amazonlinux:2023 /program/silicon-connect-server
           }
           for run in first second; do

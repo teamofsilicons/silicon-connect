@@ -36,8 +36,8 @@ use silicon_accounts_client::{AccountsClient, DevicePoll, TokenResponse};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use url::Url;
 
-/// Production Silicon Accounts.
-pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
+/// The backend of production Silicon Accounts.
+pub const DEFAULT_ACCOUNTS_URL: &str = crate::endpoints::ACCOUNTS_BACKEND;
 /// Silicon Connect's app id at Silicon Accounts; also its public `client_id`.
 pub const APP_ID: &str = "silicon-connect";
 /// How a Silicon gets a short-lived token for Silicon Connect.
@@ -326,7 +326,7 @@ impl SignInError {
                     "Mint one for Silicon Connect (--app silicon-connect): {SILICON_SIGN_IN}"
                 ),
                 SltRefusal::Unknown => format!(
-                    "Check that the whole token was passed and that this CLI signs in at the Silicon Accounts that minted it (ACCOUNTS_URL, or silicon-connect config set accounts <url>). {fresh}"
+                    "Check that the whole token was passed and that this CLI signs in at the Silicon Accounts that minted it (SILICON_ACCOUNTS_BACKEND_URL, or silicon-connect config set accounts-backend-url <url>). {fresh}"
                 ),
                 SltRefusal::NotAShortLivedToken => format!(
                     "Pass a short-lived token (slt_…), not a refresh or access token. {fresh}"
@@ -346,13 +346,13 @@ impl SignInError {
                 "Run silicon-connect login again and approve the new code within 10 minutes.".into()
             }
             Self::NotEnabled { grant, .. } => format!(
-                "Silicon Connect's sign-in setup at this Silicon Accounts must allow {grant} (device_flow and public_client). Check ACCOUNTS_URL, or ask the operator of this Silicon Connect deployment."
+                "Silicon Connect's sign-in setup at this Silicon Accounts must allow {grant} (device_flow and public_client). Check SILICON_ACCOUNTS_BACKEND_URL, or ask the operator of this Silicon Connect deployment."
             ),
             Self::Accounts { hint, .. } => hint
                 .clone()
                 .unwrap_or_else(|| "Retry; if it keeps failing, report it with silicon-connect report.".into()),
             Self::Transport { .. } => {
-                "Check the network and the Silicon Accounts URL (ACCOUNTS_URL or silicon-connect config show), then retry.".into()
+                "Check the network and the Silicon Accounts address (SILICON_ACCOUNTS_BACKEND_URL or silicon-connect config show), then retry.".into()
             }
         }
     }
@@ -450,7 +450,7 @@ fn from_body(status: u16, body: &[u8], grant: Grant) -> SignInError {
         message: format!(
             "Silicon Accounts answered HTTP {status} without an error body this client understands."
         ),
-        hint: Some("Check ACCOUNTS_URL points at Silicon Accounts, then retry.".into()),
+        hint: Some("Check SILICON_ACCOUNTS_BACKEND_URL points at the Silicon Accounts backend, then retry.".into()),
     }
 }
 
@@ -466,13 +466,13 @@ pub struct SignIn {
 }
 
 impl SignIn {
-    /// `accounts_url` must be https, or http on this machine (`localhost`, `127.0.0.1`,
+    /// `accounts_url` is the Silicon Accounts backend. It must be https, or http on this machine (`localhost`, `127.0.0.1`,
     /// `[::1]`) for local development.
     pub fn new(accounts_url: &str, app_id: &str) -> Result<Self, SignInError> {
         let configuration = |message: String| SignInError::Configuration {
             message,
             hint: format!(
-                "Set ACCOUNTS_URL (or silicon-connect config set accounts <url>) to an https URL, for example {DEFAULT_ACCOUNTS_URL}."
+                "Set SILICON_ACCOUNTS_BACKEND_URL (or silicon-connect config set accounts-backend-url <url>) to an https URL, for example {DEFAULT_ACCOUNTS_URL}."
             ),
         };
         let base = Url::parse(accounts_url.trim()).map_err(|e| {
@@ -532,9 +532,14 @@ impl SignIn {
         self
     }
 
-    /// The Silicon Accounts URL, without a trailing slash.
+    /// The Silicon Accounts backend, without a trailing slash.
     pub fn accounts_url(&self) -> String {
         self.base.as_str().trim_end_matches('/').to_owned()
+    }
+    /// The name this Silicon Accounts signs its tokens with, as it says itself.
+    pub async fn issuer(&self) -> Result<String, SignInError> {
+        let found = self.client.oidc_discovery().await;
+        Ok(found.map_err(|e| from_accounts(e, Grant::Device))?.issuer)
     }
     pub fn app_id(&self) -> &str {
         &self.app_id

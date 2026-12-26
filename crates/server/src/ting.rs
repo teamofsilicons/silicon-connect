@@ -70,7 +70,7 @@ async fn app_proof(app: &App, scope: &str) -> Result<String> {
 async fn post(app: &App, path: &str, proof: &str, body: &Value) -> Result<Value> {
     let reply = app
         .http
-        .post(format!("{}{path}", app.config.ting_url))
+        .post(format!("{}{path}", app.config.ting_backend_url))
         .bearer_auth(proof)
         .json(body)
         .send()

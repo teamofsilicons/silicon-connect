@@ -1110,6 +1110,23 @@ async fn replace_existing_grant(
     }
     Ok(())
 }
+/// Whether the access token is too old for another call.
+fn expired(oauth: &Value) -> bool {
+    oauth.get("expires_at").and_then(Value::as_i64).unwrap_or(0) <= now() + 30
+}
+/// Why a saved sign-in works no longer, so that somebody has to sign in again. `None` when
+/// it works or can be renewed. It also names a reason while a renewal runs: only who holds
+/// the credential's lock, or knows that nobody does, can rely on the answer.
+pub fn stopped_working(grant: &ProviderGrant) -> Option<&'static str> {
+    let oauth = grant.oauth.as_ref().filter(|_| grant.kind == "oauth")?;
+    if oauth.get("refresh_uncertain") == Some(&Value::Bool(true)) {
+        return Some(
+            "A previous provider refresh had an uncertain outcome. Reconnect the account.",
+        );
+    }
+    (expired(oauth) && required(oauth, "refresh_token").is_err())
+        .then_some("The provider account expired and did not supply a refresh token.")
+}
 pub async fn execution_grant(app: &App, c: &ConnectionRecord, a: &Auth) -> Result<ProviderGrant> {
     let key = connections::credential_key(&c.id, connections::execution_account(c, a.uuid()));
     let lock = app.lock(&format!("credential:{key}"));
@@ -1127,21 +1144,13 @@ pub async fn execution_grant(app: &App, c: &ConnectionRecord, a: &Auth) -> Resul
         return Ok(g);
     }
     let mut oauth = g.oauth.clone().ok_or_else(Error::internal)?;
-    if oauth.get("refresh_uncertain") == Some(&Value::Bool(true)) {
-        return Err(failure(
-            "provider_reconnect_required",
-            "A previous provider refresh had an uncertain outcome. Reconnect the account.",
-        ));
+    if let Some(reason) = stopped_working(&g) {
+        return Err(failure("provider_reconnect_required", reason));
     }
-    if oauth.get("expires_at").and_then(Value::as_i64).unwrap_or(0) > now() + 30 {
+    if !expired(&oauth) {
         return Ok(g);
     }
-    let refresh = required(&oauth, "refresh_token").map_err(|_| {
-        failure(
-            "provider_reconnect_required",
-            "The provider account expired and did not supply a refresh token.",
-        )
-    })?;
+    let refresh = required(&oauth, "refresh_token")?;
     let token_url = required(&oauth, "token_url")?;
     let oauth_client: Client =
         serde_json::from_value(oauth["client"].clone()).map_err(|_| Error::internal())?;
@@ -1191,14 +1200,18 @@ mod tests {
     use axum::{Router, http::Uri};
     use std::sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     };
 
     #[derive(Default)]
     struct Provider {
         exchanges: AtomicUsize,
+        /// A renewal arrived. It gets its answer when the test notifies `answer`.
+        renewing: tokio::sync::Notify,
+        answer: tokio::sync::Notify,
+        refuses: AtomicBool,
     }
-    async fn request(State(provider): State<Arc<Provider>>, uri: Uri, body: String) -> Json<Value> {
+    async fn request(State(provider): State<Arc<Provider>>, uri: Uri, body: String) -> Response {
         match uri.path() {
             "/provider/token" => {
                 provider.exchanges.fetch_add(1, Ordering::SeqCst);
@@ -1207,8 +1220,21 @@ mod tests {
                         .into_owned()
                         .collect();
                 assert_eq!(form["resource"], "https://mcp.example/mcp");
+                if form["grant_type"] == "refresh_token" {
+                    provider.renewing.notify_one();
+                    provider.answer.notified().await;
+                    if provider.refuses.load(Ordering::SeqCst) {
+                        let refusal = Json(json!({"error":"invalid_grant"}));
+                        return (axum::http::StatusCode::BAD_REQUEST, refusal).into_response();
+                    }
+                    return Json(
+                        json!({"access_token":"renewed","token_type":"Bearer","expires_in":3600}),
+                    )
+                    .into_response();
+                }
                 assert_eq!(form["code_verifier"], "verifier");
                 Json(json!({"access_token":form["code"],"token_type":"Bearer","expires_in":3600}))
+                    .into_response()
             }
             _ => panic!("Unexpected fixture route {}", uri.path()),
         }
@@ -1317,6 +1343,101 @@ mod tests {
                 iss: Some(attempt.issuer),
             },
         )
+    }
+    /// What Alice and her Silicon, which only uses the connection, see of its sign-in.
+    async fn sees(f: &Fixture, again: bool) {
+        let status = if again {
+            "authentication_required"
+        } else {
+            "ready"
+        };
+        for (who, manages) in [("Alice", true), ("Scout", false)] {
+            let (_, body) = f
+                .as_(who, "GET", "/api/v1/connections/connection", None)
+                .await;
+            let data = &body["data"];
+            assert_eq!(data["status"], status, "{who}: {body}");
+            assert_eq!(data["account"]["sign_in_again"], again, "{who}: {body}");
+            assert_eq!(data["account"]["connected"], true, "{who}: {body}");
+            assert_eq!(data["account"]["account"]["id"], "c:alice", "{who}: {body}");
+            assert_eq!(data["can_manage"], manages, "{who}: {body}");
+        }
+    }
+    #[tokio::test]
+    async fn a_sign_in_that_stopped_working_says_so_until_somebody_signs_in_again() {
+        let (f, a, mut c, provider, origin, server) = fixture().await;
+        f.silicon("Scout", "si:scout", "Alice");
+        c.auth_mode = "shared".into();
+        c.visibility = "circle".into();
+        c.save(&f.app, None).unwrap();
+        let key = connections::credential_key(&c.id, a.uuid());
+        let saved = |expires_at: i64, refresh_token: Option<&str>| {
+            let grant = ProviderGrant {
+                connection_id: c.id.clone(),
+                owner_uuid: a.uuid().into(),
+                label: "Alice".into(),
+                kind: "oauth".into(),
+                secret: "saved-token".into(),
+                header_name: None,
+                oauth: Some(
+                    json!({"token_url":format!("{origin}/provider/token"),"client":{"client_id":"fixture"},
+                    "resource":"https://mcp.example/mcp","refresh_token":refresh_token,"expires_at":expires_at}),
+                ),
+                other: Map::new(),
+            };
+            f.app
+                .store
+                .put(
+                    "credential",
+                    &key,
+                    ENV,
+                    "Alice",
+                    "Alice",
+                    None,
+                    &grant,
+                    None,
+                )
+                .unwrap();
+        };
+        let renewal = || {
+            let (app, c, a) = (f.app.clone(), c.clone(), a.clone());
+            tokio::spawn(async move { execution_grant(&app, &c, &a).await })
+        };
+
+        saved(now() + 3600, None);
+        sees(&f, false).await;
+        // Expired, and nothing to renew it with.
+        saved(0, None);
+        sees(&f, true).await;
+        let refused = renewal().await.unwrap().err().unwrap();
+        assert_eq!(refused.1.code, "provider_reconnect_required");
+
+        // It can be renewed, and while that runs nobody is told to sign in again.
+        for refuses in [false, true] {
+            saved(0, Some("refresh"));
+            sees(&f, false).await;
+            provider.refuses.store(refuses, Ordering::SeqCst);
+            let running = renewal();
+            provider.renewing.notified().await;
+            let grant = f.app.store.get::<ProviderGrant>("credential", &key);
+            let oauth = grant.unwrap().unwrap().oauth.unwrap();
+            assert_eq!(oauth["refresh_uncertain"], true);
+            sees(&f, false).await;
+            provider.answer.notify_one();
+            assert_eq!(running.await.unwrap().is_err(), refuses);
+            sees(&f, refuses).await;
+        }
+        let refused = renewal().await.unwrap().err().unwrap();
+        assert_eq!(refused.1.code, "provider_reconnect_required");
+
+        // The refused one stays that way until somebody signs in again.
+        let (headers, query) = attempt(&f.app, &a, &c, &origin, "again", true);
+        callback(State(f.app.clone()), headers, Query(query))
+            .await
+            .unwrap();
+        sees(&f, false).await;
+        assert_eq!(renewal().await.unwrap().unwrap().secret, "account-again");
+        server.abort();
     }
     #[tokio::test]
     async fn a_confidential_client_proves_itself_the_way_the_provider_reads_it() {

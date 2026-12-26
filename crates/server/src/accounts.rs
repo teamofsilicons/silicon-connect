@@ -161,8 +161,8 @@ pub struct Accounts {
     pub client: AccountsClient,
     pub app_id: String,
     app_secret: String,
-    /// The Accounts public URL: the `iss` of every access token.
-    pub issuer: String,
+    /// The `iss` of every access token: configured, or read once from Accounts.
+    issuer: tokio::sync::OnceCell<String>,
     jwks: tokio::sync::RwLock<Option<CachedJwks>>,
     jwks_fetch: tokio::sync::Mutex<Option<Instant>>,
     resolved: Mutex<HashMap<String, (AccountSummary, Instant)>>,
@@ -170,12 +170,17 @@ pub struct Accounts {
     resolutions: Mutex<HashMap<String, VecDeque<Instant>>>,
 }
 impl Accounts {
-    pub fn new(client: AccountsClient, app_id: &str, app_secret: &str, issuer: &str) -> Self {
+    pub fn new(
+        client: AccountsClient,
+        app_id: &str,
+        app_secret: &str,
+        issuer: Option<String>,
+    ) -> Self {
         Self {
             client,
             app_id: app_id.into(),
             app_secret: app_secret.into(),
-            issuer: issuer.into(),
+            issuer: tokio::sync::OnceCell::new_with(issuer),
             jwks: tokio::sync::RwLock::new(None),
             jwks_fetch: tokio::sync::Mutex::new(None),
             resolved: Mutex::new(HashMap::new()),
@@ -187,11 +192,11 @@ impl Accounts {
         self.client.as_app(&self.app_id, &self.app_secret)
     }
     /// Verify an access token locally: EdDSA signature by a published key,
-    /// `aud` = Silicon Connect's app id, `iss` = the Accounts public URL, `exp`/`nbf`.
+    /// `aud` = Silicon Connect's app id, `iss` = the Accounts issuer, `exp`/`nbf`.
     pub async fn verify(&self, token: &str) -> Result<Claims> {
-        let mut options = VerifyOptions::for_app(&self.app_id).with_issuer(&self.issuer);
-        options.leeway_seconds = 0;
         let keys = self.keys(false).await?;
+        let mut options = VerifyOptions::for_app(&self.app_id).with_issuer(self.issuer().await?);
+        options.leeway_seconds = 0;
         match verify_access_token(&keys, token, &options) {
             Err(silicon_accounts_client::Error::Token(TokenError::UnknownKey { .. })) => {
                 let keys = self.keys(true).await?;
@@ -199,6 +204,22 @@ impl Accounts {
             }
             other => other.map_err(token_error),
         }
+    }
+    /// The name Accounts signs its tokens with. It is not an address to call, and it is
+    /// never derived from one.
+    pub async fn issuer(&self) -> Result<&str> {
+        let read = async || match tokio::time::timeout(LOOKUP_TIMEOUT, self.client.oidc_discovery())
+            .await
+        {
+            Ok(Ok(found)) if !found.issuer.is_empty() => Ok(found.issuer),
+            _ => {
+                tracing::warn!("Silicon Accounts' openid-configuration could not be read");
+                Err(unavailable(
+                    "Silicon Connect could not read the issuer from Silicon Accounts, so it cannot check access tokens.",
+                ))
+            }
+        };
+        self.issuer.get_or_try_init(read).await.map(String::as_str)
     }
     async fn keys(&self, unknown_kid: bool) -> Result<Jwks> {
         if let Some(cached) = &*self.jwks.read().await
@@ -432,7 +453,7 @@ pub fn unavailable(message: &str) -> Error {
         503,
         "accounts_unavailable",
         message,
-        "Retry shortly. If it persists, check that Silicon Connect can reach Silicon Accounts (ACCOUNTS_API_URL).",
+        "Retry shortly. If it persists, check that Silicon Connect can reach Silicon Accounts (SILICON_ACCOUNTS_BACKEND_URL).",
     )
 }
 pub fn unknown_account(input: &str) -> Error {

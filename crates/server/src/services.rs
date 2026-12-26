@@ -452,8 +452,9 @@ pub async fn connect(
             (c, access, true)
         }
     };
-    let connected = con::account_status(&app, &c, &a.account)?.connected;
-    let authorization_url = if connected && !own {
+    // A sign-in that stopped working is like a missing one: the same connection signs in again.
+    let account = con::account_status(&app, &c, &a.account)?;
+    let authorization_url = if account.connected && !account.sign_in_again && !own {
         None
     } else {
         let input = crate::oauth::AuthorizeInput {
@@ -1058,7 +1059,9 @@ mod tests {
     async fn people() -> Fixture {
         let f = fixture_with(|config| {
             config.admins.insert("Root".into());
-            config.upstream_origins.insert(config.accounts_url.clone());
+            config
+                .upstream_origins
+                .insert(config.accounts_backend_url.clone());
         })
         .await;
         f.carbon("Ada", "c:ada");
@@ -1272,6 +1275,50 @@ mod tests {
             .await,
             "invalid_input"
         );
+
+        // Now the service needs a sign-in. Bo gets a page for it while his is missing and
+        // when it stopped working, always for the one connection he has.
+        *f.stub.issuer.lock().unwrap() = Some(f.url.clone());
+        let mut signs_in = mail(&f);
+        signs_in["auth"] = json!("oauth");
+        ok(
+            &f,
+            "Root",
+            "PUT",
+            "/api/v1/admin/services/mail",
+            Some(signs_in),
+        )
+        .await;
+        let path = "/api/v1/services/mail/connect";
+        let own = json!({"client_id":"bos-app"});
+        let c = ok(&f, "Bo", "POST", path, Some(own)).await;
+        assert!(c["authorization_url"].is_string(), "{c}");
+        let id = c["connection"]["id"].as_str().unwrap().to_owned();
+        let key = con::credential_key(&id, "Bo");
+        for again in [false, true] {
+            let grant = con::ProviderGrant {
+                connection_id: id.clone(),
+                owner_uuid: "Bo".into(),
+                label: "Bo".into(),
+                kind: "oauth".into(),
+                secret: "saved-token".into(),
+                header_name: None,
+                oauth: Some(
+                    json!({"expires_at":crate::state::now() + 3600,"refresh_uncertain":again}),
+                ),
+                other: Default::default(),
+            };
+            f.app
+                .store
+                .put("credential", &key, ENV, "Bo", "Bo", None, &grant, None)
+                .unwrap();
+            let c = ok(&f, "Bo", "POST", path, Some(json!({}))).await;
+            assert_eq!(c["authorization_url"].is_string(), again, "{c}");
+            assert_eq!(c["connection"]["id"], id.as_str());
+            assert_eq!(c["connection"]["account"]["connected"], true);
+            assert_eq!(c["connection"]["account"]["sign_in_again"], again);
+        }
+        assert_eq!(connections_of(&f.app, "Bo", "mail").unwrap().len(), 1);
     }
 
     #[tokio::test]

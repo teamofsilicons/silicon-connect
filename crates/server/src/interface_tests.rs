@@ -297,7 +297,7 @@ async fn ting_enrollment_tracks_recipient_revocation() {
 #[tokio::test]
 async fn live_work_membership_owns_the_connection_and_revokes_team_access() {
     let f = fixture_with(|c| {
-        c.upstream_origins.insert(c.accounts_url.clone());
+        c.upstream_origins.insert(c.accounts_backend_url.clone());
     })
     .await;
     for (uuid, id, role) in [
@@ -436,7 +436,7 @@ async fn delivered(f: &Fixture) -> Vec<Value> {
 #[tokio::test]
 async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approves() {
     let f = fixture_with(|c| {
-        c.upstream_origins.insert(c.accounts_url.clone());
+        c.upstream_origins.insert(c.accounts_backend_url.clone());
     })
     .await;
     f.carbon("Ada", "c:ada");
@@ -715,7 +715,7 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
 #[tokio::test]
 async fn a_silicon_owners_custodian_hears_about_requests() {
     let f = fixture_with(|c| {
-        c.upstream_origins.insert(c.accounts_url.clone());
+        c.upstream_origins.insert(c.accounts_backend_url.clone());
     })
     .await;
     f.carbon("Ada", "c:ada");
@@ -735,7 +735,7 @@ async fn a_silicon_owners_custodian_hears_about_requests() {
 #[tokio::test]
 async fn an_organization_gives_teams_members_and_managers_exactly_their_rights() {
     let f = fixture_with(|c| {
-        c.upstream_origins.insert(c.accounts_url.clone());
+        c.upstream_origins.insert(c.accounts_backend_url.clone());
     })
     .await;
     for (uuid, id, role) in [
@@ -881,7 +881,7 @@ async fn an_organization_gives_teams_members_and_managers_exactly_their_rights()
 #[tokio::test]
 async fn a_public_release_shows_exactly_what_was_reviewed() {
     let f = fixture_with(|c| {
-        c.upstream_origins.insert(c.accounts_url.clone());
+        c.upstream_origins.insert(c.accounts_backend_url.clone());
         c.admins.insert("Rae".into());
     })
     .await;

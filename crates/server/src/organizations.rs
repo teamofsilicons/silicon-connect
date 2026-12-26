@@ -133,7 +133,8 @@ pub async fn detail(app: &App, a: &Auth, org: &str) -> Result<Detail> {
             "Try again when Silicon Organizations is available.",
         )
     };
-    let mut url = url::Url::parse(&app.config.organizations_url).map_err(|_| unavailable())?;
+    let mut url =
+        url::Url::parse(&app.config.organizations_backend_url).map_err(|_| unavailable())?;
     url.path_segments_mut()
         .map_err(|()| unavailable())?
         .pop_if_empty()
@@ -177,7 +178,7 @@ pub async fn populate(app: &App, row: &mut AccountRow, token: &str) -> Result<()
         .http
         .get(format!(
             "{}/v1/integrations/{}/me",
-            app.config.organizations_url, app.config.app_id
+            app.config.organizations_backend_url, app.config.app_id
         ))
         .bearer_auth(token)
         .send()

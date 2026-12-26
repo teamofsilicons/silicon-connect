@@ -13,8 +13,8 @@ Most applications want [`silicon-connect-client`](../client/README.md), which re
 
 ## Use it
 
-All types are in `src/lib.rs`. It has no settings and keeps no data. `cargo test -p silicon-connect-core` checks that it
-builds; the tests of the API client and the service cover the types.
+All types are in `src/lib.rs`, the public addresses in `src/endpoints.rs`. It has no settings and keeps no data.
+`cargo test -p silicon-connect-core` checks that it builds; the tests of the API client and the service cover the types.
 
 A new field needs a default (`#[serde(default)]`), because the service, the website and the command are updated at
 different times. Change [docs/openapi.yaml](../../docs/openapi.yaml) and `web/lib/connect.ts` with it.

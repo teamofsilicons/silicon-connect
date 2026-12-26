@@ -29,7 +29,7 @@ With a real local Silicon Accounts (its testkit) that has a `silicon-connect` ap
 
 ```sh
 CONNECT_TEST_STACK=/path/to/test-stack.json scripts/dev-accounts.sh --build   # service 127.0.0.1:4241, sample MCPs 4242
-export CONNECT_URL=http://127.0.0.1:4241 ACCOUNTS_URL=http://localhost:9590
+export SILICON_CONNECT_BACKEND_URL=http://127.0.0.1:4241 SILICON_ACCOUNTS_BACKEND_URL=http://localhost:9590
 cargo run -p silicon-connect-cli -- login
 scripts/dev-accounts-stop.sh
 ```
@@ -46,22 +46,25 @@ The website runs on its own and calls the same API; see [web/README.md](../web/R
 
 | Variable | Purpose |
 |---|---|
-| `ACCOUNTS_URL` | Silicon Accounts' public address, the issuer of access tokens. Default `https://accounts.teamofsilicons.com`. |
-| `ACCOUNTS_API_URL` | Where the service calls Silicon Accounts, when that is another address. |
+| `SILICON_ACCOUNTS_BACKEND_URL` | Where the service calls Silicon Accounts. Default `https://backend.accounts.teamofsilicons.com`. With Accounts of your own this is all you set: the issuer of access tokens is read from its `/.well-known/openid-configuration`. |
 | `CONNECT_APP_ID`, `CONNECT_APP_SECRET` | The app at Silicon Accounts (default `silicon-connect`) and its secret. The secret is required. |
 | `CONNECT_ACCOUNTS_WEBHOOK_SECRET` | The `whsec_` secret of the app's webhook. Without it the webhook answers 503. |
-| `CONNECT_PUBLIC_URL`, `CONNECT_WEB_URL` | The public addresses of the service and the website: OAuth callback, download links, links in Tings. |
+| `SILICON_CONNECT_BACKEND_URL`, `SILICON_CONNECT_URL` | The public addresses of the service and the website: OAuth callback, download links, links in Tings. |
 | `CONNECT_BIND` | Where it listens. Default `127.0.0.1:4380`. |
 | `DATABASE_URL` | PostgreSQL. Without it the service uses SQLite in its data directory. |
 | `CONNECT_DATA_DIR` | Data directory. Default `.local/server`. |
 | `CONNECT_MASTER_KEY` | The encryption key, 64 hex characters. Without it a key is made once in the data directory. |
 | `CONNECT_ADMINS` | Who runs it: Accounts uuids, separated by commas. They add services, enter the providers' keys and review public releases. |
-| `CONNECT_ORGANIZATIONS_URL`, `CONNECT_CONTACTS_URL`, `CONNECT_TING_URL` | Silicon Organizations, Contacts and Ting. Default: the public ones. |
+| `SILICON_ORGANIZATIONS_BACKEND_URL`, `SILICON_CONTACTS_BACKEND_URL`, `SILICON_TING_BACKEND_URL` | Where the service calls Silicon Organizations, Contacts and Ting. Default: the public ones. |
+| `SILICON_TING_URL`, `SILICON_APPS_URL` | The pages of Ting and Silicon Apps that it links to. Default: the public ones. |
 | `CONNECT_ALLOWED_UPSTREAM_ORIGINS` | Private MCP addresses to allow, separated by commas. For local tests. |
 | `POSTMARK_SERVER_TOKEN`, `CONNECT_REPORT_FROM`, `CONNECT_REPORT_TO` | Mail for bug reports: the Postmark token, the sender and the comma-separated recipients. |
 
+Pages are on `<app>.teamofsilicons.com`, backends on `backend.<app>.teamofsilicons.com`. The defaults are in one file per
+codebase: `crates/core/src/endpoints.rs` and `web/lib/endpoints.ts`.
+
 **OAuth apps.** Some providers do not register clients automatically. Create one OAuth app per provider with the callback
-URL `https://api.connect.teamofsilicons.com/oauth/callback` (`{CONNECT_PUBLIC_URL}/oauth/callback` elsewhere) and enter
+URL `https://backend.connect.teamofsilicons.com/oauth/callback` (`{SILICON_CONNECT_BACKEND_URL}/oauth/callback` elsewhere) and enter
 its ID and secret on the website under Admin, Keys. Everybody can then sign in to that provider without an app of their
 own.
 
@@ -76,7 +79,7 @@ instance only. `/health` reports that the service and its database work, and the
 
 The `silicon-connect` app needs `device_flow` (the CLI's `login`), `public_client` (the CLI has no secret), the website's
 `/auth/callback` in `redirect_uris`, and only the profile. Its webhook goes to
-`https://api.connect.teamofsilicons.com/webhooks/accounts`.
+`https://backend.connect.teamofsilicons.com/webhooks/accounts`.
 
 ## Deploy
 

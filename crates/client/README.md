@@ -6,7 +6,8 @@ The Rust package for Silicon Connect. The `silicon-connect` CLI is built on it, 
 
 Rust programs and the command call it. `src/lib.rs` re-exports the [API client](../api/README.md), `src/accounts.rs` signs
 in, `src/session.rs` keeps a sign-in and `src/local.rs` manages a computer with local MCPs. It reads no settings:
-the program passes every address and path. `DEFAULT_ACCOUNTS_URL` in `src/accounts.rs` is the only address in it.
+the program passes every address and path. The public addresses are constants in `endpoints`;
+`DEFAULT_ACCOUNTS_URL` is one of them.
 
 - `Client` (always): stateless calls to Silicon Connect's `/api/v1`. Each request carries an explicit Silicon Accounts access
   token for the `silicon-connect` app in a `RequestContext`. Nothing is read from files or the environment, nothing is refreshed
@@ -32,7 +33,7 @@ use serde_json::json;
 # async fn example(slt: &str) -> Result<(), Box<dyn std::error::Error>> {
 let tokens = SignIn::new(DEFAULT_ACCOUNTS_URL, APP_ID)?.exchange_slt(slt).await?;
 println!("signed in as {} ({})", tokens.account.id, tokens.account.uuid);
-let client = Client::new("https://api.connect.teamofsilicons.com")?;
+let client = Client::new("https://backend.connect.teamofsilicons.com")?;
 let context = RequestContext::authenticated(tokens.access_token.expose());
 let result = client
     .call_tool(&context, "notes", "search", json!({"query": "release"}))
@@ -77,7 +78,7 @@ use std::time::Duration;
 
 # async fn example(sign_in: &silicon_connect_client::accounts::SignIn, tokens: silicon_connect_client::accounts::Tokens) -> Result<(), Box<dyn std::error::Error>> {
 let file = SessionFile::new("/trusted/state/silicon-connect-sign-in.json");
-file.save(&StoredSignIn::new(sign_in, "https://api.connect.teamofsilicons.com", "slt", tokens))?;
+file.save(&StoredSignIn::new(sign_in, "https://backend.connect.teamofsilicons.com", "slt", tokens))?;
 // Later, in any process: a token valid for at least a minute, refreshed if needed.
 let current = file.fresh(Duration::from_secs(60)).await?;
 # let _ = current;

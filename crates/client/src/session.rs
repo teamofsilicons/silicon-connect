@@ -35,7 +35,8 @@ fn now() -> i64 {
 #[serde(deny_unknown_fields)]
 pub struct StoredSignIn {
     pub format: u32,
-    /// The Silicon Accounts that issued the tokens; refresh and sign-out go there.
+    /// The backend of the Silicon Accounts that issued the tokens; refresh and sign-out go
+    /// there and nowhere else.
     pub accounts_url: String,
     /// The app the tokens are for (`silicon-connect`).
     pub app_id: String,

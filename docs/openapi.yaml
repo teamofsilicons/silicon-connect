@@ -11,16 +11,14 @@ info:
   license:
     name: MIT
 servers:
-  - url: https://api.connect.teamofsilicons.com
-  - url: https://connect.teamofsilicons.com/interface
-    description: Cross-origin browser transport for /api/v1 operations using an explicit bearer.
+  - url: https://backend.connect.teamofsilicons.com
   - url: http://127.0.0.1:4241
     description: Local development
 security:
   - bearerAuth: []
 externalDocs:
   description: Interface guide, examples and authorization rules
-  url: https://api.connect.teamofsilicons.com/interface-api
+  url: https://connect.teamofsilicons.com/interface-api
 tags:
   - name: discovery
   - name: catalog
@@ -176,9 +174,10 @@ components:
       type: object
       properties:
         app_id: {type: string}
-        accounts_url: {type: string, format: uri}
+        accounts_url: {type: string, format: uri, description: The issuer of the access tokens it accepts. Empty while Silicon Accounts cannot be asked.}
         client_id: {type: string}
         backend_url: {type: string, format: uri}
+        callback_url: {type: string, format: uri, description: The return address that an OAuth app of your own at a provider needs.}
         website_url: {type: string, format: uri}
         repository_url: {type: string, format: uri}
         docs_url: {type: string, format: uri}
@@ -188,10 +187,11 @@ components:
     AccountStatus:
       type: object
       properties:
-        connected: {type: boolean}
+        connected: {type: boolean, description: A provider account is saved.}
         account: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
         label: {type: string}
         kind: {type: string, examples: [none, bearer, header, oauth, host, per-user, shared]}
+        sign_in_again: {type: boolean, description: 'The saved sign-in stopped working and cannot be renewed: calls fail with `provider_reconnect_required` until somebody signs in again. `connected` stays true. False while a renewal runs.'}
     Connection:
       type: object
       properties:

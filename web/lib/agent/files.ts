@@ -67,7 +67,7 @@ ${description}
 
 - [Docs](${origin}/docs)
 - [Services](${origin}/catalog)
-- [API reference](${links.api})
+- [API reference](${origin}${links.api})
 - [Source](${links.source})
 - [${name} in the Silicon Apps store](${links.store})
 `;

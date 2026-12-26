@@ -3,6 +3,8 @@
 //! Identity: every Carbon and Silicon is a Silicon Accounts account. Silicon Connect keys
 //! everything on the account's permanent `uuid` (short, case-sensitive) and only
 //! displays its current public id (`c:ada`, `si:scout`), which can change.
+pub mod endpoints;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -44,11 +46,14 @@ pub struct Me {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Discovery {
     pub app_id: String,
-    /// Silicon Accounts public URL (token issuer, device and sign-in pages).
+    /// The issuer of Silicon Accounts' tokens. Empty while the service cannot read it.
     pub accounts_url: String,
     /// The OAuth client id public clients (the CLI) use: the app id.
     pub client_id: String,
     pub backend_url: String,
+    /// The return address that an OAuth app of your own at a provider needs.
+    #[serde(default)]
+    pub callback_url: String,
     pub website_url: String,
     pub repository_url: String,
     pub docs_url: String,
@@ -258,6 +263,10 @@ pub struct AccountStatus {
     /// The owner entered an OAuth app of their own for signing in.
     #[serde(default)]
     pub own_app: bool,
+    /// The saved sign-in stopped working: nothing runs until somebody signs in again.
+    /// `connected` stays true, because it is still saved.
+    #[serde(default)]
+    pub sign_in_again: bool,
 }
 
 /// Permission on a connection, given to an account, a team or an organization

@@ -37,8 +37,8 @@ import directory_journey  # noqa: E402
 
 OPENER = build_opener(ProxyHandler({}))
 # Variables that would point the development stack somewhere else than the fake.
-FOREIGN = ("ACCOUNTS_URL", "ACCOUNTS_API_URL", "CONNECT_APP_SECRET", "CONNECT_TEST_STACK", "CONNECT_DEV_DIR", "CONNECT_DEV_PIDS",
-           "CONNECT_DEV_BASE", "CONNECT_URL", "CONNECT_SERVER_BIN", "POSTMARK_SERVER_TOKEN", "DATABASE_URL", "CONNECT_MASTER_KEY")
+FOREIGN = ("SILICON_ACCOUNTS_BACKEND_URL", "SILICON_CONNECT_BACKEND_URL", "CONNECT_APP_SECRET", "CONNECT_TEST_STACK", "CONNECT_DEV_DIR", "CONNECT_DEV_PIDS",
+           "CONNECT_DEV_BASE", "CONNECT_SERVER_BIN", "POSTMARK_SERVER_TOKEN", "DATABASE_URL", "CONNECT_MASTER_KEY")
 
 
 def free_block(size=4):
@@ -179,7 +179,7 @@ class Journey:
     def env(self, role):
         home = str(self.home(role))
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": home, "SILICON_HOME": home, "LANG": "C",
-               "CONNECT_URL": self.backend, "ACCOUNTS_URL": self.accounts}
+               "SILICON_CONNECT_BACKEND_URL": self.backend, "SILICON_ACCOUNTS_BACKEND_URL": self.accounts}
         for key in ("SYSTEMROOT", "TEMP", "TMP"):  # Windows needs these to start processes
             if key in os.environ:
                 env[key] = os.environ[key]
@@ -362,7 +362,7 @@ class Journey:
     def run(self):
         discovery = self.cli("owner", "accounts")
         self.check("Discovery before sign-in names the app and its Silicon Accounts",
-                   discovery["app_id"] == "silicon-connect" and discovery["accounts_url"] == self.accounts)
+                   discovery["app_id"] == "silicon-connect" and discovery["accounts_backend_url"] == self.accounts)
         self.account("owner", "carbon", "owner")
         self.account("silicon", "silicon", "researcher", custodian="owner")
         self.account("stranger", "carbon", "stranger")

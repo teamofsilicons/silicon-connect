@@ -126,7 +126,7 @@ async fn contact_request(
     query: &[(&str, String)],
     body: Option<&Value>,
 ) -> Result<reqwest::Response> {
-    let mut url = url::Url::parse(&app.config.contacts_url).map_err(|_| unavailable())?;
+    let mut url = url::Url::parse(&app.config.contacts_backend_url).map_err(|_| unavailable())?;
     url.path_segments_mut()
         .map_err(|_| unavailable())?
         .pop_if_empty()

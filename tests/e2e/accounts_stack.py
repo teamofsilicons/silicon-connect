@@ -123,7 +123,7 @@ class Run:
 
     def cli_env(self, home):
         return {"PATH": "/usr/bin:/bin", "HOME": str(home), "SILICON_HOME": str(home), "LANG": "C",
-                "CONNECT_URL": self.cfg["backend_url"], "ACCOUNTS_URL": self.cfg["accounts_url"]}
+                "SILICON_CONNECT_BACKEND_URL": self.cfg["backend_url"], "SILICON_ACCOUNTS_BACKEND_URL": self.cfg["accounts_api_url"]}
 
     def mc(self, name, *args, ok=True, stdin=None, raw=False, timeout=180):
         """Run `silicon-connect --json …` in identity `name`'s own home. ok=True/False asserts the exit status."""

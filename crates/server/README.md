@@ -60,8 +60,8 @@ The PostgreSQL test is skipped unless you ask for it; see [tests/e2e](../../test
 
 All settings are environment variables, read once at the start in `state.rs`.
 [docs/development.md](../../docs/development.md#service-settings) lists each one. Only `CONNECT_APP_SECRET` is required.
-`state.rs` has the default addresses of Silicon Accounts, Organizations, Contacts and Ting. How it runs in production is
-in [deploy](../../deploy/README.md).
+The default addresses of Silicon Accounts, Organizations, Contacts and Ting are in `crates/core/src/endpoints.rs`. How it
+runs in production is in [deploy](../../deploy/README.md).
 
 ## Data
 

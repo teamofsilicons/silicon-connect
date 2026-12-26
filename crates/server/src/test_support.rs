@@ -69,6 +69,9 @@ pub struct Stub {
     /// Silicon Connect's user base: members' display names and photos.
     pub users: Mutex<BTreeMap<String, Value>>,
     pub inactive: Mutex<HashSet<String>>,
+    /// What openid-configuration names as the issuer; without one it is not served.
+    pub issuer: Mutex<Option<String>>,
+    pub issuer_reads: AtomicUsize,
     pub jwks_requests: AtomicUsize,
     pub lookups: AtomicUsize,
     pub introspections: AtomicUsize,
@@ -77,6 +80,13 @@ pub struct Stub {
 async fn jwks(State(stub): State<Arc<Stub>>) -> Json<Value> {
     stub.jwks_requests.fetch_add(1, Ordering::SeqCst);
     Json(json!({"keys": *stub.keys.lock().unwrap()}))
+}
+async fn openid_configuration(State(stub): State<Arc<Stub>>) -> Response {
+    stub.issuer_reads.fetch_add(1, Ordering::SeqCst);
+    match &*stub.issuer.lock().unwrap() {
+        Some(issuer) => Json(json!({"issuer":issuer,"authorization_endpoint":format!("{issuer}/authorize"),"token_endpoint":format!("{issuer}/token"),"code_challenge_methods_supported":["S256"],"jwks_uri":"https://unused.example"})).into_response(),
+        None => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
 }
 fn not_found() -> Response {
     (
@@ -180,6 +190,10 @@ pub async fn fixture_with(change: impl FnOnce(&mut Config)) -> Fixture {
     stub.keys.lock().unwrap().push(key.jwk());
     let router = Router::new()
         .route("/.well-known/jwks.json", get(jwks))
+        .route(
+            "/.well-known/openid-configuration",
+            get(openid_configuration),
+        )
         .route("/v1/accounts/by-id/{id}", get(lookup_by_id))
         .route("/v1/accounts/{uuid}", get(lookup))
         .route("/v1/apps/{app}/users/{uuid}", get(user))

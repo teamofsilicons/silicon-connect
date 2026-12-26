@@ -122,6 +122,7 @@ class FakeAccountsTest(unittest.TestCase):
             public.verify(base64.urlsafe_b64decode(signature_b64 + "=" * (-len(signature_b64) % 4)), f"{header_b64}.{payload_b64}".encode())
         claims = self.claims(tokens["access_token"])
         self.assertEqual((claims["sub"], claims["aud"], claims["kind"], claims["iss"]), (silicon["uuid"], "silicon-connect", "silicon", self.origin))
+        self.assertEqual(self.call("/.well-known/openid-configuration")["issuer"], claims["iss"])
         self.assertEqual(tokens["account"]["custodian"]["uuid"], silicon["custodian"]["uuid"])
         used = self.call("/v1/oauth/token", {"grant_type": "slt", "slt": slt, "client_id": "silicon-connect"}, form=True, expected=400)
         self.assertIn("already used", used["error_description"])
