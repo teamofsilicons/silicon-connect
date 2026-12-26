@@ -822,9 +822,10 @@ pub async fn begin(
         other: Map::new(),
     };
     if crate::organizations::is_group(&c.owner_uuid) {
-        attempt
-            .other
-            .insert("work_session".into(), json!(app.work_sessions.retain(a)));
+        attempt.other.insert(
+            "work_session".into(),
+            json!(crate::organizations::retain(app, a)?),
+        );
     }
     let (current, _) = connections::resolve(app, &a.account, &attempt.connection_id, false).await?;
     if current.version != c.version || epoch(app, &current, &account)? != account_epoch {
@@ -935,8 +936,7 @@ pub async fn callback(
     Query(q): Query<OAuthQuery>,
 ) -> Result<Response> {
     let key = hash(&q.state);
-    let lock = app.lock(&format!("oauth:{key}"));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("oauth:{key}")).await?;
     let attempt = app
         .store
         .get::<Attempt>("oauth_attempt", &key)?
@@ -962,8 +962,7 @@ pub async fn callback(
     }
     let account = connections::execution_account(&c, a.uuid()).to_owned();
     let credential_key = connections::credential_key(&c.id, &account);
-    let account_lock = app.lock(&format!("credential:{credential_key}"));
-    let _account_guard = account_lock.lock().await;
+    let _account_guard = app.lock(&format!("credential:{credential_key}")).await?;
     if epoch(&app, &c, &account)? != attempt.account_epoch {
         return Err(Error::new(
             409,
@@ -1114,80 +1113,173 @@ async fn replace_existing_grant(
 fn expired(oauth: &Value) -> bool {
     oauth.get("expires_at").and_then(Value::as_i64).unwrap_or(0) <= now() + 30
 }
+/// A renewal that began longer ago than this did not end properly. Every step of one has a
+/// limit, and together they stay below it.
+const RENEWAL_SECONDS: i64 = 90;
+/// Whether a renewal runs, in any copy. A mark without a time comes from an earlier
+/// version, which nobody waits for.
+fn renewing(oauth: &Value) -> bool {
+    oauth.get("refresh_uncertain") == Some(&Value::Bool(true))
+        && oauth
+            .get("refresh_started_at")
+            .and_then(Value::as_i64)
+            .is_some_and(|at| now() - at < RENEWAL_SECONDS)
+}
 /// Why a saved sign-in works no longer, so that somebody has to sign in again. `None` when
-/// it works or can be renewed. It also names a reason while a renewal runs: only who holds
-/// the credential's lock, or knows that nobody does, can rely on the answer.
+/// it works, can be renewed or is just being renewed.
 pub fn stopped_working(grant: &ProviderGrant) -> Option<&'static str> {
     let oauth = grant.oauth.as_ref().filter(|_| grant.kind == "oauth")?;
     if oauth.get("refresh_uncertain") == Some(&Value::Bool(true)) {
-        return Some(
+        return (!renewing(oauth)).then_some(
             "A previous provider refresh had an uncertain outcome. Reconnect the account.",
         );
     }
     (expired(oauth) && required(oauth, "refresh_token").is_err())
         .then_some("The provider account expired and did not supply a refresh token.")
 }
-pub async fn execution_grant(app: &App, c: &ConnectionRecord, a: &Auth) -> Result<ProviderGrant> {
-    let key = connections::credential_key(&c.id, connections::execution_account(c, a.uuid()));
-    let lock = app.lock(&format!("credential:{key}"));
-    let _guard = lock.lock().await;
-    let mut g = app
-        .store
-        .get::<ProviderGrant>("credential", &key)?
-        .ok_or_else(|| {
-            failure(
-                "provider_authentication_required",
-                "This provider account is not connected.",
-            )
-        })?;
-    if g.kind != "oauth" {
-        return Ok(g);
+fn grant(app: &App, key: &str) -> Result<ProviderGrant> {
+    app.store.get("credential", key)?.ok_or_else(|| {
+        failure(
+            "provider_authentication_required",
+            "This provider account is not connected.",
+        )
+    })
+}
+/// Whether this sign-in can be used as it is. An error when somebody has to sign in again.
+fn usable(grant: &ProviderGrant) -> Result<bool> {
+    if grant.kind != "oauth" {
+        return Ok(true);
     }
-    let mut oauth = g.oauth.clone().ok_or_else(Error::internal)?;
-    if let Some(reason) = stopped_working(&g) {
+    if let Some(reason) = stopped_working(grant) {
         return Err(failure("provider_reconnect_required", reason));
     }
-    if !expired(&oauth) {
-        return Ok(g);
+    let oauth = grant.oauth.as_ref().ok_or_else(Error::internal)?;
+    Ok(!expired(oauth) && !renewing(oauth))
+}
+/// The provider account a call of `a` runs with, renewed when its access token is too old.
+pub async fn execution_grant(app: &App, c: &ConnectionRecord, a: &Auth) -> Result<ProviderGrant> {
+    let key = connections::credential_key(&c.id, connections::execution_account(c, a.uuid()));
+    let saved = grant(app, &key)?;
+    if usable(&saved)? {
+        return Ok(saved);
     }
+    // On its own: a refresh token works once, so a renewal must not stop between asking the
+    // provider and saving the answer because the call that needed it is over.
+    let (app, c, a) = (app.clone(), c.clone(), a.clone());
+    app.tasks
+        .clone()
+        .spawn(async move { renew(&app, &c, &a, &key).await })
+        .await
+        .map_err(|_| Error::internal())?
+}
+/// Renew a sign-in, once in all copies together. Two things see to that: the lock, and the
+/// mark on the record, which only one copy can set and which outlives the lock.
+async fn renew(app: &App, c: &ConnectionRecord, a: &Auth, key: &str) -> Result<ProviderGrant> {
+    let _guard = app.lock(&format!("credential:{key}")).await?;
+    let previous = loop {
+        let saved = grant(app, key)?;
+        if usable(&saved)? {
+            return Ok(saved);
+        }
+        if !saved.oauth.as_ref().is_some_and(renewing) {
+            break saved;
+        }
+        // The copy that renews lost the lock, or stopped. Wait for what it saves.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
+    let mut oauth = previous.oauth.clone().ok_or_else(Error::internal)?;
     let refresh = required(&oauth, "refresh_token")?;
     let token_url = required(&oauth, "token_url")?;
     let oauth_client: Client =
         serde_json::from_value(oauth["client"].clone()).map_err(|_| Error::internal())?;
     let resource = required(&oauth, "resource")?;
-    let previous = g.clone();
+    let mut started = previous.clone();
     oauth["refresh_uncertain"] = json!(true);
-    g.oauth = Some(oauth.clone());
-    replace_existing_grant(app, c, a, &key, &previous, &g).await?;
-    let uncertain = g.clone();
-    let response = oauth_client
-        .token(
-            app,
-            &token_url,
-            &[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", &refresh),
-                ("resource", &resource),
-            ],
+    oauth["refresh_started_at"] = json!(now());
+    started.oauth = Some(oauth.clone());
+    replace_existing_grant(app, c, a, key, &previous, &started).await?;
+
+    let lost = || {
+        failure(
+            "provider_refresh_uncertain",
+            "The provider refresh response was lost. Reconnect this account before another call.",
         )
+    };
+    let answer = async {
+        let form = [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", &*refresh),
+            ("resource", &*resource),
+        ];
+        let response = oauth_client
+            .token(app, &token_url, &form)
+            .await
+            .map_err(|_| lost())?;
+        let tokens = body(response).await?;
+        validate_token(&tokens)?;
+        Ok(tokens)
+    };
+    let answer = tokio::time::timeout(Duration::from_secs(40), answer)
         .await
-        .map_err(|_| {
-            failure(
-                "provider_refresh_uncertain",
-                "The provider refresh response was lost. Reconnect this account before another call.",
-            )
-        })?;
-    let tokens = body(response).await?;
-    validate_token(&tokens)?;
-    g.secret = required(&tokens, "access_token")?;
-    if let Some(token) = tokens.get("refresh_token") {
-        oauth["refresh_token"] = token.clone();
+        .unwrap_or_else(|_| Err(lost()));
+    let mut ended = started.clone();
+    if let Some(oauth) = oauth.as_object_mut() {
+        oauth.remove("refresh_started_at");
     }
-    oauth["expires_at"] = json!(expiry(&tokens, true));
-    oauth["refresh_uncertain"] = json!(false);
-    g.oauth = Some(oauth);
-    replace_existing_grant(app, c, a, &key, &uncertain, &g).await?;
-    Ok(g)
+    if let Ok(tokens) = &answer {
+        ended.secret = required(tokens, "access_token")?;
+        if let Some(token) = tokens.get("refresh_token") {
+            oauth["refresh_token"] = token.clone();
+        }
+        oauth["expires_at"] = json!(expiry(tokens, true));
+        oauth["refresh_uncertain"] = json!(false);
+    }
+    ended.oauth = Some(oauth);
+    let saved = save_renewal(app, key, &started, &ended).await;
+    answer?;
+    if !saved? {
+        return Err(Error::denied());
+    }
+    // The sign-in is safe. Whether this call may still use it is another question.
+    let (current, _) = connections::resolve(app, &a.account, &c.id, false).await?;
+    if current.version != c.version {
+        return Err(Error::denied());
+    }
+    Ok(ended)
+}
+/// Save how a renewal ended, if the record is still the one it started with. The earlier
+/// refresh token is used up, so a database that is away for a moment must not lose the new
+/// one.
+async fn save_renewal(
+    app: &App,
+    key: &str,
+    started: &ProviderGrant,
+    ended: &ProviderGrant,
+) -> Result<bool> {
+    let (before, after) = (serde_json::to_value(started)?, serde_json::to_value(ended)?);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let mut saved = false;
+        let result = app
+            .store
+            .update::<ProviderGrant>("credential", key, |grant| {
+                let current = serde_json::to_value(&*grant).unwrap_or_default();
+                // An attempt whose answer got lost may have saved it already.
+                saved = current == before || current == after;
+                if current == before {
+                    *grant = ended.clone();
+                }
+                current == before
+            });
+        match result {
+            Ok(_) => return Ok(saved),
+            Err(error) if tokio::time::Instant::now() >= deadline => {
+                tracing::error!("A renewed sign-in could not be saved");
+                return Err(error);
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(500)).await,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1249,6 +1341,18 @@ mod tests {
         String,
         tokio::task::JoinHandle<()>,
     ) {
+        fixture_where(|_| {}).await
+    }
+    async fn fixture_where(
+        change: impl FnOnce(&mut crate::state::Config),
+    ) -> (
+        Fixture,
+        Auth,
+        ConnectionRecord,
+        Arc<Provider>,
+        String,
+        tokio::task::JoinHandle<()>,
+    ) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let provider = Arc::new(Provider::default());
@@ -1257,6 +1361,7 @@ mod tests {
         let allowed = origin.clone();
         let f = fixture_with(move |config| {
             config.upstream_origins.insert(allowed);
+            change(config);
         })
         .await;
         f.carbon("Alice", "c:alice");
@@ -1439,6 +1544,113 @@ mod tests {
         assert_eq!(renewal().await.unwrap().unwrap().secret, "account-again");
         server.abort();
     }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "requires CONNECT_TEST_DATABASE_URL pointing to a disposable *_test database"]
+    async fn postgres_copies_renew_a_sign_in_once() {
+        let _alone = crate::copies_tests::alone().await;
+        let (f, a, c, provider, origin, server) =
+            fixture_where(crate::copies_tests::on_postgres).await;
+        let other = App::new((*f.app.config).clone()).unwrap();
+        let key = connections::credential_key(&c.id, a.uuid());
+        let expire = || {
+            let grant = ProviderGrant {
+                connection_id: c.id.clone(),
+                owner_uuid: a.uuid().into(),
+                label: "Alice".into(),
+                kind: "oauth".into(),
+                secret: "expired-token".into(),
+                header_name: None,
+                oauth: Some(
+                    json!({"token_url":format!("{origin}/provider/token"),"client":{"client_id":"fixture"},
+                    "resource":"https://mcp.example/mcp","refresh_token":"works-once","expires_at":0}),
+                ),
+                other: Map::new(),
+            };
+            f.app
+                .store
+                .put(
+                    "credential",
+                    &key,
+                    ENV,
+                    "Alice",
+                    "Alice",
+                    None,
+                    &grant,
+                    None,
+                )
+                .unwrap();
+        };
+        let renewal = |app: &App| {
+            let (app, c, a) = (app.clone(), c.clone(), a.clone());
+            tokio::spawn(async move { execution_grant(&app, &c, &a).await })
+        };
+        let asked = || provider.exchanges.load(Ordering::SeqCst);
+
+        // Both copies need it at the same moment.
+        expire();
+        let both = [renewal(&f.app), renewal(&other)];
+        provider.renewing.notified().await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(asked(), 1);
+        for app in [&f.app, &other] {
+            let status = connections::account_status(app, &c, &a.account).unwrap();
+            assert!(status.connected && !status.sign_in_again);
+        }
+        provider.answer.notify_one();
+        for call in both {
+            assert_eq!(call.await.unwrap().unwrap().secret, "renewed");
+        }
+        assert_eq!(asked(), 1);
+
+        // The call that needed it ends early. The renewal does not, and stopping waits for it.
+        expire();
+        let call = renewal(&f.app);
+        provider.renewing.notified().await;
+        call.abort();
+        f.app.tasks.close();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), f.app.tasks.wait())
+                .await
+                .is_err()
+        );
+        provider.answer.notify_one();
+        f.app.tasks.wait().await;
+        assert_eq!(grant(&other, &key).unwrap().secret, "renewed");
+        assert_eq!(asked(), 2);
+
+        // Its copy loses every database connection, and with them the lock, meanwhile.
+        expire();
+        let first = renewal(&f.app);
+        provider.renewing.notified().await;
+        crate::copies_tests::cut_connections();
+        let second = renewal(&other);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(asked(), 3);
+        provider.answer.notify_one();
+        for call in [first, second] {
+            assert_eq!(call.await.unwrap().unwrap().secret, "renewed");
+        }
+        assert_eq!(asked(), 3);
+        server.abort();
+    }
+    #[test]
+    fn a_renewal_that_never_ended_and_one_of_an_earlier_version_need_a_new_sign_in() {
+        let with = |oauth: Value| ProviderGrant {
+            kind: "oauth".into(),
+            oauth: Some(oauth),
+            ..serde_json::from_value(json!({"connection_id":"c","label":"","kind":"","secret":""}))
+                .unwrap()
+        };
+        let mark = |at: Value| {
+            with(
+                json!({"expires_at":0,"refresh_token":"r","refresh_uncertain":true,"refresh_started_at":at}),
+            )
+        };
+        assert!(stopped_working(&mark(json!(now()))).is_none());
+        assert!(!usable(&mark(json!(now()))).unwrap());
+        assert!(stopped_working(&mark(json!(now() - RENEWAL_SECONDS))).is_some());
+        assert!(stopped_working(&mark(Value::Null)).is_some());
+    }
     #[tokio::test]
     async fn a_confidential_client_proves_itself_the_way_the_provider_reads_it() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1578,17 +1790,16 @@ mod tests {
             fingerprint: "call".into(),
             ..Default::default()
         };
-        crate::execution::save(&app, &call).unwrap();
-        let cancellation = tokio_util::sync::CancellationToken::new();
-        app.active
-            .lock()
-            .unwrap()
-            .insert("call".into(), cancellation.clone());
+        crate::calls::save(&app, &call).unwrap();
         callback(State(app.clone()), new_headers, Query(new))
             .await
             .unwrap();
         assert_eq!(epoch(&app, &c, a.uuid()).unwrap(), 1);
-        assert!(cancellation.is_cancelled());
+        assert!(
+            crate::calls::over(&app, "call", Duration::ZERO)
+                .await
+                .unwrap()
+        );
         let cancelled = app
             .store
             .get::<CallRecord>("call", "call")
@@ -1653,8 +1864,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        let credential_lock = app.lock(&format!("credential:{key}"));
-        let guard = credential_lock.lock().await;
+        let guard = app.lock(&format!("credential:{key}")).await.unwrap();
         let task_app = app.clone();
         let task_c = c.clone();
         let task_a = a.clone();

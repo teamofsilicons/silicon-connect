@@ -408,8 +408,7 @@ pub async fn connect(
         }
     };
     let owner = input.owner.clone().unwrap_or_else(|| a.uuid().into());
-    let lock = app.lock(&format!("service:{owner}"));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("service:{owner}")).await?;
     let mine = connections_of(&app, &owner, &slug)?;
     let chosen = mine.first().filter(|_| !input.another).cloned();
     let (c, access, fresh) = match chosen {
@@ -572,8 +571,7 @@ pub async fn want(
     Live(a): Live,
     Json(input): Json<ServiceRequestInput>,
 ) -> Result<Json<Value>> {
-    let lock = app.lock("services");
-    let _guard = lock.lock().await;
+    let _guard = app.lock("services").await?;
     let mut waits = waits_for(&app, Some(&a))?;
     let name = input.name.as_deref().unwrap_or_default().trim().to_owned();
     let note = directory::message(&input.note)?;
@@ -790,8 +788,7 @@ pub async fn save_app(
             "Enter the client ID and secret as the provider shows them.",
         ));
     }
-    let lock = app.lock("services");
-    let _guard = lock.lock().await;
+    let _guard = app.lock("services").await?;
     let previous = app.store.get::<OAuthApp>("oauth_app", &issuer)?;
     let record = OAuthApp {
         client_secret: secret.or(previous
@@ -916,8 +913,7 @@ pub async fn save_service(
     admin(&app, &a)?;
     def.slug.clone_from(&slug);
     validate(&def)?;
-    let lock = app.lock("services");
-    let _guard = lock.lock().await;
+    let _guard = app.lock("services").await?;
     let previous = app.store.get::<ServiceRecord>("service", &slug)?;
     let live = match (&previous, find(&app, &slug)?) {
         (Some(record), _) if record.live.is_some() => record.live,
@@ -963,8 +959,7 @@ pub async fn answer(
 ) -> Result<Json<Value>> {
     admin(&app, &a)?;
     let note = directory::message(&input.note)?;
-    let lock = app.lock("services");
-    let _guard = lock.lock().await;
+    let _guard = app.lock("services").await?;
     let offer = find(&app, &slug)?.ok_or_else(|| unknown(&slug))?;
     if input.add && offer.def.url.is_none() {
         return Err(Error::new(

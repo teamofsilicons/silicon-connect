@@ -1,16 +1,114 @@
-//! The store's deliberately small SQL boundary: SQLite, as in production, or
-//! PostgreSQL rows in a private schema.
-//! A dedicated worker owns the PostgreSQL connection, so callers may be inside
-//! a Tokio runtime. There is no cache, shadow SQLite database, or async writeback.
+//! The store's deliberately small SQL boundary: SQLite, or PostgreSQL in a private schema.
+//! Each PostgreSQL connection belongs to a thread of its own, so callers may be inside a
+//! Tokio runtime. There is no cache, shadow SQLite database or async writeback.
+use postgres_native_tls::MakeTlsConnector;
 use rusqlite::{
     Result, ToSql,
     types::{FromSql, ToSqlOutput, Value, ValueRef},
 };
-use std::{cell::Cell, ops::Deref, path::Path, sync::mpsc};
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    marker::PhantomData,
+    ops::{Deref, DerefMut},
+    path::Path,
+    sync::{Condvar, Mutex, mpsc},
+    time::Duration,
+};
+
+/// Settings of every session. A copy that disappears gives up its locks and its open
+/// transaction within half a minute, also when its computer vanished without a word.
+pub(crate) const SESSION: &str = "SET statement_timeout='30s'; SET idle_in_transaction_session_timeout='15s'; SET tcp_keepalives_idle=15; SET tcp_keepalives_interval=5; SET tcp_keepalives_count=3; SET search_path=connect,pg_catalog;";
+/// Every transaction that writes starts like this, in every copy. So they run one after
+/// the other, exactly as with SQLite's single writer: what one read is still true when it
+/// writes, also for a record that does not exist yet.
+const WRITE: &str = "BEGIN; SELECT pg_advisory_xact_lock(1929374771, 1296257092)";
+/// How long somebody waits for a free connection before the request fails.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The connections of this copy to its database: one for SQLite.
+pub struct Pool {
+    idle: Mutex<Vec<Connection>>,
+    returned: Condvar,
+}
+/// A connection somebody uses. It cannot be kept across an `await` (it must stay on its
+/// thread), and nobody gets a second one while they have one: that could stop a whole copy.
+pub struct Lease<'a> {
+    connection: Option<Connection>,
+    pool: &'a Pool,
+    stays_on_its_thread: PhantomData<*const ()>,
+}
+thread_local!(static HAS_ONE: Cell<bool> = const { Cell::new(false) });
+impl Pool {
+    pub fn new(connections: Vec<Connection>) -> Self {
+        Self {
+            idle: Mutex::new(connections),
+            returned: Condvar::new(),
+        }
+    }
+    pub fn lock(&self) -> Result<Lease<'_>> {
+        if HAS_ONE.get() {
+            tracing::error!("A second database connection was wanted while holding one");
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let free = || self.idle.lock().unwrap_or_else(|e| e.into_inner());
+        let mut connection = free().pop();
+        if connection.is_none() {
+            connection = waiting(|| {
+                let (mut idle, _) = self
+                    .returned
+                    .wait_timeout_while(free(), PATIENCE, |idle| idle.is_empty())
+                    .unwrap_or_else(|e| e.into_inner());
+                idle.pop()
+            });
+        }
+        if connection.is_none() {
+            tracing::error!("No database connection became free in time");
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        HAS_ONE.set(true);
+        Ok(Lease {
+            connection,
+            pool: self,
+            stays_on_its_thread: PhantomData,
+        })
+    }
+}
+impl Deref for Lease<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        self.connection.as_ref().expect("held until dropped")
+    }
+}
+impl DerefMut for Lease<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.connection.as_mut().expect("held until dropped")
+    }
+}
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        HAS_ONE.set(false);
+        let mut idle = self.pool.idle.lock().unwrap_or_else(|e| e.into_inner());
+        idle.extend(self.connection.take());
+        self.pool.returned.notify_one();
+    }
+}
+/// Run something that waits. The other work of a runtime's thread moves on meanwhile.
+fn waiting<T>(f: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current() {
+        Ok(runtime) if runtime.runtime_flavor() == RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(f)
+        }
+        _ => f(),
+    }
+}
 
 pub struct Connection {
     backend: Backend,
     transaction: Cell<bool>,
+    /// A statement of the open transaction failed, so it must not be committed.
+    failed: Cell<bool>,
 }
 enum Backend {
     Sqlite(rusqlite::Connection),
@@ -30,8 +128,11 @@ impl Drop for Worker {
 }
 struct Request {
     sql: String,
-    values: Vec<Value>,
-    batch: bool,
+    /// `None`: several statements without values.
+    values: Option<Vec<Value>>,
+    /// Whether a new session will do. Never inside a transaction: the rest of one must
+    /// not run on its own after the session with its beginning was lost.
+    any_session: bool,
     reply: mpsc::Sender<Result<Reply>>,
 }
 struct Reply {
@@ -89,82 +190,150 @@ impl Parameters for Vec<Value> {
 macro_rules! parameter_array { ($($n:literal),*) => { $(impl<T: ToSql> Parameters for [T; $n] { fn values(self) -> Result<Vec<Value>> { self.iter().map(|v| owned(v)).collect() } })* }; }
 parameter_array!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
 
-/// Opens one PostgreSQL connection by this service's rules: plain text only to this
-/// machine, and everywhere else TLS with the server's certificate and name checked,
-/// even when the address asks for less. The error never repeats the address.
-pub fn postgres_client(url: &str) -> Result<postgres::Client> {
-    let invalid = || rusqlite::Error::InvalidQuery;
-    let mut config: postgres::Config = url.parse().map_err(|_| invalid())?;
-    config.connect_timeout(std::time::Duration::from_secs(10));
-    let mut loopback = !config.get_hosts().is_empty();
+/// How this service opens a PostgreSQL connection: plain text only to this machine, and
+/// everywhere else TLS with the server's certificate and name checked, even when the
+/// address asks for less. `DATABASE_CA_FILE` names a file with the database's own
+/// certificate authority. No error repeats the address.
+pub(crate) fn postgres_settings(url: &str) -> Result<(tokio_postgres::Config, MakeTlsConnector)> {
+    use tokio_postgres::config::{Host, SslMode};
+    let invalid = |problem: &str| {
+        tracing::error!(problem, "The database cannot be reached");
+        rusqlite::Error::InvalidQuery
+    };
+    let mut config: tokio_postgres::Config = url
+        .parse()
+        .map_err(|_| invalid("DATABASE_URL is not a PostgreSQL address"))?;
+    let mut loopback = true;
     for host in config.get_hosts() {
-        let postgres::config::Host::Tcp(host) = host else {
-            return Err(invalid());
+        let Host::Tcp(host) = host else {
+            return Err(invalid("DATABASE_URL must name a host"));
         };
         loopback &= host
             .parse::<std::net::IpAddr>()
             .is_ok_and(|a| a.is_loopback());
     }
     if config.get_hosts().is_empty() {
-        return Err(invalid());
+        return Err(invalid("DATABASE_URL must name a host"));
     }
-    if loopback {
-        return config.connect(postgres::NoTls).map_err(pg_error);
-    }
-    config.ssl_mode(postgres::config::SslMode::Require);
-    let connector = native_tls::TlsConnector::new().map_err(|_| invalid())?;
     config
-        .connect(postgres_native_tls::MakeTlsConnector::new(connector))
-        .map_err(pg_error)
+        .connect_timeout(Duration::from_secs(5))
+        .keepalives_idle(Duration::from_secs(15))
+        .keepalives_interval(Duration::from_secs(5))
+        .tcp_user_timeout(Duration::from_secs(20))
+        .ssl_mode(if loopback {
+            SslMode::Disable
+        } else {
+            SslMode::Require
+        });
+    let mut tls = native_tls::TlsConnector::builder();
+    if let Some(file) = std::env::var_os("DATABASE_CA_FILE").filter(|file| !file.is_empty()) {
+        let unusable = "DATABASE_CA_FILE is not a readable PEM file with certificates";
+        let pem = std::fs::read(file).map_err(|_| invalid(unusable))?;
+        for authority in
+            native_tls::Certificate::stack_from_pem(&pem).map_err(|_| invalid(unusable))?
+        {
+            tls.add_root_certificate(authority);
+        }
+    }
+    let tls = tls.build().map_err(|_| invalid("TLS is not available"))?;
+    Ok((config, MakeTlsConnector::new(tls)))
+}
+/// Opens one PostgreSQL connection by the rules above.
+pub fn postgres_client(url: &str) -> Result<postgres::Client> {
+    let (config, tls) = postgres_settings(url)?;
+    postgres::Config::from(config)
+        .connect(tls)
+        .map_err(|e| failure(e, "connect", None).error)
+}
+
+/// One session, with the statements it has prepared.
+struct Session {
+    client: postgres::Client,
+    prepared: HashMap<String, postgres::Statement>,
+}
+struct Failure {
+    error: rusqlite::Error,
+    /// The session is gone, not only the statement.
+    lost: bool,
+}
+impl Session {
+    fn open(url: &str) -> Result<Self> {
+        let mut client = postgres_client(url)?;
+        client
+            .batch_execute(SESSION)
+            .map_err(|e| failure(e, "connect", None).error)?;
+        Ok(Self {
+            client,
+            prepared: HashMap::new(),
+        })
+    }
+}
+/// Answer requests until the pool is dropped. A lost session is replaced by a new one.
+fn work(url: &str, requests: mpsc::Receiver<Request>) {
+    let mut session: Option<Session> = None;
+    for request in requests {
+        let Request {
+            sql,
+            values,
+            any_session,
+            reply,
+        } = request;
+        // Reading, or beginning, can simply be done again.
+        let mut again = any_session && (sql.starts_with("SELECT") || sql.starts_with("BEGIN"));
+        let result = loop {
+            if session.as_ref().is_none_or(|s| s.client.is_closed()) {
+                session = None;
+                if !any_session {
+                    break Err(rusqlite::Error::InvalidQuery);
+                }
+                match Session::open(url) {
+                    Ok(new) => session = Some(new),
+                    Err(error) => break Err(error),
+                }
+            }
+            let current = session.as_mut().expect("opened above");
+            match current.run(&sql, values.as_deref()) {
+                Ok(reply) => break Ok(reply),
+                Err(failure) => {
+                    if failure.lost {
+                        session = None;
+                        if std::mem::take(&mut again) {
+                            continue;
+                        }
+                    }
+                    break Err(failure.error);
+                }
+            }
+        };
+        let _ = reply.send(result);
+    }
 }
 
 impl Connection {
-    pub fn open(path: &Path) -> Result<Self> {
-        Ok(Self {
-            backend: Backend::Sqlite(rusqlite::Connection::open(path)?),
+    fn new(backend: Backend) -> Self {
+        Self {
+            backend,
             transaction: Cell::new(false),
-        })
+            failed: Cell::new(false),
+        }
     }
+    pub fn open(path: &Path) -> Result<Self> {
+        Ok(Self::new(Backend::Sqlite(rusqlite::Connection::open(
+            path,
+        )?)))
+    }
+    /// Connects when it is first used.
     pub fn postgres(url: &str) -> Result<Self> {
         let url = url.to_owned();
         let (sender, receiver) = mpsc::channel::<Request>();
-        let (ready_tx, ready_rx) = mpsc::channel();
-        let thread = std::thread::Builder::new().name("connect-postgres".into()).spawn(move || {
-            let mut client = match postgres_client(&url) {
-                Ok(c) => c,
-                Err(e) => { let _ = ready_tx.send(Err(e)); return; }
-            };
-            let ready = (|| {
-                // Silicon Connect coordinates dispatch and families in one process. A
-                // second writer must fail before loading any application data.
-                let locked: bool = client.query_one("SELECT pg_try_advisory_lock(1929374771, 1296257091)", &[]).map_err(pg_error)?.get(0);
-                if !locked { return Err(rusqlite::Error::InvalidQuery); }
-                client.batch_execute("SET statement_timeout='30s'; SET idle_in_transaction_session_timeout='120s'; CREATE SCHEMA IF NOT EXISTS connect; REVOKE ALL ON SCHEMA connect FROM PUBLIC; SET search_path=connect,pg_catalog;").map_err(pg_error)?;
-                Ok(())
-            })();
-            if ready_tx.send(ready).is_err() { return; }
-            while let Ok(request) = receiver.recv() {
-                let result = if request.batch {
-                    client.batch_execute(&request.sql).map(|_| Reply { rows: vec![], changed: 0 }).map_err(pg_error)
-                } else { pg_query(&mut client, &request.sql, request.values) };
-                let _ = request.reply.send(result);
-            }
-        }).map_err(|_| rusqlite::Error::InvalidQuery)?;
-        if let Err(error) = ready_rx
-            .recv()
-            .unwrap_or(Err(rusqlite::Error::InvalidQuery))
-        {
-            drop(sender);
-            let _ = thread.join();
-            return Err(error);
-        }
-        Ok(Self {
-            backend: Backend::Postgres(Worker {
-                sender: Some(sender),
-                thread: Some(thread),
-            }),
-            transaction: Cell::new(false),
-        })
+        let thread = std::thread::Builder::new()
+            .name("connect-postgres".into())
+            .spawn(move || work(&url, receiver))
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        Ok(Self::new(Backend::Postgres(Worker {
+            sender: Some(sender),
+            thread: Some(thread),
+        })))
     }
     pub fn is_postgres(&self) -> bool {
         matches!(self.backend, Backend::Postgres(_))
@@ -175,31 +344,30 @@ impl Connection {
         }
         Ok(())
     }
-    fn send(&self, sql: String, values: Vec<Value>, batch: bool) -> Result<Reply> {
-        let Backend::Postgres(sender) = &self.backend else {
+    fn send(&self, sql: String, values: Option<Vec<Value>>, any_session: bool) -> Result<Reply> {
+        let Backend::Postgres(worker) = &self.backend else {
             return Err(rusqlite::Error::InvalidQuery);
         };
         let (reply, result) = mpsc::channel();
-        sender
+        worker
             .sender
             .as_ref()
             .ok_or(rusqlite::Error::InvalidQuery)?
             .send(Request {
                 sql,
                 values,
-                batch,
+                any_session,
                 reply,
             })
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
-        result.recv().map_err(|_| rusqlite::Error::InvalidQuery)?
+        waiting(|| result.recv()).map_err(|_| rusqlite::Error::InvalidQuery)?
     }
     pub fn execute_batch(&self, sql: &str) -> Result<()> {
         match &self.backend {
             Backend::Sqlite(db) => db.execute_batch(sql),
-            Backend::Postgres(_) => {
-                self.send(sql.into(), vec![], true)?;
-                Ok(())
-            }
+            Backend::Postgres(_) => self
+                .send(sql.into(), None, !self.transaction.get())
+                .map(|_| ()),
         }
     }
     fn query(&self, sql: &str, values: Vec<Value>) -> Result<Reply> {
@@ -222,24 +390,34 @@ impl Connection {
                     .collect::<Result<_>>()?;
                 Ok(Reply { rows, changed: 0 })
             }
-            Backend::Postgres(_) => self.send(translate(sql), values, false),
+            Backend::Postgres(_) => {
+                let result = self.send(translate(sql), Some(values), !self.transaction.get());
+                self.failed.set(self.failed.get() || result.is_err());
+                result
+            }
         }
     }
+    /// Write. Outside a transaction it is one of its own.
     pub fn execute<P: Parameters>(&self, sql: &str, params: P) -> Result<usize> {
-        // SQLite permits handling a constraint violation and continuing a
-        // transaction. Match that exact behavior with a Postgres savepoint.
-        let savepoint = self.is_postgres() && self.transaction.get();
-        if savepoint {
-            self.execute_batch("SAVEPOINT connect_statement")?;
+        if self.transaction.get() || !self.is_postgres() {
+            return self.execute_alone(sql, params);
         }
-        let result = self.query(sql, params.values()?).map(|r| r.changed);
-        if savepoint {
-            if result.is_err() {
-                self.execute_batch("ROLLBACK TO SAVEPOINT connect_statement")?;
-            }
-            self.execute_batch("RELEASE SAVEPOINT connect_statement")?;
+        let tx = self.begin(WRITE)?;
+        let changed = tx.execute_alone(sql, params)?;
+        tx.commit()?;
+        Ok(changed)
+    }
+    /// Write with one statement that is right whatever other copies write at the same
+    /// time, so it does not wait for them.
+    pub fn execute_alone<P: Parameters>(&self, sql: &str, params: P) -> Result<usize> {
+        self.query(sql, params.values()?).map(|r| r.changed)
+    }
+    /// Tell every copy something, when the open transaction commits. SQLite has one copy.
+    pub fn notify(&self, topic: &str) -> Result<()> {
+        if self.is_postgres() {
+            self.query("SELECT pg_notify('connect',?)", [topic].values()?)?;
         }
-        result
+        Ok(())
     }
     pub fn query_row<P: Parameters, T>(
         &self,
@@ -263,20 +441,27 @@ impl Connection {
         &mut self,
         behavior: rusqlite::TransactionBehavior,
     ) -> Result<Transaction<'_>> {
-        if self.transaction.get() {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
-        let begin = if self.is_postgres() {
-            "BEGIN"
+        self.begin(if self.is_postgres() {
+            WRITE
         } else {
             match behavior {
                 rusqlite::TransactionBehavior::Deferred => "BEGIN DEFERRED",
                 rusqlite::TransactionBehavior::Exclusive => "BEGIN EXCLUSIVE",
                 _ => "BEGIN IMMEDIATE",
             }
-        };
-        self.execute_batch(begin)?;
+        })
+    }
+    fn begin(&self, sql: &str) -> Result<Transaction<'_>> {
+        if self.transaction.get() {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        if let Err(error) = self.execute_batch(sql) {
+            // It may have begun and only waited too long for its turn.
+            let _ = self.send("ROLLBACK".into(), None, false);
+            return Err(error);
+        }
         self.transaction.set(true);
+        self.failed.set(false);
         Ok(Transaction {
             db: self,
             committed: false,
@@ -315,6 +500,10 @@ impl Deref for Transaction<'_> {
 }
 impl Transaction<'_> {
     pub fn commit(mut self) -> Result<()> {
+        // PostgreSQL would answer COMMIT by silently undoing everything.
+        if self.db.failed.get() {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         self.db.execute_batch("COMMIT")?;
         self.committed = true;
         self.db.transaction.set(false);
@@ -330,33 +519,35 @@ impl Drop for Transaction<'_> {
     }
 }
 
-fn pg_error(error: postgres::Error) -> rusqlite::Error {
-    pg_error_at(error, "connection-or-schema", None)
-}
-fn pg_error_at(error: postgres::Error, phase: &str, sql: Option<&str>) -> rusqlite::Error {
+fn failure(error: postgres::Error, phase: &str, sql: Option<&str>) -> Failure {
     use sha2::Digest;
     let fingerprint = sql.map(|s| hex::encode(sha2::Sha256::digest(s.as_bytes())));
+    let code = error.code().map(|c| c.code());
     tracing::error!(
         phase,
-        sqlstate = error.code().map(|c| c.code()).unwrap_or("none"),
+        sqlstate = code.unwrap_or("none"),
         connection_closed = error.is_closed(),
         sql_sha256 = fingerprint.as_deref().unwrap_or("none"),
         "PostgreSQL operation failed"
     );
     // PostgreSQL detail may contain a conflicting record or private query value.
     // Do not propagate its text into the application's storage error log.
-    if error.code().is_some_and(|c| c.code().starts_with("23")) {
-        rusqlite::Error::SqliteFailure(
-            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT),
-            None,
-        )
-    } else {
-        rusqlite::Error::InvalidQuery
+    Failure {
+        error: if code.is_some_and(|c| c.starts_with("23")) {
+            rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT),
+                None,
+            )
+        } else {
+            rusqlite::Error::InvalidQuery
+        },
+        // No code: the connection itself failed. 57P: the database stops or ended it.
+        lost: code.is_none_or(|c| c.starts_with("57P")),
     }
 }
 #[derive(Debug)]
-struct PgValue(Value);
-impl postgres::types::ToSql for PgValue {
+struct PgValue<'a>(&'a Value);
+impl postgres::types::ToSql for PgValue<'_> {
     fn to_sql(
         &self,
         ty: &postgres::types::Type,
@@ -364,7 +555,7 @@ impl postgres::types::ToSql for PgValue {
     ) -> std::result::Result<postgres::types::IsNull, Box<dyn std::error::Error + Sync + Send>>
     {
         use postgres::types::{IsNull, Type};
-        match &self.0 {
+        match self.0 {
             Value::Null => Ok(IsNull::Yes),
             Value::Text(v) => postgres::types::ToSql::to_sql(v, ty, out),
             Value::Blob(v) => postgres::types::ToSql::to_sql(v, ty, out),
@@ -382,60 +573,81 @@ impl postgres::types::ToSql for PgValue {
     }
     postgres::types::to_sql_checked!();
 }
-fn pg_query(client: &mut postgres::Client, sql: &str, values: Vec<Value>) -> Result<Reply> {
-    let statement = client
-        .prepare(sql)
-        .map_err(|e| pg_error_at(e, "prepare", Some(sql)))?;
-    let values: Vec<_> = values.into_iter().map(PgValue).collect();
-    let params: Vec<&(dyn postgres::types::ToSql + Sync)> = values.iter().map(|v| v as _).collect();
-    if statement.columns().is_empty() {
-        return Ok(Reply {
-            rows: vec![],
-            changed: client
-                .execute(&statement, &params)
-                .map_err(|e| pg_error_at(e, "execute", Some(sql)))? as usize,
+impl Session {
+    fn run(&mut self, sql: &str, values: Option<&[Value]>) -> std::result::Result<Reply, Failure> {
+        let Some(values) = values else {
+            self.client
+                .batch_execute(sql)
+                .map_err(|e| failure(e, "batch", None))?;
+            return Ok(Reply {
+                rows: vec![],
+                changed: 0,
+            });
+        };
+        if !self.prepared.contains_key(sql) {
+            let statement = self
+                .client
+                .prepare(sql)
+                .map_err(|e| failure(e, "prepare", Some(sql)))?;
+            self.prepared.insert(sql.into(), statement);
+        }
+        let statement = &self.prepared[sql];
+        let values: Vec<_> = values.iter().map(PgValue).collect();
+        let params: Vec<&(dyn postgres::types::ToSql + Sync)> =
+            values.iter().map(|v| v as _).collect();
+        if statement.columns().is_empty() {
+            let changed = self
+                .client
+                .execute(statement, &params)
+                .map_err(|e| failure(e, "execute", Some(sql)))? as usize;
+            return Ok(Reply {
+                rows: vec![],
+                changed,
+            });
+        }
+        let rows = self
+            .client
+            .query(statement, &params)
+            .map_err(|e| failure(e, "query", Some(sql)))?
+            .iter()
+            .map(|row| decode(row).map_err(|e| failure(e, "decode", Some(sql))))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(Reply { rows, changed: 0 })
+    }
+}
+fn decode(row: &postgres::Row) -> std::result::Result<Row, postgres::Error> {
+    use postgres::types::Type;
+    let mut values = Vec::with_capacity(row.len());
+    for (i, column) in row.columns().iter().enumerate() {
+        macro_rules! read {
+            ($t:ty, $map:expr) => {
+                row.try_get::<_, Option<$t>>(i)?.map_or(Value::Null, $map)
+            };
+        }
+        values.push(match *column.type_() {
+            Type::INT8 => read!(i64, Value::Integer),
+            Type::INT4 => read!(i32, |v| Value::Integer(v.into())),
+            Type::INT2 => read!(i16, |v| Value::Integer(v.into())),
+            Type::BOOL => read!(bool, |v| Value::Integer(i64::from(v))),
+            Type::BYTEA => read!(Vec<u8>, Value::Blob),
+            Type::FLOAT8 => read!(f64, Value::Real),
+            Type::VOID => Value::Null,
+            _ => read!(String, Value::Text),
         });
     }
-    let rows = client
-        .query(&statement, &params)
-        .map_err(|e| pg_error_at(e, "query", Some(sql)))?
-        .into_iter()
-        .map(|row| {
-            let values = row
-                .columns()
-                .iter()
-                .enumerate()
-                .map(|(i, c)| {
-                    use postgres::types::Type;
-                    macro_rules! read {
-                        ($t:ty, $map:expr) => {
-                            row.try_get::<_, Option<$t>>(i)
-                                .map(|v| v.map($map).unwrap_or(Value::Null))
-                                .map_err(|e| pg_error_at(e, "decode", Some(sql)))
-                        };
-                    }
-                    match *c.type_() {
-                        Type::INT8 => read!(i64, Value::Integer),
-                        Type::INT4 => read!(i32, |v| Value::Integer(v.into())),
-                        Type::INT2 => read!(i16, |v| Value::Integer(v.into())),
-                        Type::BOOL => read!(bool, |v| Value::Integer(i64::from(v))),
-                        Type::BYTEA => read!(Vec<u8>, Value::Blob),
-                        Type::FLOAT8 => read!(f64, Value::Real),
-                        _ => read!(String, Value::Text),
-                    }
-                })
-                .collect::<Result<Vec<_>>>()?;
-            Ok(Row { values })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    Ok(Reply { rows, changed: 0 })
+    Ok(Row { values })
 }
 
 /// Translate only the store's small SQL dialect, preserving quoted strings and
 /// repeated numbered bindings. No user SQL reaches this adapter.
 fn translate(sql: &str) -> String {
     let ignore = sql.starts_with("INSERT OR IGNORE INTO ");
-    let sql = sql.replacen("INSERT OR IGNORE INTO ", "INSERT INTO ", 1);
+    let sql = sql
+        .replacen("INSERT OR IGNORE INTO ", "INSERT INTO ", 1)
+        .replace(
+            "unixepoch()",
+            "CAST(EXTRACT(EPOCH FROM clock_timestamp()) AS BIGINT)",
+        );
     let mut result = String::new();
     let mut chars = sql.chars().peekable();
     let mut quote = false;

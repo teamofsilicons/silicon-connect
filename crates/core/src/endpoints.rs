@@ -32,3 +32,35 @@ pub fn saved_as(backend: &str) -> &str {
         backend
     }
 }
+
+/// Where photo links of Silicon Accounts began when they were saved. The photos are at the
+/// same path of its backend now. Saved links stay as they are and are translated when they
+/// are shown.
+pub const SAVED_ACCOUNTS_PHOTOS: &str = "https://accounts.teamofsilicons.com/v1/photos/";
+
+/// The link that shows the photo a saved link names.
+pub fn photo(saved: &str) -> String {
+    match saved.strip_prefix(SAVED_ACCOUNTS_PHOTOS) {
+        Some(photo) => format!("{ACCOUNTS_BACKEND}/v1/photos/{photo}"),
+        None => saved.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_saved_photo_link_is_shown_at_its_present_address() {
+        assert_eq!(
+            photo("https://accounts.teamofsilicons.com/v1/photos/a1?size=80"),
+            "https://backend.accounts.teamofsilicons.com/v1/photos/a1?size=80"
+        );
+        for same in [
+            "https://backend.accounts.teamofsilicons.com/v1/photos/a1",
+            "https://accounts.example/v1/photos/a1",
+            "https://accounts.teamofsilicons.com/other/a1",
+        ] {
+            assert_eq!(photo(same), same);
+        }
+    }
+}

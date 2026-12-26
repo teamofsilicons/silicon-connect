@@ -70,8 +70,9 @@ pub async fn receive(
             "Point this app's webhook only at its own endpoint.",
         ));
     }
-    let lock = app.lock(&format!("accounts-webhook:{}", event.event_id));
-    let _guard = lock.lock().await;
+    let _guard = app
+        .lock(&format!("accounts-webhook:{}", event.event_id))
+        .await?;
     if app.store.webhook_handled(&event.event_id)? {
         return Ok(Json(json!({"received": true, "duplicate": true})));
     }
@@ -99,8 +100,7 @@ async fn handle(app: &App, event: &WebhookEvent, at_ms: i64) -> Result<()> {
                 row.synced_at_ms = at_ms;
                 Some(row)
             })?;
-            app.accounts.forget_resolution(&data.old_id);
-            app.accounts.forget_resolution(&data.new_id);
+            app.accounts.forget_resolutions()?;
             tracing::info!(event = %event.event_id, "Applied an account id change");
         }
         WebhookPayload::AccountUpdated(data) => {
