@@ -106,7 +106,7 @@ impl std::fmt::Debug for Config {
 pub fn checked_url(name: &str, value: &str, purpose: &str) -> std::result::Result<String, String> {
     let invalid = || {
         format!(
-            "{name} must be {purpose} over https (http is allowed only for localhost and loopback addresses), without credentials, a query or a fragment; got `{value}`."
+            "{name} must be {purpose} over https (http is allowed only for localhost and loopback addresses), without credentials, a query or a fragment."
         )
     };
     let url = url::Url::parse(value.trim()).map_err(|_| invalid())?;
@@ -209,9 +209,7 @@ impl Config {
                 .ok()
                 .is_none_or(|url| !matches!(url.scheme(), "http" | "https"))
             {
-                return Err(format!(
-                    "{name} must be an absolute http(s) URL; got `{value}`."
-                ));
+                return Err(format!("{name} must be an absolute http(s) URL."));
             }
         }
         let mut warnings = Vec::new();
