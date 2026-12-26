@@ -413,14 +413,22 @@ fn registration_metadata(app: &App) -> Result<Value> {
         json!({"client_name":"Silicon Connect","redirect_uris":[redirect],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none","application_type":if local {"native"} else {"web"}}),
     )
 }
-pub async fn client_metadata(State(app): State<App>) -> Result<Json<Value>> {
+pub async fn client_metadata(State(app): State<App>) -> Result<impl IntoResponse> {
     let (url, client_id, _) = public_endpoints(&app)?;
     if url.scheme() != "https" {
         return Err(Error::missing());
     }
     let mut metadata = registration_metadata(&app)?;
     metadata["client_id"] = json!(client_id);
-    Ok(Json(metadata))
+    // Consent pages show these. The website draws its icon at /icon (web/app/icon.tsx).
+    let web = app.config.web_url.trim_end_matches('/');
+    metadata["client_uri"] = json!(web);
+    metadata["logo_uri"] = json!(format!("{web}/icon"));
+    // Providers keep a copy of this document, and WorkOS verifies only one that may be kept.
+    Ok((
+        [(header::CACHE_CONTROL, "public, max-age=3600")],
+        Json(metadata),
+    ))
 }
 fn issuer_url(issuer: &str) -> Result<url::Url> {
     let url = url::Url::parse(issuer).map_err(|_| {
@@ -1975,6 +1983,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "public, max-age=3600"
+        );
         let data = axum::body::to_bytes(response.into_body(), 5120)
             .await
             .unwrap();
@@ -1988,6 +2000,8 @@ mod tests {
             json!(["https://configured.connect.example/oauth/callback"])
         );
         assert_eq!(json["token_endpoint_auth_method"], "none");
+        assert_eq!(json["client_uri"], "http://127.0.0.1:4240");
+        assert_eq!(json["logo_uri"], "http://127.0.0.1:4240/icon");
         assert!(json.get("client_secret").is_none());
         server.abort();
         provider_server.abort();
