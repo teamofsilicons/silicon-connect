@@ -365,9 +365,11 @@ impl Connection {
     pub fn execute_batch(&self, sql: &str) -> Result<()> {
         match &self.backend {
             Backend::Sqlite(db) => db.execute_batch(sql),
-            Backend::Postgres(_) => self
-                .send(sql.into(), None, !self.transaction.get())
-                .map(|_| ()),
+            Backend::Postgres(_) => {
+                let result = self.send(sql.into(), None, !self.transaction.get());
+                self.failed.set(self.failed.get() || result.is_err());
+                result.map(|_| ())
+            }
         }
     }
     fn query(&self, sql: &str, values: Vec<Value>) -> Result<Reply> {
