@@ -460,9 +460,8 @@ impl Old {
             size(&beside(&file, "-journal")).unwrap_or(0) == 0,
             "connect.sqlite-journal shows an unfinished write. Start and stop the old server once, then try again."
         );
-        let shared =
-            size(&beside(&file, "-wal")).is_some() && size(&beside(&file, "-shm")).is_some();
         let now = look(&file);
+        let shared = now.0.is_some() && size(&beside(&file, "-shm")).is_some();
         ensure!(
             shared || now.0.is_none(),
             "connect.sqlite-wal holds changes, but connect.sqlite-shm is missing. Copy all three files together."
