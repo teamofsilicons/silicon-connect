@@ -38,8 +38,13 @@ ApiError = accounts_fake.ApiError
 
 class Services(fixtures.Fixtures):
     def oauth_pair(self, grant, grant_type):
-        """A sign-in can start with one that ends soon. A renewed one lasts, so that it is renewed once."""
-        return super().oauth_pair(dict(grant, lifetime=3600) if grant_type == "refresh_token" else grant, grant_type)
+        """A sign-in can start with one that ends soon. A renewed one lasts, but not that of oauth-silicon: it ends as
+        soon, and renewing it takes two seconds, so that calls at the same moment have to wait for it."""
+        if grant_type == "refresh_token" and grant["account"] == "oauth-silicon":
+            time.sleep(2)
+        elif grant_type == "refresh_token":
+            grant = dict(grant, lifetime=3600)
+        return super().oauth_pair(grant, grant_type)
 
 
 class AccountsHandler(accounts_fake.Handler):

@@ -27,7 +27,7 @@ import secrets
 import sys
 import threading
 import time
-from urllib.parse import quote, urlencode, urlparse
+from urllib.parse import quote, unquote, urlparse
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -180,6 +180,15 @@ class Client:
             self.note(False, "errors have our shape", method, path, f"status {reply.status}, {reply.headers.get('Content-Type')}")
         return reply
 
+    def unsaid(self, reply, path, body):
+        """What an answer says beyond the names that the request itself gave. The mark alone is no name."""
+        text = reply.raw.decode("utf-8", "replace")
+        named = [unquote(part) for part in re.split(r"[/?&=]", path)] + re.findall(r'"([^"]*)"', json.dumps(body, default=str))
+        for name in sorted(named, key=len, reverse=True):
+            if self.mark in name and name != self.mark:
+                text = text.replace(name, "")
+        return text
+
     def want(self, case, name, method, path, status=200, code=None, **request):
         """Send a request and check its status. A stranger's answer may not contain anything that only Ada may see."""
         reply = self.send(method, path, **request)
@@ -191,8 +200,7 @@ class Client:
         got = f"{reply.status} {reply.code or ''}".strip()
         good = reply.status in allowed and (code is None or reply.code == code)
         self.note(good, name, method, path, f"{case or 'step'}: expected {'/'.join(map(str, allowed))} {code or ''}, got {got}".replace(" ,", ","))
-        said = path + str(request.get("body", ""))  # an answer may repeat what the request itself said
-        if case in ("unsigned", "stranger") and self.mark in reply.raw.decode("utf-8", "replace") and self.mark not in said:
+        if case in ("unsigned", "stranger") and self.mark in self.unsaid(reply, path, request.get("body")):
             self.note(False, name + " (shows something private)", method, path, f"status {reply.status}")
         self.last = (method, path)
         if request.get("copy"):
@@ -679,22 +687,28 @@ class Test(Client):
         state = urlparse(callback).query.partition("state=")[2].partition("&")[0]
         self.want("wrong", "Ada says no at the service", "GET", f"/oauth/callback?state={state}&error=access_denied", 400, "provider_consent_denied", headers={"Cookie": cookie})
         self.tool(ada, c["id"], "whoami", name="her earlier sign-in still works")
-        # This sign-in ends in 20 seconds, so the next call renews it. The service takes the renewal key once, and
-        # from then on refuses the earlier sign-in.
-        before = len(self.provider()["oauth_exchanges"])
-        callback, cookie, _ = begin(ada, c["id"], options="&fixture_token_lifetime=20&fixture_account=oauth-carbon")
-        self.want("works", "a sign-in that ends soon", "GET", callback, headers={"Cookie": cookie}, copy=1)
-        replies = together(4, lambda n: self.send("POST", f"{API}/connections/{c['id']}/mcp", who=ada, copy=n, body={"method": "tools/call", "params": {"name": "whoami", "arguments": {}}}))
-        self.last = ("POST", f"{API}/connections/{c['id']}/mcp")
-        good = [r for r in replies if r.status == 200 and r.data["result"]["structuredContent"]["account"] == "oauth-carbon"]
-        self.ok(len(good) == 4, "four calls at the same time while it is renewed", str([f"{r.status} {r.code or ''}".strip() for r in replies]))
-        self.shared_check("a sign-in is renewed once")
-        renewed = sum(e["grant_type"] == "refresh_token" for e in self.provider()["oauth_exchanges"][before:])
-        self.ok(renewed == 1, "it was renewed once", f"{renewed} renewals")
+        # These sign-ins end in 20 seconds, so the next call renews them. The service takes a renewal key once, and
+        # from then on refuses the earlier sign-in. The second one's renewed sign-ins live only 20 seconds too, and
+        # its renewal takes two seconds: whoever waited for it must use it, not renew once more.
+        for account in ("oauth-carbon", "oauth-silicon"):
+            self.renewal(c["id"], account)
         self.ok((self.want("works", "it still works afterwards", "GET", base, who=ada).data or {}).get("sign_in_again") is False, "nobody has to sign in again")
         self.want("wrong", "a sign-in for a connection that needs none", "POST", f"{API}/connections/{self.private['id']}/account/authorize", 403, who=ada, body={})
         self.want("stranger", "a sign-in for somebody else's connection", "POST", base + "/authorize", 404, who=bob, body={})
         self.ok((self.want("works", "disconnect it", "DELETE", base, who=ada).data or {}).get("disconnected") is True, "it is disconnected")
+
+    def renewal(self, connection, account):
+        before = len(self.provider()["oauth_exchanges"])
+        callback, cookie, _ = self.begin(self.ada, connection, options=f"&fixture_token_lifetime=20&fixture_account={account}")
+        self.want("works", "a sign-in that ends soon", "GET", callback, headers={"Cookie": cookie}, copy=1)
+        path = f"{API}/connections/{connection}/mcp"
+        replies = together(4, lambda n: self.send("POST", path, who=self.ada, copy=n, body={"method": "tools/call", "params": {"name": "whoami", "arguments": {}}}))
+        self.last = ("POST", path)
+        good = [r for r in replies if r.status == 200 and r.data["result"]["structuredContent"]["account"] == account]
+        self.ok(len(good) == 4, f"four calls at the same moment while it is renewed ({account})", str([f"{r.status} {r.code or ''}".strip() for r in replies]))
+        renewed = sum(e["grant_type"] == "refresh_token" for e in self.provider()["oauth_exchanges"][before:])
+        self.ok(renewed == 1, f"it was renewed once ({account})", f"{renewed} renewals")
+        self.shared_check(f"a sign-in is renewed once ({account})")
 
     def agree(self, address, copy, options=""):
         page = self.want("works", "the page before the service", "GET", f"{address.path}?{address.query}", copy=copy)
