@@ -1547,6 +1547,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[ignore = "requires CONNECT_TEST_DATABASE_URL pointing to a disposable *_test database"]
     async fn postgres_copies_renew_a_sign_in_once() {
+        use crate::copies_tests::soon;
         let _alone = crate::copies_tests::alone().await;
         let (f, a, c, provider, origin, server) =
             fixture_where(crate::copies_tests::on_postgres).await;
@@ -1589,7 +1590,7 @@ mod tests {
         // Both copies need it at the same moment.
         expire();
         let both = [renewal(&f.app), renewal(&other)];
-        provider.renewing.notified().await;
+        soon("the provider is asked", provider.renewing.notified()).await;
         tokio::time::sleep(Duration::from_millis(400)).await;
         assert_eq!(asked(), 1);
         for app in [&f.app, &other] {
@@ -1598,14 +1599,17 @@ mod tests {
         }
         provider.answer.notify_one();
         for call in both {
-            assert_eq!(call.await.unwrap().unwrap().secret, "renewed");
+            assert_eq!(
+                soon("the call", call).await.unwrap().unwrap().secret,
+                "renewed"
+            );
         }
         assert_eq!(asked(), 1);
 
         // The call that needed it ends early. The renewal does not, and stopping waits for it.
         expire();
         let call = renewal(&f.app);
-        provider.renewing.notified().await;
+        soon("the provider is asked", provider.renewing.notified()).await;
         call.abort();
         f.app.tasks.close();
         assert!(
@@ -1614,21 +1618,24 @@ mod tests {
                 .is_err()
         );
         provider.answer.notify_one();
-        f.app.tasks.wait().await;
+        soon("the renewal ends", f.app.tasks.wait()).await;
         assert_eq!(grant(&other, &key).unwrap().secret, "renewed");
         assert_eq!(asked(), 2);
 
         // Its copy loses every database connection, and with them the lock, meanwhile.
         expire();
         let first = renewal(&f.app);
-        provider.renewing.notified().await;
+        soon("the provider is asked", provider.renewing.notified()).await;
         crate::copies_tests::cut_connections();
         let second = renewal(&other);
         tokio::time::sleep(Duration::from_secs(2)).await;
         assert_eq!(asked(), 3);
         provider.answer.notify_one();
         for call in [first, second] {
-            assert_eq!(call.await.unwrap().unwrap().secret, "renewed");
+            assert_eq!(
+                soon("the call", call).await.unwrap().unwrap().secret,
+                "renewed"
+            );
         }
         assert_eq!(asked(), 3);
         server.abort();
