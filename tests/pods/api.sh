@@ -33,23 +33,17 @@ docker start "$name" >/dev/null
 docker exec "$name" python3 /tests/pods/neighbours.py --settings > "$work/settings"
 echo "CONNECT_MASTER_KEY=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" >> "$work/settings"
 
-copies=()
+ports="8081 8082"
+password=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
+docker run -d --name "$name-postgres" --label "$name" --network "container:$name" --tmpfs /var/lib/postgresql \
+  -e POSTGRES_USER=connect -e POSTGRES_PASSWORD="$password" "$postgres" >/dev/null
+echo "DATABASE_URL=postgresql://connect:$password@127.0.0.1:5432/connect" >> "$work/settings"
+for _ in $(seq 60); do docker exec "$name-postgres" pg_isready -qh 127.0.0.1 -U connect && break; sleep 1; done
+
 limits=(--label "$name" --network "container:$name" --env-file "$work/settings" --read-only --tmpfs /tmp
         --cap-drop ALL --security-opt no-new-privileges --cpus 0.25 --memory 128m --memory-swap 128m)
-if docker run --rm --label "$name" "$IMAGE" migrate --help >/dev/null 2>&1; then
-  ports="8081 8082"
-  password=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
-  docker run -d --name "$name-postgres" --label "$name" --network "container:$name" --tmpfs /var/lib/postgresql/data \
-    -e POSTGRES_USER=connect -e POSTGRES_PASSWORD="$password" "$postgres" >/dev/null
-  echo "DATABASE_URL=postgresql://connect:$password@127.0.0.1:5432/connect" >> "$work/settings"
-  for _ in $(seq 60); do docker exec "$name-postgres" pg_isready -qh 127.0.0.1 -U connect && break; sleep 1; done
-  docker run --rm "${limits[@]}" "$IMAGE" migrate
-else
-  echo "This image has no migrate yet: one copy with SQLite."
-  ports="8081"
-  echo "CONNECT_DATA_DIR=/data" >> "$work/settings"
-  limits+=(--tmpfs /data:mode=1777)
-fi
+docker run --rm "${limits[@]}" "$IMAGE" migrate
+copies=()
 for port in $ports; do
   docker run -d --name "$name-$port" "${limits[@]}" -e CONNECT_BIND="127.0.0.1:$port" "$IMAGE" >/dev/null
   copies+=(--copy "http://127.0.0.1:$port")

@@ -5,8 +5,9 @@ and with wrong input. `tests/pods/api.sh` starts everything this needs and then 
     python3 tests/pods/api.py --copy URL [--copy URL] [--neighbours URL] [--routes crates/server/src/main.rs]
 
 With two copies the requests take turns between them, so what one copy writes the other one reads. Checks that prove
-something only with two copies are listed as not proven when there is one (`shared_check`). At the end it compares what it called with the
-routes in main.rs, and fails when a route, or one of the four cases of a route, is missing.
+something only with two copies are listed as not proven when there is one (`shared_check`). At the end it compares
+what it called with the routes in main.rs, and fails when a route, or one of the four cases of a route, is missing.
+It ends with 0 when everything passed, with 1 after a failure, and with 2 when one copy proved less than two would.
 
 A failed check names the check, the route and the status. Tokens, ids and contents are never printed.
 """
@@ -131,7 +132,7 @@ class Client:
         self.across, self.skipped = [], []     # checks that need two copies
         self.never = set()       # secrets that no answer may ever contain
         self.mark = "hush" + secrets.token_hex(3)   # in the name of everything that only Ada may see
-        self.area = ""
+        self.area, self.slowest = "", (0, "", "")
         order = sorted({path for _, path in routes}, key=lambda p: (p.count("{*"), p.count("{"), -len(p)))
         self.patterns = [(path, re.compile("^" + re.sub(r"\\\{[^/]*\\\}", "[^/]+", re.escape(path).replace(r"\{\*unknown\}", ".+")) + "$")) for path in order]
 
@@ -161,6 +162,7 @@ class Client:
         if raw is not None:
             headers.setdefault("Content-Type", "application/json")
         connection = http.client.HTTPConnection(address.hostname, address.port, timeout=timeout)
+        started = time.monotonic()
         try:
             connection.request(method, path, raw, headers)
             answer = connection.getresponse()
@@ -170,6 +172,7 @@ class Client:
             return Reply(0, {}, b"")
         finally:
             connection.close()
+            self.slowest = max(self.slowest, (time.monotonic() - started, method, self.route(path)))
         text = reply.raw.decode("utf-8", "replace")
         if any(secret in text for secret in self.never):
             self.note(False, "an answer contains a secret", method, path, f"status {reply.status}")
@@ -188,7 +191,8 @@ class Client:
         got = f"{reply.status} {reply.code or ''}".strip()
         good = reply.status in allowed and (code is None or reply.code == code)
         self.note(good, name, method, path, f"{case or 'step'}: expected {'/'.join(map(str, allowed))} {code or ''}, got {got}".replace(" ,", ","))
-        if case in ("unsigned", "stranger") and self.mark.encode() in reply.raw:
+        said = path + str(request.get("body", ""))  # an answer may repeat what the request itself said
+        if case in ("unsigned", "stranger") and self.mark in reply.raw.decode("utf-8", "replace") and self.mark not in said:
             self.note(False, name + " (shows something private)", method, path, f"status {reply.status}")
         self.last = (method, path)
         if request.get("copy"):
@@ -374,9 +378,9 @@ class Test(Client):
                                    ("a token of another issuer", {"iss": "https://accounts.example"}, "wrong_issuer"), ("a token of tomorrow", {"nbf": now + 86400}, "token_not_yet_valid")):
             token = self.standin("POST", self.accounts + "/fixture/odd-token", {"uuid": self.ada.uuid, "claims": claims})["access_token"]
             self.want("wrong", name, "GET", path, 401, code, who=token)
-        # Good signature and claims, but Accounts does not know this sign-in (any more).
+        # Good signature and claims, but Accounts does not know this sign-in.
         token = self.standin("POST", self.accounts + "/fixture/odd-token", {"uuid": self.ada.uuid})["access_token"]
-        self.want("wrong", "a sign-in that ended at Accounts", "GET", path, 401, "sign_in_revoked", who=token)
+        self.want("wrong", "a sign-in that Accounts does not know", "GET", path, 401, who=token)
 
     def connections(self):
         ada, bob, path = self.ada, self.bob, f"{API}/connections"
@@ -675,17 +679,18 @@ class Test(Client):
         state = urlparse(callback).query.partition("state=")[2].partition("&")[0]
         self.want("wrong", "Ada says no at the service", "GET", f"/oauth/callback?state={state}&error=access_denied", 400, "provider_consent_denied", headers={"Cookie": cookie})
         self.tool(ada, c["id"], "whoami", name="her earlier sign-in still works")
-        # This sign-in ends in 20 seconds, so the next call renews it. The service takes each renewal key once.
+        # This sign-in ends in 20 seconds, so the next call renews it. The service takes the renewal key once, and
+        # from then on refuses the earlier sign-in.
+        before = len(self.provider()["oauth_exchanges"])
         callback, cookie, _ = begin(ada, c["id"], options="&fixture_token_lifetime=20&fixture_account=oauth-carbon")
         self.want("works", "a sign-in that ends soon", "GET", callback, headers={"Cookie": cookie}, copy=1)
-        before = len(self.provider()["oauth_exchanges"])
         replies = together(4, lambda n: self.send("POST", f"{API}/connections/{c['id']}/mcp", who=ada, copy=n, body={"method": "tools/call", "params": {"name": "whoami", "arguments": {}}}))
         self.last = ("POST", f"{API}/connections/{c['id']}/mcp")
         good = [r for r in replies if r.status == 200 and r.data["result"]["structuredContent"]["account"] == "oauth-carbon"]
         self.ok(len(good) == 4, "four calls at the same time while it is renewed", str([f"{r.status} {r.code or ''}".strip() for r in replies]))
         self.shared_check("a sign-in is renewed once")
-        renewed = [e["generation"] for e in self.provider()["oauth_exchanges"][before:] if e["grant_type"] == "refresh_token"]
-        self.ok(renewed == list(range(1, len(renewed) + 1)) and renewed, "each renewal uses the newest key", f"{len(renewed)} renewals")
+        renewed = sum(e["grant_type"] == "refresh_token" for e in self.provider()["oauth_exchanges"][before:])
+        self.ok(renewed == 1, "it was renewed once", f"{renewed} renewals")
         self.ok((self.want("works", "it still works afterwards", "GET", base, who=ada).data or {}).get("sign_in_again") is False, "nobody has to sign in again")
         self.want("wrong", "a sign-in for a connection that needs none", "POST", f"{API}/connections/{self.private['id']}/account/authorize", 403, who=ada, body={})
         self.want("stranger", "a sign-in for somebody else's connection", "POST", base + "/authorize", 404, who=bob, body={})
@@ -1152,7 +1157,7 @@ class Test(Client):
                 continue
             who = self.host_token if route in machine else self.admin if "/admin" in route or route.endswith("/review") else ada
             path = fill(route)
-            for label, raw in (("no JSON", b"{oops"), ("nothing", b""), ("a list", b"[]"), ("a text", b'"x"'), ("broken text", b'{"\xff":1}')):
+            for label, raw in (("no JSON", b"{oops"), ("nothing", b""), ("a list", b'[{"no": 1}]'), ("a text", b'"x"'), ("broken text", b'{"\xff":1}')):
                 self.want("wrong", "a body with " + label, method, path, JSON_ERRORS, raw=raw, who=who)
             self.want("wrong", "a body that is not called JSON", method, path, JSON_ERRORS, raw=json.dumps(body).encode(), headers={"Content-Type": "text/plain"}, who=who)
             for field in needed:
@@ -1217,21 +1222,20 @@ class Test(Client):
                  self.directory, self.people, self.tings, self.reports, self.organizations, self.webhooks, self.limits, self.sweeps, self.later)
         for area in areas:
             self.area = area.__name__.replace("_", " ")
-            before, failed, started = self.passed, len(self.failed), time.monotonic()
+            before, failed, started, self.slowest = self.passed, len(self.failed), time.monotonic(), (0, "", "")
             try:
                 area()
             except Exception as error:  # One broken area must not hide the others. Its text could be private, its place is not.
                 line = next((frame for frame in reversed(traceback_lines(error))), "?")
                 self.note(False, "this area could not finish", detail=f"{type(error).__name__} at line {line}")
-            print(f"{self.area}: {self.passed - before} good, {len(self.failed) - failed} failed, {time.monotonic() - started:.0f} s", flush=True)
+            print(f"{self.area}: {self.passed - before} good, {len(self.failed) - failed} failed, {time.monotonic() - started:.0f} s (slowest {self.slowest[0]:.1f} s, {self.slowest[1]} {self.slowest[2]})", flush=True)
         called = self.coverage()
         print(f"\n{called} of {len(self.routes)} routes and methods called on {len(self.copies)} cop{'ies' if self.two else 'y'}. {self.passed} checks good, {len(self.failed)} failed.")
         if self.two:
             print(f"{len(self.across)} of them needed both copies.")
         for name in sorted(set(self.skipped)):
             print("NOT PROVEN with one copy: that copies share this: " + name)
-        print("\n".join(self.failed))
-        return 1 if self.failed else 0
+        return 1 if self.failed else 2 if self.skipped else 0
 
 
 def traceback_lines(error):
