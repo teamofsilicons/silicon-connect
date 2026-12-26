@@ -106,7 +106,7 @@ impl std::fmt::Debug for Config {
 pub fn checked_url(name: &str, value: &str, purpose: &str) -> std::result::Result<String, String> {
     let invalid = || {
         format!(
-            "{name} must be {purpose} over https (http is allowed only for localhost and loopback addresses), without credentials, a query or a fragment; got `{value}`."
+            "{name} must be {purpose} over https (http is allowed only for localhost and loopback addresses), without credentials, a query or a fragment."
         )
     };
     let url = url::Url::parse(value.trim()).map_err(|_| invalid())?;
@@ -167,6 +167,8 @@ impl Config {
                 .filter(|number| *number >= least)
                 .ok_or_else(|| format!("{name} must be a number, at least {least}.")),
         };
+        // With SQLite no other copy answers while this one waits for its last requests.
+        let stop = if database_url.is_some() { 590 } else { 5 };
         let accounts_backend_url = address(
             "SILICON_ACCOUNTS_BACKEND_URL",
             endpoints::ACCOUNTS_BACKEND,
@@ -207,9 +209,7 @@ impl Config {
                 .ok()
                 .is_none_or(|url| !matches!(url.scheme(), "http" | "https"))
             {
-                return Err(format!(
-                    "{name} must be an absolute http(s) URL; got `{value}`."
-                ));
+                return Err(format!("{name} must be an absolute http(s) URL."));
             }
         }
         let mut warnings = Vec::new();
@@ -222,7 +222,7 @@ impl Config {
                 database_connections: number("CONNECT_DATABASE_CONNECTIONS", 5, 2)? as usize,
                 master_key,
                 threads: number("CONNECT_THREADS", 2, 1)? as usize,
-                stop: Duration::from_secs(number("CONNECT_STOP_SECONDS", 590, 1)?),
+                stop: Duration::from_secs(number("CONNECT_STOP_SECONDS", stop, 1)?),
                 bind: env("CONNECT_BIND", "127.0.0.1:4380"),
                 app_id,
                 app_secret,
