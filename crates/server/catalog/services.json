@@ -2861,22 +2861,21 @@
     "name": "Read",
     "description": "Search and read files, history, links and file requests",
     "tools": [
-     "ListFolder",
-     "GetFileMetadata",
-     "GetFileContent",
-     "Search",
-     "ListFileRevisions",
-     "ListRestoreEvents",
-     "GetTranscript",
-     "GetMarkdown",
-     "DownloadLink",
-     "ListSharedLinks",
-     "GetSharedLinkMetadata",
-     "GetFileRequest",
-     "ListFileRequests",
-     "GetUsageAndQuota",
-     "WhoAmI",
-     "CheckJobStatus"
+     "list_folder",
+     "get_file_metadata",
+     "get_file_content",
+     "search",
+     "list_file_revisions",
+     "list_restore_events",
+     "run_file_content_extraction",
+     "download_link",
+     "list_shared_links",
+     "get_shared_link_metadata",
+     "get_file_request",
+     "list_file_requests",
+     "get_usage_and_quota",
+     "who_am_i",
+     "check_job_status"
     ],
     "scopes": [
      "account_info.read",
@@ -2891,13 +2890,13 @@
     "name": "Create and edit",
     "description": "Create, copy, move and restore files and folders",
     "tools": [
-     "CreateFile",
-     "CreateFolder",
-     "Copy",
-     "Move",
-     "RestoreFileRevision",
-     "RestoreFolder",
-     "CheckJobStatus"
+     "create_file",
+     "create_folder",
+     "copy",
+     "move",
+     "restore_file_revision",
+     "restore_folder",
+     "check_job_status"
     ],
     "scopes": [
      "files.metadata.read",
@@ -2910,8 +2909,8 @@
     "name": "Share",
     "description": "Create shared links and ask others to upload files",
     "tools": [
-     "CreateSharedLink",
-     "CreateFileRequest"
+     "create_shared_link",
+     "create_file_request"
     ],
     "scopes": [
      "files.metadata.read",
@@ -2924,8 +2923,8 @@
     "name": "Delete",
     "description": "Move files and folders to Deleted files",
     "tools": [
-     "Delete",
-     "CheckJobStatus"
+     "delete",
+     "check_job_status"
     ],
     "scopes": [
      "files.metadata.read",
@@ -2933,7 +2932,7 @@
     ]
    }
   ],
-  "note": "TOOL NAMES NEED A CHECK: Dropbox's help page writes names like ListFolder, but a Dropbox community report shows this server sending list_folder. Match names ignoring capitals and underscores until the live list is seen. The server is in beta. Dropbox does not publish which scope each tool needs; the scopes here are matched by meaning. It also describes Dropbox Sign tools without naming them, and Paper tools that work only in Claude Code, Cursor and Codex; these will appear as unknown tools. Automatic registration is only for apps Dropbox trusts; ask for Silicon Connect to be added through Dropbox Support. Creating your own app, as above, does not need that."
+  "note": "Tool names come from the live list on 2026-12-26. The server is in beta. Dropbox does not publish which scope each tool needs; the scopes here are matched by meaning. Its Paper and Dropbox Sign tools, get_file_content_metadata and transform_file are in no group yet, so they show under Everything else; they were not tried with these scopes. Automatic registration is only for apps Dropbox trusts; ask for Silicon Connect to be added through Dropbox Support. Creating your own app, as above, does not need that."
  },
  {
   "slug": "box",
