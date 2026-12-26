@@ -35,13 +35,20 @@ pub fn database() -> String {
     );
     url
 }
+/// What a test waits for. If it never comes, the test fails instead of hanging.
+pub async fn soon<T>(what: &str, wait: impl Future<Output = T>) -> T {
+    match tokio::time::timeout(Duration::from_secs(30), wait).await {
+        Ok(found) => found,
+        Err(_) => panic!("{what}: not within 30 seconds"),
+    }
+}
 /// Run SQL on a connection of its own, on a thread outside the runtime.
 pub fn control(sql: &str) {
     let (url, sql) = (database(), sql.to_owned());
     std::thread::spawn(move || {
         crate::database::postgres_client(&url)
             .unwrap()
-            .batch_execute(&sql)
+            .batch_execute(&format!("SET statement_timeout='20s'; {sql}"))
             .unwrap();
     })
     .join()
@@ -185,7 +192,7 @@ async fn postgres_copies_share_locks_and_survive_a_lost_database() {
             .collect::<Vec<_>>()
     };
     for task in contend() {
-        task.await.unwrap();
+        soon("the lock", task).await.unwrap();
     }
     // Somebody who stops waiting leaves no lock behind.
     let held = c.one.lock("given up").await.unwrap();
@@ -214,7 +221,7 @@ async fn postgres_copies_share_locks_and_survive_a_lost_database() {
         }
     }
     for task in contend() {
-        task.await.unwrap();
+        soon("the lock", task).await.unwrap();
     }
 }
 
@@ -271,7 +278,7 @@ async fn postgres_copies_end_each_others_calls() {
     };
     // Cancelled on the other copy.
     let call = start();
-    slow.started.notified().await;
+    soon("the MCP is called", slow.started.notified()).await;
     let running = c.ok(&c.two, "GET", "/api/v1/calls", None).await;
     assert_eq!(running[0]["status"], "running");
     let cancel = format!(
@@ -280,13 +287,13 @@ async fn postgres_copies_end_each_others_calls() {
     );
     let began = std::time::Instant::now();
     c.ok(&c.two, "POST", &cancel, None).await;
-    let (status, body) = call.await.unwrap();
+    let (status, body) = soon("the call ends", call).await.unwrap();
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert_eq!(body["error"]["code"], "cancelled");
     assert_eq!(body["error"]["outcome_unknown"], true);
     assert!(began.elapsed() < Duration::from_secs(3));
     c.one.tasks.close();
-    c.one.tasks.wait().await;
+    soon("the provider is told", c.one.tasks.wait()).await;
     let methods = slow.methods.lock().unwrap().clone();
     assert!(
         methods.iter().any(|m| m == "notifications/cancelled"),
@@ -295,11 +302,11 @@ async fn postgres_copies_end_each_others_calls() {
 
     // Still running when its copy has to end.
     let call = start();
-    slow.started.notified().await;
+    soon("the MCP is called", slow.started.notified()).await;
     calls::end_own(&c.two).unwrap();
     assert_eq!(calls::pending(&c.two, None).unwrap().len(), 1);
     calls::end_own(&c.one).unwrap();
-    let (_, body) = call.await.unwrap();
+    let (_, body) = soon("the call ends", call).await.unwrap();
     assert_eq!(body["error"]["code"], "service_restarted");
     assert_eq!(body["error"]["outcome_unknown"], true);
     assert!(calls::pending(&c.two, None).unwrap().is_empty());
@@ -386,9 +393,12 @@ async fn postgres_copies_hand_out_a_host_job_and_a_download_once() {
         let host = c.two.store.get::<crate::hosts::HostRecord>("host", &host);
         host.unwrap().unwrap().registered.contains(&id)
     };
-    while !registered() {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    soon("the host is registered", async {
+        while !registered() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
     let call = {
         let (app, token) = (c.one.clone(), c.f.token("Ada"));
         let path = format!("/api/v1/connections/{id}/mcp");
@@ -419,7 +429,7 @@ async fn postgres_copies_hand_out_a_host_job_and_a_download_once() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let (status, body) = call.await.unwrap();
+    let (status, body) = soon("the call ends", call).await.unwrap();
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["call_id"], job.as_str());
     left.abort();
