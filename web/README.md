@@ -27,6 +27,9 @@ token. Tokens stay in sealed HTTP-only cookies; sign-in is Silicon Accounts' hos
   permission requests; questions a service asks before it runs a tool; the catalog and your own MCPs with their public release; permissions; organizations; activity;
   hosts; settings; and the release review for accounts in `CONNECT_ADMINS`.
 
+Slack lets other workspaces in only through an app of their own. Its service page has the steps and a link to Slack's form,
+filled in from the catalog's scopes (`lib/slack.ts`).
+
 `lib/app.config.ts` holds the name, links and navigation; `lib/connect.ts` every call to the API; `styles/global.css` the
 few styles on top of Silicon UI. `scripts/hero_art.py` draws `public/hero.webp` and `public/og.png`.
 

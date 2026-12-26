@@ -57,7 +57,7 @@ for (const mobile of [false, true]) {
   test(`workspace pages pass WCAG 2.2 AA (${where})`, async ({ browser }) => {
     const context = await contextFor(browser, mobile, await signedIn.storageState());
     const page = await context.newPage();
-    for (const path of [...appConfig.nav.map(item => item.href), "/services/gmail", "/services/notion", "/admin/keys", "/admin/services", "/admin/services/gmail", "/admin/services/new", "/connections/new", "/requests/new", "/mine/new"]) {
+    for (const path of [...appConfig.nav.map(item => item.href), "/services/gmail", "/services/notion", "/services/slack", "/admin/keys", "/admin/services", "/admin/services/gmail", "/admin/services/new", "/connections/new", "/requests/new", "/mine/new"]) {
       await page.goto(path);
       await audit(page, `${path} (${where})`);
     }
