@@ -538,8 +538,10 @@ impl SignIn {
     }
     /// The name this Silicon Accounts signs its tokens with, as it says itself.
     pub async fn issuer(&self) -> Result<String, SignInError> {
-        let found = self.client.oidc_discovery().await;
-        Ok(found.map_err(|e| from_accounts(e, Grant::Device))?.issuer)
+        let issuer = self.client.issuer().await;
+        Ok(issuer
+            .map_err(|e| from_accounts(e, Grant::Device))?
+            .to_owned())
     }
     pub fn app_id(&self) -> &str {
         &self.app_id

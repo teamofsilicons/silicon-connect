@@ -11,6 +11,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
+    # next/pods has its own, shorter check (pod.yml). The full one runs before it is merged.
+    if: github.head_ref != 'next/pods'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
