@@ -98,7 +98,7 @@ def picture(copy):
         "connections": connections,
         "access": [api(copy, f"/connections/{c['id']}/access") for c in connections],
         "calls": [api(copy, f"/calls/{c['id']}") for c in calls],
-        "hosts": [(h["id"], h["name"]) for h in api(copy, "/hosts")],
+        "hosts": [[h["id"], h["name"]] for h in api(copy, "/hosts")],
     }
 
 

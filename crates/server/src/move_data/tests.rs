@@ -1,9 +1,10 @@
-//! Made-up data only. The tests with PostgreSQL share one disposable database, so run them
-//! with `--test-threads=1`.
+//! Made-up data only. The tests with PostgreSQL share one disposable database and
+//! wait for each other.
 use super::{NOT_COPIED, TABLES, move_data};
 use crate::{
     accounts::AccountRow,
     connections::{ProviderGrant, credential_key},
+    copies_tests::blocking_alone,
     postgres_store,
     store::{ENV, KEY_CHECK, Store},
 };
@@ -376,6 +377,7 @@ fn state(control: &mut postgres::Client) -> Vec<Option<String>> {
 #[test]
 #[ignore = "requires CONNECT_TEST_DATABASE_URL pointing to a disposable *_test database"]
 fn everything_arrives_and_a_second_run_follows_the_source() {
+    let _alone = blocking_alone();
     let (url, mut control) = disposable();
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("connect.sqlite");
@@ -514,6 +516,7 @@ fn everything_arrives_and_a_second_run_follows_the_source() {
 #[test]
 #[ignore = "requires CONNECT_TEST_DATABASE_URL pointing to a disposable *_test database"]
 fn data_that_somebody_else_put_there_stays() {
+    let _alone = blocking_alone();
     let (url, mut control) = disposable();
     let folder = tempfile::tempdir().unwrap();
     drop(old_database(folder.path(), KEY));
@@ -557,6 +560,7 @@ fn data_that_somebody_else_put_there_stays() {
 #[test]
 #[ignore = "requires CONNECT_TEST_DATABASE_URL pointing to a disposable *_test database"]
 fn every_stop_leaves_postgresql_as_it_was() {
+    let _alone = blocking_alone();
     let (url, mut control) = disposable();
     let folder = tempfile::tempdir().unwrap();
     drop(old_database(folder.path(), KEY));
