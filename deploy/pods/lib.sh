@@ -1,0 +1,71 @@
+# For two-copies.sh and measure.sh: a database with TLS, made-up neighbours, and copies of the image.
+# Everything has a name of its own and is removed at the end, also after a failure.
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+N=connect-pods-$$
+WORK=$(mktemp -d)
+POSTGRES=postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+PYTHON=python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
+cleanup() {
+  docker rm -fv $N-1 $N-2 $N-old $N-tool $N-world $N-db >/dev/null 2>&1
+  docker volume rm $N-tls $N-data >/dev/null 2>&1
+  docker network rm $N >/dev/null 2>&1
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# IMAGE names an image that exists. Without it, this builds one; Docker keeps the libraries.
+if [ -z "${IMAGE:-}" ]; then
+  IMAGE=connect-pods:work
+  docker build --build-arg CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" --build-arg CONNECT_BUILD_REVISION="${CONNECT_BUILD_REVISION:-unknown}" -t $IMAGE . >"$WORK/build.log" 2>&1 ||
+    { tail -50 "$WORK/build.log"; exit 1; }
+fi
+
+KEY=$(openssl rand -hex 32)
+DATABASE=postgresql://connect:made-up@db.connect.test:5432/connect
+SETTINGS=(-e CONNECT_MASTER_KEY="$KEY" -e CONNECT_APP_SECRET=sa_app_connect_fixture_secret_not_real
+  -e CONNECT_ACCOUNTS_WEBHOOK_SECRET=whsec_made_up_for_two_copies -e CONNECT_ALLOWED_UPSTREAM_ORIGINS=http://127.0.0.1:9002
+  -e SILICON_CONNECT_BACKEND_URL=http://127.0.0.1:8080 -e SILICON_CONNECT_URL=http://127.0.0.1:4381
+  -e SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9001 -e SILICON_TING_BACKEND_URL=http://127.0.0.1:9003)
+POD=(--network container:$N-world --read-only --cap-drop ALL --security-opt no-new-privileges)
+PG=(-e DATABASE_URL="$DATABASE" -e DATABASE_CA_FILE=/tls/ca.pem -v $N-tls:/tls:ro)
+
+# The database's own certificate authority, as at AWS RDS, and a user who is no superuser.
+certificates() {
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Made-up authority" -keyout ca.key -out ca.pem
+  openssl req -newkey rsa:2048 -nodes -subj "/CN=db.connect.test" -keyout server.key -out server.csr
+  printf 'subjectAltName=DNS:db.connect.test\n' >names
+  openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile names -out server.pem
+}
+start_around() {
+  (mkdir "$WORK/tls" && cd "$WORK/tls" && certificates) >"$WORK/openssl.log" 2>&1 || { cat "$WORK/openssl.log"; return 1; }
+  docker network create $N >/dev/null
+  docker run -d --name $N-world --network $N -v $N-tls:/tls -v $N-data:/data $PYTHON sleep 3600 >/dev/null
+  docker cp "$WORK/tls/." $N-world:/tls >/dev/null 2>&1
+  docker exec $N-world sh -c 'chmod 644 /tls/*.pem; chown 65532 /data; mkdir -p /connect/tests /connect/deploy'
+  docker cp tests/e2e $N-world:/connect/tests/ >/dev/null 2>&1
+  docker cp deploy/pods $N-world:/connect/deploy/ >/dev/null 2>&1
+  docker exec -d $N-world sh -c 'python3 /connect/deploy/pods/world.py >/tmp/world.log 2>&1'
+  docker run -d --name $N-db --network $N --network-alias db.connect.test -v $N-tls:/tls:ro --tmpfs /var/lib/postgresql/data \
+    -e POSTGRES_PASSWORD=made-up --entrypoint sh $POSTGRES -c 'install -o postgres -m 600 /tls/server.key /server.key &&
+      exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/server.pem -c ssl_key_file=/server.key' >/dev/null
+  until docker exec $N-db pg_isready -q -h 127.0.0.1; do sleep 0.3; done
+  docker exec $N-db psql -q -U postgres -c "CREATE ROLE connect LOGIN PASSWORD 'made-up'" -c "CREATE DATABASE connect OWNER connect"
+}
+# One command of the image, in a container that can write nothing at all.
+tool() { docker run --rm --name $N-tool "${POD[@]}" --memory "${MEMORY:-256m}" "${SETTINGS[@]}" -v $N-data:/data "$@"; }
+# copy NUMBER [more docker options]: a pod. Both share one network, so the second listens on 8081.
+copy() {
+  local number=$1; shift
+  docker run -d --name $N-$number "${POD[@]}" --tmpfs /tmp --memory "${MEMORY:-256m}" "${SETTINGS[@]}" "${PG[@]}" \
+    -e CONNECT_BIND=0.0.0.0:$((8079 + number)) "$@" $IMAGE serve >/dev/null
+}
+check() { docker exec $N-world python3 /connect/deploy/pods/check.py "$@"; }
+# answers PORT PATH: waits until it says 200.
+answers() {
+  for _ in $(seq 150); do
+    docker exec $N-world wget -q -O /dev/null "http://127.0.0.1:$1$2" 2>/dev/null && return
+    sleep 0.2
+  done
+  echo "port $1 does not answer $2"; return 1
+}

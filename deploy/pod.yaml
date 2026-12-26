@@ -36,7 +36,6 @@ optional:                    # it starts without these; the addresses default to
   - SILICON_TING_BACKEND_URL
   - SILICON_TING_URL
   - SILICON_APPS_URL
-  - DATABASE_CA_FILE
   - CONNECT_ADMINS
   - CONNECT_APP_ID
   - CONNECT_BIND
@@ -46,7 +45,6 @@ optional:                    # it starts without these; the addresses default to
   - CONNECT_REPORT_FROM
   - CONNECT_REPORT_TO
   - RUST_LOG
-  - CONNECT_ACCOUNTS_WEBHOOK_SECRET
   - POSTMARK_SERVER_TOKEN
 calls: [accounts, organizations, contacts, ting]   # and every MCP server on the internet that people add
 size: { cpu: 100m, memory: 128Mi, memory_limit: 256Mi }
