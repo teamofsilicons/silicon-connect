@@ -1508,7 +1508,10 @@
   "ungrouped": [
    "help"
   ],
-  "note": "Use this address, not https://mcp.canva.com/mcp: the older one advertises automatic registration but refuses apps Canva has not approved, while this one is documented for apps created in the Developer Portal. Canva documents the scope only for list-brand-kits and publish-brand-template; the other scopes are matched by name from the list the server publishes, so check them when connecting. Canva does not say plainly whether an app that is still in review can be used by others. Resizing, autofill, brand kits and brand templates need Canva Pro or higher. Approval is self-service now: create the app in the Developer Portal, then submit it for Canva's app review. No separate request for registration access is needed."
+  "scopes": [
+   "profile:read"
+  ],
+  "note": "Keep profile:read: Canva documents it for no tool, but no tools loaded after a sign-in without it, and all of them did after one with it (26 December 2026). Use this address, not https://mcp.canva.com/mcp: the older one advertises automatic registration but refuses apps Canva has not approved, while this one is documented for apps created in the Developer Portal. Canva documents the scope only for list-brand-kits and publish-brand-template; the other scopes are matched by name from the list the server publishes, so check them when connecting. Canva does not say plainly whether an app that is still in review can be used by others. Resizing, autofill, brand kits and brand templates need Canva Pro or higher. Approval is self-service now: create the app in the Developer Portal, then submit it for Canva's app review. No separate request for registration access is needed."
  },
  {
   "slug": "atlassian",

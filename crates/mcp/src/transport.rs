@@ -211,12 +211,11 @@ impl StreamableHttpClient for BoundedHttp {
                 }
             }
         }
-        if content_type.starts_with("application/json") {
-            let parsed = serde_json::from_slice::<ServerJsonRpcMessage>(&body)
-                .map_err(|_| protocol_error("MCP server returned invalid JSON-RPC"))?;
-            if status.is_success() || matches!(parsed, ServerJsonRpcMessage::Error(_)) {
-                return Ok(StreamableHttpPostResponse::Json(parsed, session));
-            }
+        if content_type.starts_with("application/json")
+            && let Ok(parsed) = serde_json::from_slice::<ServerJsonRpcMessage>(&body)
+            && (status.is_success() || matches!(parsed, ServerJsonRpcMessage::Error(_)))
+        {
+            return Ok(StreamableHttpPostResponse::Json(parsed, session));
         }
         Err(protocol_error(&format!(
             "the server answered HTTP {} without a usable MCP message",

@@ -294,7 +294,8 @@ async fn odd_discovery(
                 .into_response(),
         },
         "initialize" if refusal != 200 => {
-            (StatusCode::from_u16(refusal).unwrap(), "secret-page").into_response()
+            let refused = axum::Json(json!({"code":"secret-page"}));
+            (StatusCode::from_u16(refusal).unwrap(), refused).into_response()
         }
         "initialize" => {
             assert_eq!(input["params"]["protocolVersion"], "2025-11-25");
