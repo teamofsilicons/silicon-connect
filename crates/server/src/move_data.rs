@@ -1,11 +1,12 @@
 //! `move-data`: copies this service's SQLite database into PostgreSQL and compares both.
 //!
 //! The old folder is only read. In PostgreSQL everything happens in one transaction, which
-//! stays only when both sides are the same. The output never holds a value, a name, an id or
+//! stays only when both sides are the same. Rows that no `move-data` put there are never
+//! removed. The output never holds a value, a name, an id or
 //! an address. Error texts of the libraries can quote them, so only their codes are shown.
 use crate::{
     database::postgres_client,
-    postgres_store::{SCHEMA, SERVED},
+    postgres_store::{RUNNING, SCHEMA, SERVED},
     public_ids::Cursor,
     store::{KEY_CHECK, Store},
 };
@@ -85,6 +86,12 @@ fn move_data(
         }
     };
     writeln!(out, "{done}")?;
+    if database.is_some() && old.went_on() {
+        writeln!(
+            out,
+            "The old server still writes: newer changes are not in this copy. For the last copy, stop it first."
+        )?;
+    }
     Ok(())
 }
 
@@ -237,6 +244,11 @@ static TABLES: &[Table] = &[
         ],
     },
 ];
+/// What running copies share, and nobody misses once they stopped: `migrate` finds the calls
+/// that were not over again. These tables are not copied.
+const NOT_COPIED: [&str; 3] = ["pending_calls", "short_lived", "limits"];
+/// The name in `metadata` of when `move-data` last copied into this database.
+const MOVED: &str = "moved_at";
 /// PostgreSQL refuses an index entry of more than 2,704 bytes.
 const LONGEST_INDEX_ENTRY: usize = 2600;
 
@@ -408,6 +420,8 @@ struct Old {
     file: PathBuf,
     /// Set when SQLite reads without locks: how the file looked at the start.
     alone: Option<Look>,
+    /// SQLite's number for the state this transaction reads.
+    version: i64,
 }
 type Look = (Option<u64>, u64, Option<SystemTime>);
 
@@ -426,6 +440,11 @@ fn look(file: &Path) -> Look {
         main.as_ref().map_or(0, |m| m.len()),
         main.and_then(|m| m.modified().ok()),
     )
+}
+
+/// Another number after every change that another connection made.
+fn data_version(db: &rusqlite::Connection) -> rusqlite::Result<i64> {
+    db.query_row("PRAGMA data_version", [], |r| r.get(0))
 }
 
 impl Old {
@@ -467,11 +486,26 @@ impl Old {
                 db.execute_batch("PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; BEGIN")
             })
             .map_err(unreadable)?;
+        let version = data_version(&db).map_err(unreadable)?;
         Ok(Self {
             db,
             file,
             alone: (!shared).then_some(now),
+            version,
         })
+    }
+    /// Ends the read transaction, so that a server that still runs can shorten its `-wal`
+    /// file again.
+    fn let_go(&self) -> rusqlite::Result<()> {
+        match self.db.is_autocommit() {
+            true => Ok(()),
+            false => self.db.execute_batch("ROLLBACK"),
+        }
+    }
+    /// Whether somebody wrote since the read transaction began, as far as SQLite can tell.
+    fn went_on(&self) -> bool {
+        let now = self.let_go().and_then(|()| data_version(&self.db));
+        !now.is_ok_and(|now| now == self.version)
     }
 
     fn number(&self, sql: &str) -> Result<i64> {
@@ -556,7 +590,7 @@ impl Old {
             "SELECT name FROM sqlite_schema WHERE type='table' AND substr(name,1,7)<>'sqlite_'",
         )?;
         for name in &found {
-            if TABLES.iter().any(|table| table.name == name) {
+            if TABLES.iter().any(|t| t.name == name) || NOT_COPIED.contains(&&**name) {
                 continue;
             }
             let rows = self.number(&format!("SELECT count(*) FROM {}", quoted(name)))?;
@@ -626,14 +660,21 @@ impl Old {
         if copy {
             // Everything anew instead of row by row: names and list positions are unique, and
             // could stand in each other's way for a moment.
-            let names: Vec<_> = TABLES.iter().map(|table| table.name).collect();
+            let names: Vec<_> = TABLES.iter().map(|t| t.name).chain(NOT_COPIED).collect();
             tx.batch_execute(&format!("TRUNCATE {}", names.join(",")))
                 .map_err(refused)?;
+            // Without its revision no server starts before `migrate` went through the copy.
+            tx.execute("DELETE FROM metadata WHERE name='revision'", &[])
+                .map_err(refused)?;
+            tx.execute(
+                "INSERT INTO metadata(name,value) VALUES($1,extract(epoch FROM now())::bigint::text) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                &[&MOVED],
+            )
+            .map_err(refused)?;
             for table in TABLES {
                 self.write(&mut tx, table)?;
             }
-            // A server that still runs can now shorten its `-wal` file again.
-            self.db.execute_batch("ROLLBACK").map_err(unreadable)?;
+            self.let_go().map_err(unreadable)?;
             now = read_back(&mut tx, key)?;
         }
         for ((table, old), new) in TABLES.iter().zip(sums).zip(&now) {
@@ -692,7 +733,10 @@ fn prepare(tx: &mut postgres::Transaction, key: &[u8; 32]) -> Result<()> {
     tx.batch_execute("CREATE SCHEMA IF NOT EXISTS connect; REVOKE ALL ON SCHEMA connect FROM PUBLIC; SET LOCAL search_path=connect,pg_catalog")
         .map_err(refused)?;
     tx.batch_execute(SCHEMA).map_err(refused)?;
-    let names: Vec<_> = TABLES.iter().map(|table| table.name).collect();
+    tx.batch_execute(RUNNING).map_err(refused)?;
+    tx.batch_execute("REVOKE ALL ON ALL TABLES IN SCHEMA connect FROM PUBLIC")
+        .map_err(refused)?;
+    let names: Vec<_> = TABLES.iter().map(|t| t.name).chain(NOT_COPIED).collect();
     tx.batch_execute(&format!(
         "LOCK TABLE metadata,{} IN EXCLUSIVE MODE",
         names.join(",")
@@ -711,6 +755,17 @@ fn prepare(tx: &mut postgres::Transaction, key: &[u8; 32]) -> Result<()> {
             Store::opens(key, &marker, KEY_CHECK.1),
             "This PostgreSQL database belongs to another master key. Nothing was changed there."
         );
+    }
+    if noted(MOVED)?.is_none() {
+        // Servers before `served_at` left no other sign that their records are in here.
+        for name in names {
+            let sql = format!("SELECT EXISTS(SELECT 1 FROM {name})");
+            let filled: bool = tx.query_one(&sql, &[]).map_err(refused)?.get(0);
+            ensure!(
+                !filled,
+                "This PostgreSQL database already holds data that move-data did not put there. Use a new, empty database. Nothing was changed there."
+            );
+        }
     }
     Ok(())
 }

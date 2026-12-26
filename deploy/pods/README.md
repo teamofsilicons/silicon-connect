@@ -38,9 +38,13 @@ the key. Only when all of that is right does the copy stay; otherwise PostgreSQL
 
 - It prints tables, numbers and kinds of records, never what is in them.
 - It only reads the old folder. No file there changes, and it writes nothing to any disk.
-- It works while the old server runs, which is not blocked by it. For that time the server's `-wal` file cannot get shorter.
+- It works while the old server runs and does not block it. Only the server's `-wal` file cannot get
+  shorter for that time.
 - Running it again follows the old database, deletions included. If both are the same, nothing changes.
-- It stops once a server worked on the new database, because that then has newer data. There is no switch to force it.
+- **Run it before `migrate`, on a new, empty database.** It stops when there is anything in it that `move-data` did not put
+  there, or once a server worked on it. There is no switch to force it.
+- If the old server wrote something meanwhile, the last line says so: that is not in the copy.
+- Not copied is what only running servers need: half-finished sign-ins at other services, limits, and who runs which call.
 
 `CONNECT_MASTER_KEY` moves unchanged, because every record is encrypted with it.
 
@@ -69,7 +73,7 @@ forward if you can.
 ### On the old server
 
 As root in an SSM session. The program is the release that `.github/workflows/server.yml` publishes, or `/server` from the
-image: AMAZON_LINUX
+image: that one starts on Amazon Linux 2023 too, which has the glibc 2.34 and OpenSSL 3 it needs.
 
 ```sh
 read -rs DATABASE_URL && export DATABASE_URL      # typed or pasted, so it is in no history and no file

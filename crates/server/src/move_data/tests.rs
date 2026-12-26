@@ -1,14 +1,15 @@
 //! Made-up data only. The tests with PostgreSQL share one disposable database, so run them
 //! with `--test-threads=1`.
-use super::move_data;
+use super::{NOT_COPIED, TABLES, move_data};
 use crate::{
     accounts::AccountRow,
     connections::{ProviderGrant, credential_key},
+    postgres_store,
     store::{ENV, KEY_CHECK, Store},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, path::Path};
+use std::{collections::BTreeSet, io::Write, path::Path};
 
 const KEY: [u8; 32] = [39; 32];
 const ALICE: &str = "0a1b2c3d-alice";
@@ -169,16 +170,39 @@ fn files(folder: &Path) -> Vec<(String, String)> {
 }
 /// Runs the command and shows that it printed nothing private and left the folder alone.
 fn moved(folder: &Path, url: Option<&str>) -> Result<String, String> {
-    let (before, mut out) = (files(folder), Vec::new());
+    let before = files(folder);
+    let result = moved_while(folder, url, || ());
+    assert_eq!(files(folder), before);
+    result
+}
+/// The output, which does something else when the first line arrives: the old database was
+/// read once by then, and nothing was copied yet.
+struct Output<F>(Vec<u8>, Option<F>);
+impl<F: FnOnce()> Write for Output<F> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if let Some(meanwhile) = self.1.take() {
+            meanwhile();
+        }
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+fn moved_while(
+    folder: &Path,
+    url: Option<&str>,
+    meanwhile: impl FnOnce(),
+) -> Result<String, String> {
+    let mut out = Output(Vec::new(), Some(meanwhile));
     let result = move_data(folder, None, url, &mut out);
-    let mut text = String::from_utf8(out).unwrap();
+    let mut text = String::from_utf8(out.0).unwrap();
     if let Err(error) = &result {
         text += &format!("{error:?}");
     }
     for word in PRIVATE {
         assert!(!text.contains(word), "something private was printed");
     }
-    assert_eq!(files(folder), before);
     result.map(|()| text.clone()).map_err(|_| text)
 }
 fn stops(folder: &Path, url: Option<&str>, why: &str) {
@@ -323,28 +347,29 @@ fn check_stops_at_everything_postgresql_would_refuse() {
 }
 
 fn disposable() -> (String, postgres::Client) {
-    let url = std::env::var("CONNECT_TEST_DATABASE_URL").expect("set disposable PostgreSQL URL");
-    let config: postgres::Config = url.parse().unwrap();
-    assert!(
-        config.get_dbname().is_some_and(|n| n.ends_with("_test")),
-        "test refuses a database whose name does not end in _test"
-    );
-    let mut control = config.connect(postgres::NoTls).unwrap();
+    let url = crate::copies_tests::database();
+    let mut control = crate::database::postgres_client(&url).unwrap();
     control
         .batch_execute("DROP SCHEMA IF EXISTS connect CASCADE")
         .unwrap();
     (url, control)
 }
+/// The database as `migrate` leaves it.
+fn migrated(url: &str) -> Store {
+    let store = Store::postgres(url, &KEY, 2).unwrap();
+    postgres_store::prepare(&store).unwrap();
+    postgres_store::prepared(&store).unwrap();
+    store
+}
 /// Every row and who wrote it, so that also a rewrite of the same row shows.
 fn state(control: &mut postgres::Client) -> Vec<Option<String>> {
-    let tables = super::TABLES.iter().map(|table| table.name);
-    tables
-        .chain(["metadata", "records_rowid_seq"])
-        .map(|table| {
-            let written = if table == "records_rowid_seq" { "''" } else { "t.xmin::text" };
-            let sql = format!("SELECT md5(string_agg(md5({written}||t::text),'' ORDER BY md5(t::text))) FROM connect.{table} t");
-            control.query_one(&sql, &[]).unwrap().get(0)
-        })
+    let tables = TABLES.iter().map(|t| t.name).chain(NOT_COPIED);
+    let rows = tables.chain(["metadata"]).map(|table| {
+        format!("SELECT md5(string_agg(md5(t.xmin::text||t::text),'' ORDER BY md5(t::text))) FROM connect.{table} t")
+    });
+    let next = "SELECT last_value::text||is_called::text FROM connect.records_rowid_seq".into();
+    rows.chain([next])
+        .map(|sql| control.query_one(&sql, &[]).unwrap().get(0))
         .collect()
 }
 
@@ -357,9 +382,8 @@ fn everything_arrives_and_a_second_run_follows_the_source() {
     let store = old_database(folder.path(), KEY);
     let content = everything(&store);
     drop(store);
-    // `migrate` may have run before: its allocator must not stay.
-    drop(Store::open_postgres(&url, &KEY).unwrap());
     let first = moved(folder.path(), Some(&url)).unwrap();
+    assert!(first.ends_with("opens with this key.\n"), "{first}");
     assert!(first.contains("now holds exactly the same"), "{first}");
     let after_first = state(&mut control);
     let again = moved(folder.path(), Some(&url)).unwrap();
@@ -369,7 +393,7 @@ fn everything_arrives_and_a_second_run_follows_the_source() {
         first.lines().take(11).collect::<Vec<_>>(),
         again.lines().take(11).collect::<Vec<_>>()
     );
-    let new = Store::open_postgres(&url, &KEY).unwrap();
+    let new = migrated(&url);
     assert_eq!(everything(&new), content);
     drop(new);
 
@@ -401,9 +425,17 @@ fn everything_arrives_and_a_second_run_follows_the_source() {
         .unwrap();
     let content = everything(&store);
     drop(store);
+    // `migrate` noted a call that was not over. The note points at a record.
+    control
+        .batch_execute("INSERT INTO connect.pending_calls(id,copy,alive_until) SELECT id,'',0 FROM connect.records WHERE kind='call' LIMIT 1")
+        .unwrap();
     let changed = moved(folder.path(), Some(&url)).unwrap();
     assert!(changed.contains("now holds exactly the same"), "{changed}");
-    let new = Store::open_postgres(&url, &KEY).unwrap();
+    let not_ready = Store::postgres(&url, &KEY, 1).unwrap();
+    let refusal = postgres_store::check(&not_ready).unwrap_err().1.message;
+    assert!(refusal.contains("migrate"), "{refusal}");
+    drop(not_ready);
+    let new = migrated(&url);
     assert_eq!(everything(&new), content);
     assert!(
         new.get::<Value>("connection", &connections[1])
@@ -417,6 +449,28 @@ fn everything_arrives_and_a_second_run_follows_the_source() {
             .collect::<Vec<_>>(),
         [("header", "header-secret")]
     );
+
+    // While the old server runs, the copy holds what was there when it began.
+    let store = Store::open(&path, &KEY).unwrap();
+    let running = moved_while(folder.path(), Some(&url), || ()).unwrap();
+    assert!(running.ends_with("Nothing was changed.\n"), "{running}");
+    let write = || {
+        store.record_webhook("event-3", "", None).unwrap();
+    };
+    control
+        .batch_execute("DELETE FROM connect.accounts_webhook_events")
+        .unwrap();
+    let text = moved_while(folder.path(), Some(&url), write).unwrap();
+    assert!(text.contains("now holds exactly the same"), "{text}");
+    assert!(
+        text.ends_with("For the last copy, stop it first.\n"),
+        "{text}"
+    );
+    let copied = "SELECT count(*) FROM connect.accounts_webhook_events";
+    let copied: i64 = control.query_one(copied, &[]).unwrap().get(0);
+    assert_eq!(copied, 2);
+    drop(store);
+    moved(folder.path(), Some(&url)).unwrap();
 
     // Both sides would now give out the same new ids, and none was ever used before.
     let old = Store::open(&path, &KEY).unwrap();
@@ -456,17 +510,70 @@ fn everything_arrives_and_a_second_run_follows_the_source() {
         .unwrap();
 }
 
+/// Servers before `served_at` already worked on PostgreSQL, with the same tables and key.
+#[test]
+#[ignore = "requires CONNECT_TEST_DATABASE_URL pointing to a disposable *_test database"]
+fn data_that_somebody_else_put_there_stays() {
+    let (url, mut control) = disposable();
+    let folder = tempfile::tempdir().unwrap();
+    drop(old_database(folder.path(), KEY));
+    let mut untouched = || {
+        let before = state(&mut control);
+        stops(
+            folder.path(),
+            Some(&url),
+            "already holds data that move-data did not put there",
+        );
+        assert_eq!(state(&mut control), before);
+    };
+    // Only `migrate` ran.
+    let server = migrated(&url);
+    untouched();
+    // A server worked.
+    server
+        .create_public(
+            "connection",
+            ENV,
+            ALICE,
+            ALICE,
+            None,
+            None,
+            |id| json!({"id":id}),
+        )
+        .unwrap();
+    untouched();
+    // Records alone are enough, whatever else is missing.
+    control
+        .batch_execute("DELETE FROM connect.metadata; DELETE FROM connect.public_id_allocator; DELETE FROM connect.public_ids")
+        .unwrap();
+    let before = state(&mut control);
+    stops(folder.path(), Some(&url), "Use a new, empty database");
+    assert_eq!(state(&mut control), before);
+    control
+        .batch_execute("DROP SCHEMA connect CASCADE")
+        .unwrap();
+}
+
 #[test]
 #[ignore = "requires CONNECT_TEST_DATABASE_URL pointing to a disposable *_test database"]
 fn every_stop_leaves_postgresql_as_it_was() {
     let (url, mut control) = disposable();
     let folder = tempfile::tempdir().unwrap();
     drop(old_database(folder.path(), KEY));
-    drop(Store::open_postgres(&url, &KEY).unwrap());
-    let empty = state(&mut control);
     for (odd, why) in odd_folders() {
         stops(odd.path(), Some(&url), why);
     }
+    let tables = "SELECT count(*) FROM pg_tables WHERE schemaname='connect'";
+    let tables: i64 = control.query_one(tables, &[]).unwrap().get(0);
+    assert_eq!(tables, 0);
+    control
+        .batch_execute(&format!(
+            "CREATE SCHEMA connect; SET search_path=connect; {} {}",
+            postgres_store::SCHEMA,
+            postgres_store::RUNNING
+        ))
+        .unwrap();
+    let empty = state(&mut control);
     // Something in PostgreSQL changes a row while it is copied.
     control
         .batch_execute(
@@ -508,6 +615,7 @@ fn every_stop_leaves_postgresql_as_it_was() {
     assert_eq!(state(&mut control), empty);
 
     moved(folder.path(), Some(&url)).unwrap();
+    drop(migrated(&url));
     let full = state(&mut control);
     // A database of another key.
     let stranger = tempfile::tempdir().unwrap();
