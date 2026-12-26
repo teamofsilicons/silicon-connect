@@ -489,6 +489,10 @@ class Journey:
         self.check("The approved tool works; the rejected one answers permission_required",
                    allowed["result"]["structuredContent"]["arguments"]["message"] == "approved" and denied["error"]["code"] == "permission_required", denied)
         self.cli("owner", "connection", "rm", "asked")
+        erased = self.cli("silicon", "activity", "show", allowed["call_id"])
+        assets = self.cli("silicon", "asset", "ls", allowed["call_id"], expected=False)
+        self.check("Deleting a connection erases what others' calls returned; the call and a clear reason stay",
+                   erased["result"] is None and erased["result_expired"] is True and assets["error"]["code"] == "result_expired", assets)
 
     def services(self):
         """People wait for a service, an admin adds it, and a Silicon that is not theirs asks for some of it."""
@@ -540,7 +544,11 @@ class Journey:
         inspected = self.cli("owner", "account", "show", "personal", "--account", "si:researcher")
         self.check("The custodian inspects its Silicon's personal account without seeing the secret",
                    inspected["connected"] is True and "fixture-silicon-token" not in json.dumps(inspected))
+        personal_call = self.cli("silicon", "tool", "call", "personal", "whoami")["call_id"]
         self.cli("owner", "account", "disconnect", "personal", "--account", "si:researcher")
+        erased = self.cli("silicon", "activity", "show", personal_call)
+        self.check("Disconnecting an account erases what its calls returned, and Activity says so",
+                   erased["result"] is None and erased["result_expired"] is True and erased["status"] == "completed", erased)
         self.cli("silicon", "tool", "call", "personal", "whoami", expected=False)
         self.check("The custodian's disconnect immediately blocks further personal use")
         self.cli("owner", "connection", "new", "oauth", "--transport", "http", "--url", self.provider + "/mcp/oauth", "--auth", "shared", "--visibility", "circle")

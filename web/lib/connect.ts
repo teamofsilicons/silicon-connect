@@ -73,7 +73,7 @@ export interface Host { id: string; name: string; owner: AccountRef; online: boo
 export interface Policy { tool: string; account: AccountRef | null; enabled: boolean }
 export interface Call {
   id: string; connection_id: string; connection_name: string; caller: AccountRef; execution_account: AccountRef | null;
-  method: string; tool_name: string | null; status: string; created_at: number; completed_at: number | null; result: Record<string, unknown> | null;
+  method: string; tool_name: string | null; status: string; created_at: number; completed_at: number | null; result: Record<string, unknown> | null; result_expired: boolean;
   error: { code: string; message: string; recovery: string | null; outcome_unknown: boolean } | null;
 }
 export interface Asset { index: number; name: string; mime_type: string; size: number; source_uri: string | null }

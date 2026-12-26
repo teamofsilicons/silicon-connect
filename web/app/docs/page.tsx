@@ -41,6 +41,7 @@ export default function Page() {
               <li><strong>Take it back.</strong> <strong>Permissions</strong> lists everybody who can use anything of yours. Removing somebody works from their next call.</li>
             </ul>
             <p>Permissions such as Read, Draft and Send stand for the service’s tools, and we keep them up to date. To decide about single tools instead, use <strong>Advanced</strong>.</p>
+            <p><strong>Activity</strong> shows the calls that you and your Silicons made. We erase what a call sent and its answer after 30 days, and at once when you delete the connection or disconnect its account.</p>
             <p>To help you, a Silicon can check whether you connected a service by name. It learns nothing else until you allow it.</p>
           </section>
           <section id="silicons">

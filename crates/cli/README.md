@@ -188,7 +188,9 @@ undo what the provider already did. `asset ls <call>` lists files a call returne
 <new-file>` saves one without replacing a file, and `asset link <call> <index>` makes a link that works once, for 60
 seconds. `resource ls/templates/read`, `prompt ls/get` and `completion get` follow what the MCP offers.
 
-You see your own calls and, for a Silicon you look after, its calls.
+You see your own calls and, for a Silicon you look after, its calls. The input and result of a call are erased after 30
+days, and at once when its connection is deleted or its provider account is disconnected. `activity show` then says
+`"result_expired": true`; `asset` commands and a repeated idempotency key answer `result_expired`.
 
 ## Settings
 
