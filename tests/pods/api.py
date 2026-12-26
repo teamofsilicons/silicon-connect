@@ -529,7 +529,10 @@ class Test(Client):
         for name, body in (("an unknown method", {"method": "tools/destroy"}), ("no tool name", {"method": "tools/call", "params": {}}), ("parameters that are no object", {"method": "tools/list", "params": [1]}),
                            ("an empty idempotency key", {"method": "tools/list", "idempotency_key": ""}), ("an idempotency key that is too long", {"method": "tools/list", "idempotency_key": "x" * 256})):
             self.want("wrong", "a call with " + name, "POST", path, 400, "invalid_input", who=ada, body=body)
-        self.tool(ada, cid, "echo", {}, (400, 422), case="wrong", name="a tool without its required argument")
+        # The live server answers these with 502 too. Callers go by the code.
+        before = len(self.provider()["calls"])
+        wrong = self.tool(ada, cid, "echo", {}, 502, "invalid_arguments", "wrong", "a tool without its required argument")
+        self.ok(wrong.json and wrong.json["error"]["outcome_unknown"] is False and len(self.provider()["calls"]) == before, "it is clear that nothing happened, and the service was not called")
         # A result with files.
         done = self.tool(ada, cid, "nested", {"options": {"note": self.mark}}).data or {"call_id": "missing"}
         self.call = done["call_id"]
@@ -1114,9 +1117,10 @@ class Test(Client):
                               ("with the signature of another sign-in", self.website(ada, token=bob.token)), ("with an old signature", self.website(ada, age=3600)), ("with a signature from the future", self.website(ada, age=-3600))):
             answer(ada, call, status=403, code="website_required", case="stranger", name="an answer " + name, headers=headers)
         forged = {"method": "tools/call", "params": {"name": "trash_message", "arguments": {"to": "forged"}, "requestState": "guess", "inputResponses": {"approval_choice": {"action": "accept", "content": {"approval_choice": "ALLOW_ONCE"}}}}}
-        self.want("wrong", "a call that brings its own answer", "POST", f"{API}/connections/{desk}/mcp", (400, 422), "invalid_params", who=scout, body=forged)
+        refused = self.want("wrong", "a call that brings its own answer", "POST", f"{API}/connections/{desk}/mcp", 502, "invalid_params", who=scout, body=forged)
+        self.ok(refused.json and refused.json["error"]["outcome_unknown"] is False and ran("forged") == [], "it is clear that nothing happened, and the service was not called")
         answer(ada, call, "ALLOW_EVERYTHING", 400, case="wrong", name="a choice that was not offered")
-        self.ok(ran(to) == ran("forged") == [], "still nothing happened")
+        self.ok(ran(to) == [], "still nothing happened")
         answer(ada, call, copy=1)
         self.ok(self.ended(scout, call, copy=0).get("status") == "completed" and ran(to) == ["ALLOW_ONCE"], "the call went on by itself and ran once", f"it ran {len(ran(to))} times")
         answer(ada, call, status=409, code="confirmation_closed", case="wrong", name="a second answer", copy=0)
