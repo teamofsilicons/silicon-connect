@@ -6,14 +6,6 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
-failed=0
-point() { # point TEXT COMMAND...
-  local text=$1 begin=$SECONDS; shift
-  # In the background, because bash forgets "stop at the first error" inside an "if".
-  (set -e; "$@") >"$WORK/out" 2>&1 &
-  if wait $!; then echo "pass  $text ($((SECONDS - begin)) s)"
-  else echo "FAIL  $text ($((SECONDS - begin)) s)"; tail -15 "$WORK/out" | cut -c1-600; failed=1; fi
-}
 files() { docker exec $N-world sh -c 'cd /data && sha256sum *'; }
 
 old_server() {
@@ -71,7 +63,7 @@ point "The server of today works with SQLite" old_server
 point "move-data --check reads its data while it runs, and leaves no trace" practice
 point "move-data copies everything over TLS, twice, then migrate" move
 point "Two copies start with a read-only disk and ${MEMORY:-256m} of memory" begin_both
-point "Everything is there after the move, and saved sign-ins work" check moved
+point "Everything is there after the move, saved sign-ins work, and an open question gets its answer" check moved
 point "1. What copy 1 saves, copy 2 reads at once. Sign-ins too" check shared
 point "2. A host on copy 1 gets a job of copy 2, and copy 2 cancels a call on copy 1" check live
 point "3. Work on a timer happens once" check once

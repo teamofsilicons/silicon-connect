@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The made-up neighbours of the copies, all in one container: Accounts (port 9001), MCP servers (9002) and Ting (9003).
+"""The made-up neighbours of the copies, all in one container: Accounts (port 9001), MCP servers (9002), and Ting,
+Organizations and Contacts (9003).
 
 It runs the fakes of tests/e2e and adds what they lack: proofs for Ting, a Ting that counts what arrives, and calls of
 more than ten seconds. Everything here is made up.
@@ -32,10 +33,13 @@ class Ting(accounts_fake.Handler):
     arrived = collections.Counter()
 
     def route(self, method, path, parts, body):
+        if parts[:2] == ["v1", "integrations"]:  # Organizations: nobody is in one
+            claims = self.fake.introspect({"token": self.headers.get("Authorization", "").removeprefix("Bearer ")})
+            return 200, {"account_uuid": claims.get("sub"), "organizations": [], "groups": [], "share_targets": []}
         if path == "/v1/tings":
             time.sleep(0.2)  # enough for a second copy to send the same one
             self.arrived[body["key"]] += 1
-        return 200, {"id": "made-up", "items": [], "arrived": self.arrived} if method == "GET" else {"id": "made-up", "items": []}
+        return 200, {"id": "made-up", "items": [], "total": 0, "arrived": self.arrived} if method == "GET" else {"id": "made-up", "items": []}
 
 
 def longer(answer):
@@ -63,6 +67,7 @@ def main():
     servers[0].fake = accounts_fake.Fake(ACCOUNTS, accounts_fake.DEFAULT_SECRET)
     servers[0].fake.webhook = {"url": "http://127.0.0.1:8080/webhooks/accounts", "secret": WEBHOOK_SECRET}
     servers[1].fixture = fixtures.Fixtures(MCP)
+    servers[2].fake = servers[0].fake
     for server in servers[1:]:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     servers[0].serve_forever()

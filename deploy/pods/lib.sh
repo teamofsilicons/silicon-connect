@@ -27,7 +27,8 @@ DATABASE="postgresql://connect:made-up@db.connect.test:5432/connect?sslmode=veri
 SETTINGS=(-e CONNECT_MASTER_KEY="$KEY" -e CONNECT_APP_SECRET=sa_app_connect_fixture_secret_not_real
   -e CONNECT_ACCOUNTS_WEBHOOK_SECRET=whsec_made_up_for_two_copies -e CONNECT_ALLOWED_UPSTREAM_ORIGINS=http://127.0.0.1:9002
   -e SILICON_CONNECT_BACKEND_URL=http://127.0.0.1:8080 -e SILICON_CONNECT_URL=http://127.0.0.1:4381
-  -e SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9001 -e SILICON_TING_BACKEND_URL=http://127.0.0.1:9003)
+  -e SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9001 -e SILICON_TING_BACKEND_URL=http://127.0.0.1:9003
+  -e SILICON_ORGANIZATIONS_BACKEND_URL=http://127.0.0.1:9003 -e SILICON_CONTACTS_BACKEND_URL=http://127.0.0.1:9003)
 POD=(--network container:$N-world --read-only --cap-drop ALL --security-opt no-new-privileges)
 PG=(-e DATABASE_URL="$DATABASE" -v $N-tls:/certificates:ro)
 
@@ -40,7 +41,7 @@ certificates() {
 }
 start_around() {
   (mkdir "$WORK/tls" && cd "$WORK/tls" && certificates) >"$WORK/openssl.log" 2>&1 || { cat "$WORK/openssl.log"; return 1; }
-  docker network create $N >/dev/null
+  docker network create --internal $N >/dev/null  # nothing here can reach a real service
   docker run -d --name $N-world --network $N -v $N-tls:/tls -v $N-data:/data $PYTHON sleep 3600 >/dev/null
   docker cp "$WORK/tls/." $N-world:/tls >/dev/null 2>&1
   docker exec $N-world sh -c 'chmod 644 /tls/*.pem; chown 65532 /data; mkdir -p /connect/tests /connect/deploy'
@@ -52,6 +53,14 @@ start_around() {
       exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/server.pem -c ssl_key_file=/server.key' >/dev/null
   until docker exec $N-db pg_isready -q -h 127.0.0.1; do sleep 0.3; done
   docker exec $N-db psql -q -U postgres -c "CREATE ROLE connect LOGIN PASSWORD 'made-up'" -c "CREATE DATABASE connect OWNER connect"
+}
+failed=0
+point() { # point TEXT COMMAND...
+  local text=$1 begin=$SECONDS; shift
+  # In the background, because bash forgets "stop at the first error" inside an "if".
+  (set -e; "$@") >"$WORK/out" 2>&1 &
+  if wait $!; then echo "pass  $text ($((SECONDS - begin)) s)"
+  else echo "FAIL  $text ($((SECONDS - begin)) s)"; tail -15 "$WORK/out" | cut -c1-600; failed=1; fi
 }
 # One command of the image, in a container that can write nothing at all.
 tool() { docker run --rm --name $N-tool "${POD[@]}" --memory "${MEMORY:-256m}" --memory-swap "${MEMORY:-256m}" "${SETTINGS[@]}" -v $N-data:/data "$@"; }

@@ -3,9 +3,12 @@
 use super::{NOT_COPIED, TABLES, move_data};
 use crate::{
     accounts::AccountRow,
+    calls,
     connections::{ProviderGrant, credential_key},
     copies_tests::blocking_alone,
+    execution::{CallRecord, InvocationData},
     postgres_store,
+    state::{App, Config, now},
     store::{ENV, KEY_CHECK, Store},
 };
 use serde_json::{Value, json};
@@ -29,6 +32,7 @@ const PRIVATE: &[&str] = &[
     "replay-hash",
     "event-1",
     "old-record",
+    "provider-state",
     "disposable-ci-only",
     "2727272727",
     "Drop me",
@@ -37,6 +41,7 @@ const KINDS: &[&str] = &[
     "connection",
     "credential",
     "call",
+    "confirmation",
     "host",
     "report",
     "grant",
@@ -53,12 +58,43 @@ fn grant(connection: &str, kind: &str) -> ProviderGrant {
     .unwrap()
 }
 
+fn call(id: String, more: Value) -> Value {
+    let mut call = serde_json::to_value(CallRecord {
+        invocation: InvocationData {
+            id,
+            status: "completed".into(),
+            ..Default::default()
+        },
+        caller_uuid: ALICE.into(),
+        ..Default::default()
+    })
+    .unwrap();
+    call["more"] = more;
+    call
+}
+/// What a service asked before it runs the call `id`.
+fn question(id: &str, answer: Option<&str>) -> Value {
+    let open = answer.is_none();
+    json!({
+        "id": id, "caller_uuid": ALICE, "fingerprint": "f", "account": ALICE, "asked": [ALICE],
+        "created_at": now(), "expires_at": now() + 86_400, "notification_id": "n",
+        "title": if open { "Allow it?" } else { "" }, "message": if open { "**To:** Zoë 🦊" } else { "" },
+        "choices": if open { json!([{"value":"ALLOW_ONCE","label":"Allow once","effect":"once"}]) } else { json!([]) },
+        "prompt": "approval_choice", "field": "approval_choice",
+        "request_state": open.then_some("provider-state"),
+        "answered_by": answer.map(|_| ALICE), "answer": answer, "told": !open,
+    })
+}
+
 /// A database as the real server leaves it, and rows from long ago beside them.
 fn old_database(folder: &Path, key: [u8; 32]) -> Store {
     std::fs::write(folder.join("master.key"), key).unwrap();
     let store = Store::open(&folder.join("connect.sqlite"), &key).unwrap();
     let make = |kind: &str, name: Option<&str>, replay: Option<&str>, more: Value| -> String {
-        let make = |id: String| json!({"id":id,"owner_uuid":ALICE,"more":more});
+        let make = |id: String| match kind {
+            "call" => call(id, more),
+            _ => json!({"id":id,"owner_uuid":ALICE,"more":more}),
+        };
         let made = store.create_public(kind, ENV, ALICE, ALICE, name, replay, make);
         made.unwrap().0["id"].as_str().unwrap().into()
     };
@@ -94,6 +130,27 @@ fn old_database(folder: &Path, key: [u8; 32]) -> Store {
             true
         })
         .unwrap();
+    // A call that waits for a person's answer, one that got it, one whose content was erased,
+    // and one that still ran when the server stopped.
+    let left = |change: &dyn Fn(&mut CallRecord)| {
+        let id = make("call", None, None, Value::Null);
+        let change = |r: &mut CallRecord| {
+            change(r);
+            true
+        };
+        store.update::<CallRecord>("call", &id, change).unwrap();
+        id
+    };
+    let waiting = left(&|r| r.invocation.status = "awaiting_confirmation".into());
+    let answered = left(&|r| r.invocation.result = Some(json!({"content":[]})));
+    left(&|r| r.erased = true);
+    left(&|r| r.invocation.status = "running".into());
+    for (id, answer) in [(&waiting, None), (&answered, Some("Allow once"))] {
+        let question = question(id, answer);
+        store
+            .put("confirmation", id, ENV, ALICE, ALICE, None, &question, None)
+            .unwrap();
+    }
     let account = |uuid: &str, change: &dyn Fn(&mut AccountRow)| {
         let mut row = AccountRow::new(uuid, "carbon");
         change(&mut row);
@@ -225,7 +282,7 @@ fn check_reads_a_stopped_a_killed_and_a_locked_folder_without_a_trace() {
     assert_eq!(files(folder.path()).len(), 2);
     let text = moved(folder.path(), None).unwrap();
     assert!(text.ends_with("Nothing was written.\n"), "{text}");
-    assert_eq!(text.lines().count(), 12, "{text}");
+    assert_eq!(text.lines().count(), 13, "{text}");
     assert!(
         text.contains("\n  credential                     2\n"),
         "{text}"
@@ -392,8 +449,8 @@ fn everything_arrives_and_a_second_run_follows_the_source() {
     assert!(again.ends_with("Nothing was changed.\n"), "{again}");
     assert_eq!(state(&mut control), after_first);
     assert_eq!(
-        first.lines().take(11).collect::<Vec<_>>(),
-        again.lines().take(11).collect::<Vec<_>>()
+        first.lines().take(12).collect::<Vec<_>>(),
+        again.lines().take(12).collect::<Vec<_>>()
     );
     let new = migrated(&url);
     assert_eq!(everything(&new), content);
@@ -482,7 +539,7 @@ fn everything_arrives_and_a_second_run_follows_the_source() {
         let ids = all.query_map([], |r| r.get(0)).unwrap();
         ids.collect::<rusqlite::Result<_>>().unwrap()
     };
-    assert_eq!(used.len(), 8);
+    assert_eq!(used.len(), 12);
     for _ in 0..20 {
         let [id, same] = [&new, &old].map(|store| {
             let made = store.create_public(
@@ -507,6 +564,43 @@ fn everything_arrives_and_a_second_run_follows_the_source() {
         .unwrap();
     assert!(!created && replayed["more"].as_str().unwrap().len() == 2_000_000);
     drop(new);
+    control
+        .batch_execute("DROP SCHEMA connect CASCADE")
+        .unwrap();
+}
+
+#[test]
+#[ignore = "requires CONNECT_TEST_DATABASE_URL pointing to a disposable *_test database"]
+fn a_question_goes_on_waiting_after_the_move() {
+    let _alone = blocking_alone();
+    let (url, mut control) = disposable();
+    let folder = tempfile::tempdir().unwrap();
+    let store = old_database(folder.path(), KEY);
+    let read = |store: &Store| {
+        ["call", "confirmation"].map(|kind| store.list::<Value>(kind, None).unwrap())
+    };
+    let [mut calls, questions] = read(&store);
+    drop(store);
+    moved(folder.path(), Some(&url)).unwrap();
+    let mut config = Config::local(folder.path(), "http://127.0.0.1:9");
+    config.database_url = Some(url);
+    config.master_key = Some(KEY);
+    App::migrate(config.clone()).unwrap();
+    let app = App::new(config).unwrap();
+    assert_eq!(read(&app.store), [calls.clone(), questions.clone()]);
+    // A copy regularly ends the calls of copies that are gone. Nobody runs the one that ran
+    // on the old server, and the one that waits for a person is no such call.
+    calls::end_abandoned(&app).unwrap();
+    let [now_calls, now_questions] = read(&app.store);
+    assert_eq!(now_questions, questions);
+    let status = |call: &Value| call["invocation"]["status"].as_str().unwrap().to_owned();
+    let ran = calls.iter().position(|c| status(c) == "running").unwrap();
+    assert_eq!(status(&now_calls[ran]), "unknown");
+    calls[ran] = now_calls[ran].clone();
+    assert_eq!(now_calls, calls);
+    let waiting = |c: &&Value| status(c) == "awaiting_confirmation";
+    assert_eq!(now_calls.iter().filter(waiting).count(), 1);
+    drop(app);
     control
         .batch_execute("DROP SCHEMA connect CASCADE")
         .unwrap();

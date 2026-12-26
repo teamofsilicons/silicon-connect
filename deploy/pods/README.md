@@ -25,6 +25,7 @@ You need Docker and `openssl`.
 docker build -t connect:work .
 deploy/pods/test.sh connect:work         # everything: two-copies.sh, then every API call with tests/pods/api.sh
 deploy/pods/two-copies.sh connect:work   # moves made-up old data, then tests two copies
+deploy/pods/from-live.sh connect:work    # the move, with old data made by the program that runs live
 deploy/pods/measure.sh connect:work      # what one copy needs with a quarter of a processor and 128 MB
 deploy/pods/large-move.sh connect:work   # how long a large database takes to move, and with how much memory
 ```
@@ -65,15 +66,29 @@ the key. Only when all of that is right does the copy stay; otherwise PostgreSQL
 
 ### The real move
 
-1. Create a new, empty database. Not the one from the practice.
-2. Stop the old server: `systemctl stop silicon-connect silicon-connect-backup.timer`. From here people wait.
-3. On the old server, run `move-data`. It ends with "PostgreSQL now holds exactly the same".
-4. In the cluster, with the same `CONNECT_MASTER_KEY`: `migrate`, then start the pods.
-5. Sign in, look at the connections, call a tool that needs a saved sign-in. Then change the address.
+`move-data` runs wherever the key and the new database can be reached: as a job from the image, with the unpacked backup
+mounted, or on the old server.
 
-**Going back.** The old file is as it was. Before step 5 is finished, start the old server again. After people used the new
-one, what they did since is only in PostgreSQL, and a sign-in that was renewed there may have to be done again: fix
-forward if you can.
+1. Create a new, empty database. Not the one from the practice.
+2. On the old server, as root: `systemctl stop silicon-connect-backup.timer silicon-connect`. From here people wait, and
+   nobody may start it again.
+3. **Then make the last backup:** `systemctl start silicon-connect-backup`. It is done when the command returns, and
+   `journalctl -u silicon-connect-backup` names the file. An older, hourly one lacks what people did since.
+4. Unpack that backup as `connect.sqlite` into an empty folder. It is one file and needs no other.
+5. Run `move-data --from FOLDER` with the same `CONNECT_MASTER_KEY` as before. It ends with "PostgreSQL now holds exactly
+   the same". Delete the unpacked file.
+6. `migrate`, then start the pods, all with that key.
+7. Sign in, look at the connections, call a tool that needs a saved sign-in. Then change the address.
+
+A call that waits for somebody's confirmation goes on waiting, and its answer sends it once. A call that still ran when
+the old server stopped ends as "unknown" and is never sent again.
+
+**Going back.** The old file is as it was. Before the pods start, start the old server again. After that, what people did
+is only in PostgreSQL, and a sign-in that was renewed there may have to be done again: fix forward if you can.
+
+**Old backups must be gone within 40 days,** as the [privacy page](../../web/app/privacy/page.tsx) promises. The bucket
+deletes each one by itself. Whoever removes the old server also deletes its disk, its snapshots and every copy made for
+the move, in time. The page has to say what is true for the backups of the new database.
 
 ### On the old server
 
