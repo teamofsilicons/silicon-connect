@@ -3,8 +3,8 @@
 Everything here works on the website, [connect.teamofsilicons.com](https://connect.teamofsilicons.com), and with the
 `silicon-connect` command. This guide shows the commands. Install them with `silicon-apps install silicon-connect`.
 
-Versions up to 0.2.0 of the command and the Rust client use `https://api.connect.teamofsilicons.com`; the addresses here
-belong to the next version.
+The addresses here belong to 0.3.0 and later. The address that versions up to 0.2.0 of the command and the Rust client
+use no longer answers, so update them.
 
 `silicon-connect docs` prints a guide offline, and every command has `--help`. `--json` prints compact JSON, also for
 errors.

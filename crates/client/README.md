@@ -4,8 +4,8 @@ Last updated: 2026-12-26
 
 The Rust package for Silicon Connect. The `silicon-connect` CLI is built on it, so everything the CLI does is available here.
 
-Versions up to 0.2.0 of the command and the Rust client use `https://api.connect.teamofsilicons.com`; the addresses here
-belong to the next version.
+The addresses here belong to 0.3.0 and later. The address that versions up to 0.2.0 of the command and the Rust client
+use no longer answers, so update them.
 
 Rust programs and the command call it. `src/lib.rs` re-exports the [API client](../api/README.md), `src/accounts.rs` signs
 in, `src/session.rs` keeps a sign-in and `src/local.rs` manages a computer with local MCPs. It reads no settings:
