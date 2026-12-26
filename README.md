@@ -86,4 +86,4 @@ Each folder has a README that explains its code. When you change code in a folde
 - [Files in results](docs/ASSETS.md)
 - [Development](docs/development.md)
 
-The current version is 0.2.0. Licensed under [MIT](LICENSE).
+The current version is 0.3.0. Licensed under [MIT](LICENSE).

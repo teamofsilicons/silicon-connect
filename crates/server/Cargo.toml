@@ -6,8 +6,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-silicon-connect-core = { path = "../core", version = "0.2.0" }
-silicon-connect-mcp = { path = "../mcp", version = "0.2.0" }
+silicon-connect-core = { path = "../core", version = "0.3.0" }
+silicon-connect-mcp = { path = "../mcp", version = "0.3.0" }
 anyhow = "1"
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["full"] }
@@ -34,7 +34,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 subtle = "2"
 # 0.10.0, not on crates.io yet. It becomes the normal version again before Connect is released.
-silicon-accounts-client = { git = "https://github.com/teamofsilicons/silicon-accounts", rev = "595da90ad98bf89e1e59ab2104083524ed0bb684" }
+silicon-accounts-client = "0.10.0"
 clap = { version = "4.5", features = ["derive", "env"] }
 
 [dev-dependencies]

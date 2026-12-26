@@ -21,7 +21,7 @@ the program passes every address and path. The public addresses are constants in
 - `local`: explicit host registries and the embedded host daemon.
 
 ```toml
-silicon-connect-client = { version = "0.2.0", features = ["session", "local"] }
+silicon-connect-client = { version = "0.3.0", features = ["session", "local"] }
 ```
 
 ## Sign in and call a tool
