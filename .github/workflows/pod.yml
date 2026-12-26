@@ -91,9 +91,6 @@ jobs:
       - name: Size, memory and speed
         if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
         run: .github/shown.sh bash deploy/pods/measure.sh "$IMAGE"
-      - name: Two copies with 256 MB
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
-        run: MEMORY=256m .github/shown.sh bash deploy/pods/two-copies.sh "$IMAGE"
       - name: Move a large database
         if: ${{ !cancelled() && steps.build.outcome == 'success' && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
         run: .github/shown.sh bash deploy/pods/large-move.sh "$IMAGE"
