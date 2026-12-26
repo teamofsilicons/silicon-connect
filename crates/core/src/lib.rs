@@ -507,6 +507,9 @@ pub struct Invocation {
     pub created_at: i64,
     pub completed_at: Option<i64>,
     pub result: Option<Value>,
+    /// The call finished with a result that has since been erased.
+    #[serde(default)]
+    pub result_expired: bool,
     pub error: Option<ApiError>,
 }
 

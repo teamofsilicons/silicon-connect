@@ -4,7 +4,7 @@ import { account, appConfig, PROVIDERS, signedIn, watchErrors, type Person } fro
 
 test.describe.configure({ mode: "serial" });
 
-let owner: Page, silicon: Page, scout: Person, connection = "";
+let owner: Page, silicon: Page, scout: Person, connection = "", call = "";
 const contexts: BrowserContext[] = [];
 let errors: string[][] = [];
 
@@ -74,6 +74,7 @@ test("the Carbon sees the call, then takes the permission back", async () => {
   await owner.goto("/activity");
   await owner.getByRole("link", { name: /echo.*scout/ }).first().click();
   await expect(owner.getByText("hello from the browser").first()).toBeVisible();
+  call = owner.url();
   await owner.goto("/access");
   await expect(owner.getByText("2 tools")).toBeVisible();
   await owner.getByRole("button", { name: "Remove" }).click();
@@ -83,6 +84,18 @@ test("the Carbon sees the call, then takes the permission back", async () => {
   await silicon.goto("/connections");
   await expect(silicon.getByRole("heading", { name: "Connect a service" })).toBeVisible();
   await expect(silicon.getByRole("link", { name: /^mail/ })).toHaveCount(0);
+});
+
+test("disconnecting the account erases the answers, and the call says so", async () => {
+  await owner.goto(`${connection}/account`);
+  await expect(owner.getByText("Disconnecting it erases the answers of its calls.")).toBeVisible();
+  await owner.getByRole("button", { name: "Disconnect" }).click();
+  await owner.waitForTimeout(600); // The button turns into the question.
+  await owner.getByRole("button", { name: "Disconnect" }).last().click();
+  await expect(owner.getByText("Not connected")).toBeVisible();
+  await owner.goto(call);
+  await expect(owner.getByText("The answer was erased")).toBeVisible();
+  await expect(owner.getByText("hello from the browser")).toHaveCount(0);
 });
 
 test("an MCP of your own works at once and waits for review before everybody sees it", async () => {

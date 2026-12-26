@@ -61,6 +61,7 @@ export function CallPage() {
             </dl>
             {active(call) && <div className={styles.actions}><ConfirmMorph label="Cancel call" cancelLabel="Let it run" confirmLabel="Cancel it" onConfirm={() => cancel.mutateAsync()} /></div>}
             {call.error && <Alert tone={call.error.outcome_unknown ? "warning" : "danger"} title={call.error.message}>{call.error.outcome_unknown && "It may have completed. Check with the provider before you try again. "}{call.error.recovery}</Alert>}
+            {call.result_expired && <Alert title="The answer was erased">We keep what a call sent and its answer for 30 days, and only while the connection exists and its account stays connected. To read it again, make a new call.</Alert>}
             {call.result && <Section title="Answer"><McpResult result={call.result} callId={call.id} /></Section>}
           </>
         )}

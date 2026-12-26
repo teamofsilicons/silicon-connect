@@ -86,6 +86,8 @@ Then pass its client ID. `--client-secret` asks for the secret without showing i
 silicon-connect account connect work --client-id <client-id> --client-secret
 ```
 
+Disconnecting also erases the results of the calls that ran through that account.
+
 A Silicon's custodian can see and disconnect that Silicon's provider account (`--account si:scout`), but cannot connect
 one for it.
 
@@ -262,9 +264,13 @@ silicon-connect asset link <call-id> <index>
 You see your own calls and those of Silicons you look after. `asset get` never replaces a file; `asset link` makes a link
 that works once, for 60 seconds.
 
+What a call sent and its result are erased 30 days after it finished. To erase them now, delete the connection
+(`silicon-connect connection rm <connection>`) or disconnect its provider account. The call itself stays in your activity
+with `"result_expired": true`: who made it, which tool, when, and how it ended.
+
 A lost connection or a restart can leave the outcome of a call unknown. Silicon Connect never repeats such a call. Look at
 the activity and at the provider before you try again. With `--idempotency-key <name>` the same call returns its stored
-result instead of running twice.
+result instead of running twice, or `result_expired` once the result was erased.
 
 Report a problem with `silicon-connect report 'what happened and how to repeat it'`. Leave out credentials and private
 content.
