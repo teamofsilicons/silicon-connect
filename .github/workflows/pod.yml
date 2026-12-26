@@ -20,7 +20,7 @@ jobs:
       CONNECT_TEST_DATABASE_URL: postgresql://connect_fixture:disposable-ci-only@127.0.0.1:5432/connect_fixture_test
     services:
       postgres:
-        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_USER: connect_fixture
           POSTGRES_PASSWORD: disposable-ci-only
@@ -58,8 +58,5 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build --build-arg CONNECT_BUILD_REVISION -t "$IMAGE" . && docker image ls "$IMAGE"
-      - name: Two copies
-        run: if [ -f deploy/pods/two-copies.sh ]; then bash deploy/pods/two-copies.sh; else echo "::warning::not written yet"; fi
-      - name: Every API call
-        if: ${{ !cancelled() }}
-        run: if [ -f tests/pods/api.sh ]; then bash tests/pods/api.sh; else echo "::warning::not written yet"; fi
+      - name: Every backend test, with the finished image
+        run: bash deploy/pods/test.sh "$IMAGE"
