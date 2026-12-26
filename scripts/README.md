@@ -137,9 +137,8 @@ production release once it is promoted. Publish the crates in dependency order
 
 ## Service
 
-`.github/workflows/server.yml`, started by hand, tests the service and publishes its program as a GitHub release;
-[deploy/server/README.md](../deploy/server/README.md) explains how a new version goes live. The website deploys to Vercel
-([deploy/vercel.md](../deploy/vercel.md)).
+Every push to `main` tests the service and builds its image; [deploy/README.md](../deploy/README.md) explains how a new
+version goes live. The website deploys to Vercel ([deploy/vercel.md](../deploy/vercel.md)).
 
 ## Community catalog
 

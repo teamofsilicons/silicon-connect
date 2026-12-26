@@ -160,9 +160,8 @@ answers `result_expired` and is never sent again. Signing in again to the same p
 
 ## Storage
 
-In production the service is one process on [its own server](../deploy/server/README.md) with one SQLite file, copied to
-S3 every hour. A SQLite file has one process only. With `DATABASE_URL` the service uses PostgreSQL instead, keeps nothing
-on disk, and [runs as any number of copies](#several-copies).
+In production the service uses PostgreSQL, keeps nothing on disk, and [runs as several copies](#several-copies)
+([how it goes live](../deploy/README.md)). Without `DATABASE_URL` it uses one SQLite file, which has one process only.
 
 Records are encrypted with AES-256-GCM, bound to their id and owner. The database is useless without its master key: back
 up both together, and never use one key for two deployments. SQLite overwrites what is erased (`secure_delete`), so new

@@ -71,7 +71,7 @@ sample MCPs. [docs/development.md](docs/development.md) has the settings, tests 
 | `crates/cli` | The `silicon-connect` command ([guide](crates/cli/README.md)) |
 | `crates/client` | The Rust package ([guide](crates/client/README.md)), built on `api`, `core`, `daemon` and `mcp` |
 | `web` | The website ([guide](web/README.md)) |
-| `deploy` | [How it goes live](deploy/README.md): the backend on its own server, the website on Vercel |
+| `deploy` | [How it goes live](deploy/README.md): the backend in pods, the website on Vercel |
 | `scripts`, `tests/e2e` | [Checks and releases](scripts/README.md) and [end-to-end tests](tests/e2e/README.md) |
 
 Each folder has a README that explains its code. When you change code in a folder, update its README and the date in it.

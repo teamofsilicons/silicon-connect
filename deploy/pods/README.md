@@ -1,10 +1,10 @@
 # Connect in pods
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 A pod is one running copy of Connect's server in a small box. This folder shows that any copy can stop at any moment
-without a loss, and how the data of today's server gets into PostgreSQL. **Nothing here is live yet.** Today's server is
-described in [../server](../server/README.md).
+without a loss, and how the data of the old server got into PostgreSQL. **Connect has run this way since 26 December 2026.**
+The parts about the old server and the move stay as a record.
 
 ## What runs
 
