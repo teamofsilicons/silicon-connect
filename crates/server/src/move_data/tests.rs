@@ -61,7 +61,7 @@ fn grant(connection: &str, kind: &str) -> ProviderGrant {
 fn call(id: String, more: Value) -> Value {
     let mut call = serde_json::to_value(CallRecord {
         invocation: InvocationData {
-            id,
+            id: id.clone(),
             status: "completed".into(),
             ..Default::default()
         },
@@ -69,6 +69,7 @@ fn call(id: String, more: Value) -> Value {
         ..Default::default()
     })
     .unwrap();
+    call["id"] = json!(id);
     call["more"] = more;
     call
 }
