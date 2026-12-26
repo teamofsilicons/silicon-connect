@@ -226,11 +226,28 @@ def start(listen="127.0.0.1", base=4253):
     return state
 
 
+def settings(base):
+    """What the server needs to know to use these stand-ins. Its public address is made up; it has to be loopback
+    because the made-up provider only sends people back to loopback addresses."""
+    accounts, services, neighbours = (f"http://127.0.0.1:{base + n}" for n in range(3))
+    return {
+        "SILICON_CONNECT_BACKEND_URL": "https://127.0.0.1:8443", "SILICON_CONNECT_URL": "https://connect.example",
+        "SILICON_ACCOUNTS_BACKEND_URL": accounts, "SILICON_ORGANIZATIONS_BACKEND_URL": neighbours,
+        "SILICON_CONTACTS_BACKEND_URL": neighbours, "SILICON_TING_BACKEND_URL": neighbours,
+        "SILICON_TING_URL": "https://ting.example", "SILICON_APPS_URL": "https://apps.example",
+        "CONNECT_ALLOWED_UPSTREAM_ORIGINS": services, "CONNECT_ADMINS": ADMIN_UUID,
+        "CONNECT_APP_SECRET": accounts_fake.DEFAULT_SECRET, "CONNECT_ACCOUNTS_WEBHOOK_SECRET": WEBHOOK_SECRET,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--listen", default="127.0.0.1")
     parser.add_argument("--base", type=int, default=4253)
+    parser.add_argument("--settings", action="store_true", help="only print the server's settings for these stand-ins")
     args = parser.parse_args()
+    if args.settings:
+        return print(*(f"{name}={value}" for name, value in settings(args.base).items()), sep="\n")
     state = start(args.listen, args.base)
     print(json.dumps({k: state[k] for k in ("accounts", "services", "neighbours")}), flush=True)
     try:
