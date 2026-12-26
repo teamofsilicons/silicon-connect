@@ -13,6 +13,8 @@ CONNECT_E2E_BASE sets the default base port (scripts/check.py passes the environ
 import argparse
 import concurrent.futures
 import csv
+import hashlib
+import hmac
 import io
 import shutil
 import html
@@ -492,23 +494,36 @@ class Journey:
         self.cli("owner", "connection", "rm", "asked")
 
     def confirmations(self):
-        """A provider asks before it runs a tool; only the Silicon's custodian can answer, and a yes runs it once."""
+        """A provider asks before it runs a tool; only the Silicon's custodian can answer, on the website, and a yes runs it once."""
         self.cli("owner", "connection", "new", "asking", "--transport", "http", "--url", self.provider + "/mcp/asking", "--auth", "none", "--visibility", "circle")
         sent = lambda: [call["answer"] for call in request(self.provider + "/fixture/stats")["calls"] if call["account"] == "asking"]
-        owner, silicon = self.api_session("owner"), self.api_session("silicon")
+        silicon = self.api_session("silicon")
+        command_line = {"Authorization": "Bearer " + self.access_token("owner")[1]["access_token"]}
+        app_secret = json.loads((self.directory / "accounts.json").read_text())["apps"]["silicon-connect"]["app_secret"]
+
+        def website():
+            """The owner's headers as the website's server sends them: signed with the app secret."""
+            headers, timestamp = self.api_session("owner"), str(int(time.time()))
+            signed = f"{timestamp}.{headers['Authorization'].removeprefix('Bearer ')}"
+            signature = hmac.new(app_secret.encode(), signed.encode(), hashlib.sha256).hexdigest()
+            return {**headers, "X-Connect-Timestamp": timestamp, "X-Connect-Signature": "v1=" + signature}
 
         def ask(tool, to):
             error = self.cli("silicon", "tool", "call", "asking", tool, "--input", json.dumps({"to": to}), expected=False)["error"]
             assert error["code"] == "confirmation_required" and not error["outcome_unknown"], error
             return error["message"].rsplit("/", 1)[1]
 
-        def answer(call, choice, headers=owner, expected=200):
-            return request(self.backend + "/api/v1/confirmations/" + call, {"choice": choice}, headers=headers, expected=expected)
+        def answer(call, choice, headers=None, expected=200):
+            return request(self.backend + "/api/v1/confirmations/" + call, {"choice": choice}, headers=headers or website(), expected=expected)
         first = ask("send_message", "dana@example.com")
         self.check("A call that needs a confirmation waits, and nothing was sent",
                    sent() == [] and self.cli("silicon", "activity", "show", first)["status"] == "awaiting_confirmation")
         refused = answer(first, "ALLOW_ONCE", silicon, 403)
         self.check("The Silicon cannot confirm for itself", refused["error"]["code"] == "carbon_required" and sent() == [], refused)
+        refused = answer(first, "ALLOW_ONCE", command_line, 403)
+        self.check("The custodian's own command-line sign-in cannot confirm either, and the call goes on waiting",
+                   refused["error"]["code"] == "website_required" and sent() == []
+                   and self.cli("silicon", "activity", "show", first)["status"] == "awaiting_confirmation", refused)
         answer(first, "ALLOW_ONCE")
         done = self.wait("the confirmed call", lambda: next((c for c in [self.cli("silicon", "activity", "show", first)] if c["status"] == "completed"), None))
         self.check("After the yes it ran once and the Silicon reads its result",

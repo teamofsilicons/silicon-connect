@@ -362,11 +362,14 @@ A provider can ask before it runs a tool, as Google Workspace does. The call the
 until the Carbon behind the provider account answers, at most 24 hours. For a connection of a team or organization it is
 30 minutes at most. Only Carbons can use these routes; a Silicon gets 403 `carbon_required`, also for its own call.
 
+The answer has to be given on the website. Any other client, such as the CLI or a program with a Carbon's access token,
+can read the question but gets 403 `website_required` for an answer, and the call goes on waiting.
+
 | Method and path | Behaviour |
 |---|---|
 | GET `/confirmations` | Open questions the caller can answer, oldest first. |
 | GET `/confirmations/{call}` | One question. It can be read until a day after `expires_at`, without its text once it is closed. |
-| POST `/confirmations/{call}` | `{choice}`: the `value` of one of its `choices`. 409 `confirmation_closed` when it is not open any more. |
+| POST `/confirmations/{call}` | Website only. `{choice}`: the `value` of one of its `choices`. 409 `confirmation_closed` when it is not open any more. |
 
 A question has `title`, `message` (the provider's text; it may contain Markdown), `arguments` (what the call sends) and
 `choices` (`{value, label, effect}`). `effect` is `no`, `once` or `always`; the provider remembers `always` and asks no

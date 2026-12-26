@@ -3,8 +3,10 @@
 //! while the Carbon behind the provider account answers on the website; a yes sends the
 //! same call once more with the chosen answer, and anything else sends nothing.
 //!
-//! A Silicon can never answer, not even for itself. The provider's `requestState` never
-//! leaves this service, and `silicon-connect-mcp` refuses one in a call's parameters.
+//! A Silicon can never answer, not even for itself. Neither can a program that uses a
+//! Carbon's command-line sign-in: the answer must come through the website's server. The
+//! provider's `requestState` never leaves this service, and `silicon-connect-mcp` refuses
+//! one in a call's parameters.
 use crate::{
     accounts::{self, AccountRow},
     auth::{Auth, Live},
@@ -376,7 +378,7 @@ async fn load(
         return Err(Error::new(
             403,
             "carbon_required",
-            "Only a Carbon can answer a confirmation, signed in on the website. A Silicon cannot, not even for its own call.",
+            "Only a Carbon can see and answer a confirmation. A Silicon cannot, not even for its own call.",
             "Give your custodian the page and wait for the answer. Do not try another way.",
         ));
     }
@@ -488,6 +490,17 @@ pub async fn answer(
     let lock = app.lock(&lock_name(&id));
     let _guard = lock.lock().await;
     let (mut q, call, c) = load(&app, &a.account, &id).await?;
+    if !a.website {
+        return Err(Error::new(
+            403,
+            "website_required",
+            "A confirmation can only be answered on the website. A command-line sign-in or another program cannot answer it.",
+            &format!(
+                "The Carbon opens {} in a browser and answers there. The call goes on waiting.",
+                q.url(&app)
+            ),
+        ));
+    }
     let closed = || {
         Error::new(
             409,
@@ -606,8 +619,16 @@ pub async fn sweep(app: &App) -> Result<()> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::test_support::{Fixture, Stub, fixture_with};
-    use axum::{Router, http::StatusCode, response::IntoResponse, routing::post};
+    use crate::{
+        auth::{WEBSITE_SIGNATURE, WEBSITE_TIMESTAMP},
+        test_support::{Fixture, Stub, fixture_with},
+    };
+    use axum::{
+        Router,
+        http::{Request, StatusCode},
+        response::IntoResponse,
+        routing::post,
+    };
     use std::sync::Arc;
 
     /// A provider that asks like Google Workspace: before a tool runs, with "Always allow"
@@ -708,10 +729,33 @@ pub(crate) mod tests {
             assert!(!body.to_string().contains("request_state"));
             (status, body["data"].clone())
         }
+        /// An answer through the website.
         async fn answer(&self, who: &str, id: &str, choice: &str) -> (StatusCode, Value) {
-            let path = format!("/api/v1/confirmations/{id}");
-            let input = json!({"choice":choice});
-            let (status, body) = self.f.as_(who, "POST", &path, Some(input)).await;
+            let token = self.f.token(who);
+            let signed = self.signed(now(), &token);
+            self.post(id, choice, &token, signed).await
+        }
+        /// The website's headers for `token`.
+        fn signed(&self, at: i64, token: &str) -> [String; 2] {
+            let secret = &self.f.app.config.app_secret;
+            let signature = silicon_accounts_client::sign_webhook(secret, at, token.as_bytes());
+            [at.to_string(), signature]
+        }
+        async fn post(
+            &self,
+            id: &str,
+            choice: &str,
+            token: &str,
+            [timestamp, signature]: [String; 2],
+        ) -> (StatusCode, Value) {
+            let request = Request::post(format!("/api/v1/confirmations/{id}"))
+                .header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}"))
+                .header(WEBSITE_TIMESTAMP, timestamp)
+                .header(WEBSITE_SIGNATURE, signature)
+                .body(json!({"choice":choice}).to_string().into())
+                .unwrap();
+            let (status, body) = self.f.send(request).await;
             (status, body["error"]["code"].clone())
         }
         /// The call once it is over.
@@ -834,6 +878,43 @@ pub(crate) mod tests {
         // "Once" was once: the next call asks again.
         assert_ne!(desk.waits("send_message", "hello").await, id);
         assert_eq!(desk.ran().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_carbons_command_line_sign_in_cannot_answer() {
+        let desk = Desk::open().await;
+        let id = desk.waits("send_message", "hello").await;
+        // Ada's own valid token, as her CLI holds it, plain and with everything it could forge.
+        let token = desk.f.token("Ada");
+        let path = format!("/api/v1/confirmations/{id}");
+        let input = Some(json!({"choice":"ALLOW_ONCE"}));
+        let (status, body) = desk.f.call("POST", &path, Some(&token), input).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["error"]["code"], "website_required");
+        let recovery = body["error"]["recovery"].as_str().unwrap();
+        assert!(recovery.contains(&format!("/confirmations/{id}")));
+        let sign = |secret| silicon_accounts_client::sign_webhook(secret, now(), token.as_bytes());
+        for forged in [
+            [String::new(), String::new()],
+            [now().to_string(), "v1=00".into()],
+            [now().to_string(), sign("another secret")],
+            [now().to_string(), sign("")],
+            // Signed by the website, but for another sign-in, or long ago.
+            desk.signed(now(), &desk.f.token("Bob")),
+            desk.signed(now() - 3600, &token),
+        ] {
+            let refused = desk.post(&id, "ALLOW_ONCE", &token, forged).await;
+            assert_eq!(refused, (StatusCode::FORBIDDEN, json!("website_required")));
+        }
+        // Nothing happened, and the call still waits for her answer on the website.
+        assert!(desk.ran().is_empty());
+        let call: CallRecord = desk.f.app.store.get("call", &id).unwrap().unwrap();
+        assert!(call.awaits_answer());
+        assert_eq!(desk.page("Ada", &id).await.1["open"], true);
+        let answered = desk.answer("Ada", &id, "ALLOW_ONCE").await;
+        assert_eq!(answered.0, StatusCode::OK);
+        assert_eq!(desk.ended(&id).await.invocation.status, "completed");
+        assert_eq!(desk.ran(), ["send_message:ALLOW_ONCE"]);
     }
 
     #[tokio::test]

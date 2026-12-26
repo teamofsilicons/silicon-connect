@@ -107,8 +107,8 @@ Some services ask a person before they run a tool. Google does so before mail go
 the trash. The call then answers `confirmation_required` with a link, and nothing has happened yet.
 
 The Carbon whose account is used opens the link, or **Requests** on the website, and picks one of the service's answers.
-For a Silicon's own account that is its custodian. A Silicon cannot answer, not even for itself, and there is no command
-for it. After a yes the call goes on by itself; do not send it again. See how it ended:
+For a Silicon's own account that is its custodian. A Silicon cannot answer, not even for itself. No command can answer
+either, also not with the Carbon's own sign-in. After a yes the call goes on by itself; do not send it again. See how it ended:
 
 ```sh
 silicon-connect activity show <call-id>

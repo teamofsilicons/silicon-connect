@@ -8,7 +8,11 @@ use axum::{
     extract::FromRequestParts,
     http::{HeaderMap, header, request::Parts},
 };
+use silicon_accounts_client::{DEFAULT_WEBHOOK_TOLERANCE, verify_webhook_signature};
 use std::sync::Arc;
+
+pub const WEBSITE_TIMESTAMP: &str = "x-connect-timestamp";
+pub const WEBSITE_SIGNATURE: &str = "x-connect-signature";
 
 /// The verified caller of one request.
 #[derive(Clone)]
@@ -17,6 +21,8 @@ pub struct Auth {
     pub account: AccountRow,
     /// Token expiry (Unix seconds).
     pub expires_at: i64,
+    /// The website's server sent this request, for the Carbon or Silicon signed in there.
+    pub website: bool,
     token: Arc<str>,
 }
 impl Auth {
@@ -32,6 +38,7 @@ impl Auth {
         Self {
             account,
             expires_at: now(),
+            website: false,
             token: Arc::from(""),
         }
     }
@@ -96,6 +103,22 @@ fn access_token(headers: &HeaderMap) -> Result<String> {
         ));
     }
     Err(Error::expired())
+}
+
+/// Whether the website's server signed this request. Tokens of the website and the CLI look
+/// the same, but only that server shares the app secret with this one: the CLI is a public
+/// client and has none. The website signs only tokens from its own sealed sessions, never
+/// one that a caller hands it. Same scheme as the Accounts webhook, over the token.
+fn from_website(app: &App, headers: &HeaderMap, token: &str) -> bool {
+    let header = |name| headers.get(name).and_then(|value| value.to_str().ok());
+    verify_webhook_signature(
+        &app.config.app_secret,
+        header(WEBSITE_TIMESTAMP).unwrap_or(""),
+        header(WEBSITE_SIGNATURE).unwrap_or(""),
+        token.as_bytes(),
+        DEFAULT_WEBHOOK_TOLERANCE,
+    )
+    .is_ok()
 }
 
 /// Verify the request's access token and return the caller.
@@ -193,6 +216,7 @@ pub async fn authenticate(app: &App, headers: &HeaderMap) -> Result<Auth> {
     Ok(Auth {
         account,
         expires_at: claims.exp,
+        website: from_website(app, headers, &token),
         token: Arc::from(token),
     })
 }

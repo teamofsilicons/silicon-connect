@@ -11,11 +11,13 @@ token. Tokens stay in sealed HTTP-only cookies; sign-in is Silicon Accounts' hos
 1. A page load goes through `proxy.ts`. It refreshes the sign-in when needed, sends signed-out visitors of the workspace
    to the sign-in, and sets the security headers.
 2. In the browser, `lib/connect.ts` calls this site's `/api/...`. `app/api/[...path]/route.ts` checks that the request
-   comes from this site, opens the cookie, adds the token and passes the request on to the service.
+   comes from this site, opens the cookie, adds the token and passes the request on to the service. It also signs the
+   token with `APP_SECRET`: the service takes answers to confirmations only from this website.
 3. `app/auth/` has the sign-in: `sign-in` sends the browser to Silicon Accounts, `callback` exchanges the code, `refresh`
    and `sign-out` do what they say. `lib/server/tokens.ts` talks to Silicon Accounts.
 4. The catalog pages are rendered on the server from the service's public answers (`lib/server/catalog.ts`).
-5. `app/interface/api/v1` lets other sites call the service from the browser with a token of their own. It reads no cookie.
+5. `app/interface/api/v1` lets other sites call the service from the browser with a token of their own. It reads no
+   cookie and signs nothing.
 
 ## Pages
 
@@ -46,7 +48,7 @@ The fake Accounts has no hosted pages, so signing in by hand needs the real one.
 | Variable | Purpose |
 | --- | --- |
 | `APP_ID` | Defaults to `silicon-connect`. |
-| `APP_SECRET` | Silicon Accounts app credential, server only. |
+| `APP_SECRET` | Silicon Accounts app credential, server only. The service must hold the same one. |
 | `ACCOUNTS_URL` | Hosted sign-in origin and token issuer. |
 | `ACCOUNTS_API_URL` | Optional private Accounts API origin. |
 | `APP_API_URL` | Product API origin (`http://127.0.0.1:4241` locally). |

@@ -1016,12 +1016,12 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
     post:
       tags: [confirmations]
-      description: Answer it. A yes sends the waiting call once more; a no sends nothing.
+      description: Answer it. Only the website can; it signs its requests. A yes sends the waiting call once more; a no sends nothing.
       requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, required: [choice], properties: {choice: {type: string, description: The `value` of one of its choices.}}}}}}
       responses:
         '200': {description: The answered question, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Confirmation'}}}}}}
         '400': {$ref: '#/components/responses/Error'}
-        '403': {description: '`carbon_required`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '403': {description: '`carbon_required`, `website_required`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '404': {$ref: '#/components/responses/Error'}
         '409': {description: '`confirmation_closed`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/calls/{call}/assets:

@@ -285,8 +285,11 @@ impl Fixture {
             }
             None => Body::empty(),
         };
+        self.send(request.body(body).unwrap()).await
+    }
+    pub async fn send(&self, request: Request<Body>) -> (StatusCode, Value) {
         let response = crate::router(self.app.clone())
-            .oneshot(request.body(body).unwrap())
+            .oneshot(request)
             .await
             .unwrap();
         let status = response.status();

@@ -56,8 +56,8 @@ managers see the name without a description.
 
 Every notice is written to an outbox in the same transaction as the change it reports, then delivered to Silicon Ting
 with an idempotency key for up to 13 days. It is dropped when the subject has changed since: an answered request, a
-removed grant, a newer review, a closed question. Creating a connection or sending a request subscribes the account, unless it turned Tings
-off. Ting being unavailable never delays or fails a request.
+removed grant, a newer review, a closed question. Creating a connection or sending a request subscribes the account,
+unless it turned Tings off. Ting being unavailable never delays or fails a request.
 
 ## Services
 
@@ -128,6 +128,13 @@ Only the Carbon behind the provider account can answer: the account itself, the 
 admin of the team or organization. Without a provider account it is the calling Carbon, or the calling Silicon's
 custodian. No Silicon can answer: the service refuses it, a call cannot carry an answer in its parameters, and the state
 never leaves the service.
+
+The answer must also come through the website, because a program on a Carbon's computer can use that Carbon's command-line
+sign-in. The access tokens of the two look the same. So the website's server signs each token it sends with the app secret
+(HMAC-SHA256, valid for five minutes), and the service takes an answer only with that signature. Both servers hold this
+secret already, to talk to Silicon Accounts; the CLI is a public client and has none. The website signs only tokens from its
+own sealed sessions, never one that a caller sends to `/interface/api/v1`. What this cannot tell apart is a Carbon and a
+program that operates their signed-in browser.
 
 The page shows the provider's text, what the call really sends, and the choices the provider offers. A yes sends the same
 call once more, after the checks that every call gets. If that answer is lost, the outcome is unknown and nothing is
