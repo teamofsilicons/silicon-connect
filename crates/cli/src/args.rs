@@ -471,7 +471,7 @@ pub enum ConnectionCommand {
         #[arg(long, value_parser = visibility)]
         visibility: Option<String>,
     },
-    /// Delete a connection you own, with its access, policies and saved provider accounts.
+    /// Delete a connection you own, with its access, policies, saved provider accounts and the results of its calls.
     #[command(
         after_help = "Example: silicon-connect connection rm notes\nQueued calls on it are cancelled; on its host it is also removed from the local allowlist.\nRelated: silicon-connect connection show --help, silicon-connect access rm --help, silicon-connect account disconnect --help"
     )]
@@ -566,7 +566,7 @@ pub enum AccountCommand {
         #[arg(long, value_name = "DIR")]
         host_home: Option<std::path::PathBuf>,
     },
-    /// Disconnect your provider account, a shared one you manage, or that of a Silicon you look after.
+    /// Disconnect your provider account, a shared one you manage, or that of a Silicon you look after, and erase the results of its calls.
     #[command(
         after_help = "Example: silicon-connect account disconnect notes\nCustodian: silicon-connect account disconnect notes --account si:researcher (remote connections).\nShared mode disconnects the shared account; per-user mode only the chosen account's.\nRelated: silicon-connect account show --help, silicon-connect account connect --help"
     )]
@@ -679,6 +679,9 @@ pub enum ServiceCommand {
         /// Use an OAuth app of your own; the secret is asked for without showing it.
         #[arg(long, value_name = "CLIENT_ID")]
         client_id: Option<String>,
+        /// Your own server, for a service whose service show has an address.
+        #[arg(long, value_name = "ADDRESS", requires = "client_id")]
+        address: Option<String>,
     },
     /// Ask for a service that is not ready or not listed. You get a Ting when it is.
     #[command(
@@ -934,7 +937,7 @@ pub enum ActivityCommand {
     },
     /// Show one call's status and result.
     #[command(
-        after_help = "Example: silicon-connect activity show <call-id> --json\nRelated: silicon-connect activity ls --help, silicon-connect activity cancel --help, silicon-connect asset ls --help"
+        after_help = "Example: silicon-connect activity show <call-id> --json\nA result is erased after 30 days, or when its connection is deleted or its provider account disconnected. Then result is null and result_expired is true.\nRelated: silicon-connect activity ls --help, silicon-connect activity cancel --help, silicon-connect asset ls --help"
     )]
     Show {
         /// Call ID from a call or activity ls.

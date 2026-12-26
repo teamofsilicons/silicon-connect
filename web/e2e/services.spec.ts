@@ -75,7 +75,8 @@ test("the person connects it from the request, in one press, and allows a part",
   await expect(person.getByText("Partly allowed")).toBeVisible();
 
   await silicon.goto("/connections");
-  await silicon.getByRole("link", { name: new RegExp(NAME) }).first().click();
+  // The service has a link of the same name, which can be there first.
+  await silicon.getByRole("link", { name: new RegExp(NAME) }).and(silicon.locator('[href^="/connections/"]')).click();
   await expect(silicon.getByText("You may use: 1 tool.")).toBeVisible();
 });
 
@@ -98,4 +99,23 @@ test("the person changes it later, and signs in with an OAuth app of their own",
     expect(await boss.evaluate(() => document.documentElement.scrollWidth - innerWidth), page).toBeLessThanOrEqual(0);
   }
   expect(errors.flat()).toEqual([]);
+});
+
+test("a service where every customer has their own server asks for its address and keys", async () => {
+  await person.setViewportSize({ width: 390, height: 844 });
+  await person.goto("/connections");
+  await person.getByRole("link", { name: "Set up Salesforce" }).click();
+  await expect(person.getByRole("heading", { name: "Connect your own Salesforce" })).toBeVisible();
+  await expect(person.getByText(/Ask for/)).toHaveCount(0);
+  await expect(person.getByRole("listitem").filter({ hasText: "copy the Server URL" })).toBeVisible();
+  expect(await person.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+  let sent: unknown;
+  await person.route("**/services/salesforce/connect", route => { sent = route.request().postDataJSON(); return route.abort(); });
+  const url = "https://api.salesforce.com/platform/mcp/v1/d/acme/platform/sobject-all";
+  await person.getByLabel("Server address").fill(url);
+  await person.getByLabel("Client ID").fill("key");
+  await person.getByLabel("Client secret").fill("secret");
+  await person.getByRole("button", { name: "Sign in with my app" }).click();
+  await expect.poll(() => sent).toEqual({ url, client_id: "key", client_secret: "secret" });
 });

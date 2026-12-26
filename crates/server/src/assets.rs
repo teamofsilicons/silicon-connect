@@ -173,6 +173,9 @@ fn embedded(result: &Value) -> Vec<EmbeddedAsset> {
 /// and tool. Revoked access hides old results.
 async fn authorized(app: &App, viewer: &AccountRow, id: &str) -> Result<CallRecord> {
     let record = execution::owned(app, viewer, id).await?;
+    if record.result_expired() {
+        return Err(execution::result_expired_error(id));
+    }
     execution::readable(app, &record, viewer).await?;
     if record.invocation.result.is_none() {
         return Err(Error::new(
@@ -605,9 +608,8 @@ mod tests {
             .to_owned();
         f.as_("Ada", "DELETE", &format!("/api/v1/connections/{cid}"), None)
             .await;
-        assert_eq!(
-            f.call("GET", &path, None, None).await.0,
-            StatusCode::NOT_FOUND
-        );
+        let (status, body) = f.call("GET", &path, None, None).await;
+        assert_eq!(status, StatusCode::GONE);
+        assert_eq!(body["error"]["code"], "result_expired");
     }
 }

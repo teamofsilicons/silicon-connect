@@ -31,7 +31,7 @@ export function robotsTxt(origin: string): string {
 }
 
 export function sitemapXml(origin: string, modified: string, entries: string[] = []): string {
-  const urls = ["/", "/catalog", "/docs", "/llms.txt", ...entries.map(id => `/catalog/${encodeURIComponent(id)}`)].map(path => origin + path);
+  const urls = ["/", "/catalog", "/docs", "/privacy", "/terms", "/llms.txt", ...entries.map(id => `/catalog/${encodeURIComponent(id)}`)].map(path => origin + path);
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',

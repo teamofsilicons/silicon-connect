@@ -76,6 +76,8 @@ pub struct Stub {
     pub lookups: AtomicUsize,
     pub introspections: AtomicUsize,
     pub user_reads: AtomicUsize,
+    /// Tools that ran behind a confirmation, each with the answer that let it.
+    pub answers: Mutex<Vec<String>>,
 }
 async fn jwks(State(stub): State<Arc<Stub>>) -> Json<Value> {
     stub.jwks_requests.fetch_add(1, Ordering::SeqCst);
@@ -200,6 +202,7 @@ pub async fn fixture_with(change: impl FnOnce(&mut Config)) -> Fixture {
         .route("/v1/apps/{app}/users/{uuid}", get(user))
         .route("/v1/oauth/introspect", post(introspect))
         .merge(crate::interface_tests::routes())
+        .merge(crate::confirmations::tests::routes())
         .with_state(stub.clone());
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let dir = tempfile::tempdir().unwrap();
@@ -347,10 +350,10 @@ pub async fn call_on(
         }
         None => Body::empty(),
     };
-    let response = crate::router(app.clone())
-        .oneshot(request.body(body).unwrap())
-        .await
-        .unwrap();
+    send(app, request.body(body).unwrap()).await
+}
+pub async fn send(app: &App, request: Request<Body>) -> (StatusCode, Value) {
+    let response = crate::router(app.clone()).oneshot(request).await.unwrap();
     let status = response.status();
     let bytes = to_bytes(response.into_body(), 16 * 1024 * 1024)
         .await
@@ -360,7 +363,6 @@ pub async fn call_on(
         serde_json::from_slice(&bytes).unwrap_or(Value::Null),
     )
 }
-/// A connection body for `POST /api/v1/connections`.
 pub fn connection(name: &str, auth_mode: &str, visibility: &str) -> Value {
     json!({"name":name,"transport":"http","url":format!("{UPSTREAM}/mcp"),"auth_mode":auth_mode,"visibility":visibility})
 }

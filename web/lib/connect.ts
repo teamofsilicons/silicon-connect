@@ -20,6 +20,8 @@ export interface Service {
   ready: boolean;
   /** It works with an OAuth app of the caller's own. */
   own_app: boolean;
+  /** Every customer has their own server: its address with `*` for their part, and how to get it and the keys. */
+  address?: string; steps?: string[];
   permissions: Permission[]; requested: boolean;
 }
 export interface ServiceSetup { url: string; steps: string[] }
@@ -80,8 +82,16 @@ export interface Host { id: string; name: string; owner: AccountRef; online: boo
 export interface Policy { tool: string; account: AccountRef | null; enabled: boolean }
 export interface Call {
   id: string; connection_id: string; connection_name: string; caller: AccountRef; execution_account: AccountRef | null;
-  method: string; tool_name: string | null; status: string; created_at: number; completed_at: number | null; result: Record<string, unknown> | null;
+  method: string; tool_name: string | null; status: string; created_at: number; completed_at: number | null; result: Record<string, unknown> | null; result_expired: boolean;
   error: { code: string; message: string; recovery: string | null; outcome_unknown: boolean } | null;
+}
+/** `always` choices are remembered by the service, not by Silicon Connect. */
+export interface ConfirmationChoice { value: string; label: string; effect: "no" | "once" | "always" }
+/** A service's question about one call. Its text, input and choices are there only while it is open. */
+export interface Confirmation {
+  id: string; url: string; open: boolean; status: string; error: Call["error"]; connection_id: string; connection_name: string; service: string | null; google: boolean;
+  tool: string; caller: AccountRef; account: AccountRef; arguments: unknown; title: string; message: string; choices: ConfirmationChoice[];
+  answer: string | null; answered_by: AccountRef | null; created_at: number; expires_at: number;
 }
 export interface Asset { index: number; name: string; mime_type: string; size: number; source_uri: string | null }
 export interface Allowance { account: AccountRef; silicon: AccountRef; created_at: number }
@@ -117,7 +127,7 @@ export const connect = {
 
   services: () => get<Service[]>("/services"),
   service: (slug: string) => get<Service>(`/services/${seg(slug)}`),
-  connectService: (slug: string, input: { another?: boolean; owner?: string; client_id?: string; client_secret?: string } = {}) => send<{ connection: Connection; authorization_url: string | null }>("post", `/services/${seg(slug)}/connect`, input),
+  connectService: (slug: string, input: { another?: boolean; owner?: string; url?: string; client_id?: string; client_secret?: string } = {}) => send<{ connection: Connection; authorization_url: string | null }>("post", `/services/${seg(slug)}/connect`, input),
   want: (input: { service?: string; name?: string; note?: string }) => send<Service>("post", "/service-requests", input),
   unwant: (slug: string) => drop(`/service-requests/${seg(slug)}`),
 
@@ -155,6 +165,10 @@ export const connect = {
   ask: (input: { connection: string; tools: string[]; reason: string }) => send<PermissionRequest>("post", "/requests", input),
   decide: (id: string, input: { decisions: Record<string, boolean>; note: string; connection?: string; block?: boolean }) => send<PermissionRequest>("post", `/requests/${seg(id)}/decision`, input),
   cancelRequest: (id: string) => drop(`/requests/${seg(id)}`),
+
+  confirmations: () => get<Confirmation[]>("/confirmations"),
+  confirmation: (id: string) => get<Confirmation>(`/confirmations/${seg(id)}`),
+  confirm: (id: string, choice: string) => send<Confirmation>("post", `/confirmations/${seg(id)}`, { choice }),
 
   directory: () => get<Entry[]>("/directory"),
   entry: (id: string) => get<Entry>(`/directory/${seg(id)}`),

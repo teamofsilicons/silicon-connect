@@ -336,6 +336,11 @@ async fn postgres_calls_of_a_copy_that_is_gone_end() {
         .store
         .put("call", "old", ENV, "Ada", "Ada", None, &old, None)
         .unwrap();
+    let asked = stored("asked", "awaiting_confirmation");
+    c.one
+        .store
+        .put("call", "asked", ENV, "Ada", "Ada", None, &asked, None)
+        .unwrap();
     App::migrate((*c.one.config).clone()).unwrap();
     calls::save(&c.one, &stored("mine", "running")).unwrap();
     calls::save(&c.two, &stored("gone", "running")).unwrap();
@@ -359,6 +364,7 @@ async fn postgres_calls_of_a_copy_that_is_gone_end() {
     assert_eq!(status("gone"), "unknown");
     assert_eq!(status("never sent"), "failed");
     assert_eq!(status("mine"), "running");
+    assert_eq!(status("asked"), "awaiting_confirmation");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -22,7 +22,7 @@ pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS metadata(name TEXT PRIMARY 
          REVOKE ALL ON ALL SEQUENCES IN SCHEMA connect FROM PUBLIC;";
 /// What the running copies share. Nothing in here is worth keeping when none of them runs.
 /// SQLite uses the same tables.
-pub const RUNNING: &str = "CREATE TABLE IF NOT EXISTS pending_calls(id TEXT PRIMARY KEY,kind TEXT NOT NULL DEFAULT 'call',host_id TEXT,copy TEXT NOT NULL,alive_until BIGINT NOT NULL,FOREIGN KEY(kind,id) REFERENCES records(kind,id) ON DELETE CASCADE);
+pub const RUNNING: &str = "CREATE TABLE IF NOT EXISTS pending_calls(id TEXT PRIMARY KEY,kind TEXT NOT NULL DEFAULT 'call',host_id TEXT,copy TEXT NOT NULL,alive_until BIGINT,FOREIGN KEY(kind,id) REFERENCES records(kind,id) ON DELETE CASCADE);
          CREATE INDEX IF NOT EXISTS pending_calls_by_copy ON pending_calls(copy);
          CREATE TABLE IF NOT EXISTS short_lived(name TEXT PRIMARY KEY,value TEXT NOT NULL,expires_at BIGINT NOT NULL);
          CREATE INDEX IF NOT EXISTS short_lived_by_end ON short_lived(expires_at);
@@ -358,6 +358,10 @@ mod tests {
         );
         assert!(reopened.webhook_handled("new-event").unwrap());
         drop(reopened);
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let f = crate::test_support::fixture_with(crate::copies_tests::on_postgres).await;
+            crate::execution::tests::content_is_erased(f).await;
+        });
         crate::copies_tests::control("DROP SCHEMA connect CASCADE");
     }
 }

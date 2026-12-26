@@ -31,6 +31,7 @@ tags:
   - name: allow
   - name: provider-accounts
   - name: execution
+  - name: confirmations
   - name: hosts
   - name: operations
   - name: webhooks
@@ -298,6 +299,8 @@ components:
         source_url: {type: [string, 'null'], format: uri}
         ready: {type: boolean, description: It can be connected now.}
         own_app: {type: boolean, description: It can be connected with an OAuth app of your own.}
+        address: {type: string, description: 'Only where every customer has their own server: what its address looks like, with `*` for your part.'}
+        steps: {type: array, items: {type: string}, description: How to get that address and an OAuth app there.}
         permissions: {type: array, items: {$ref: '#/components/schemas/Permission'}}
         requested: {type: boolean, description: The caller waits for it.}
     ServiceStatus:
@@ -514,12 +517,44 @@ components:
         execution_account: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
         method: {type: string}
         tool_name: {type: [string, 'null']}
-        status: {type: string, enum: [queued, running, completed, tool_error, failed, cancelled, unknown]}
+        status: {type: string, enum: [queued, running, awaiting_confirmation, completed, tool_error, failed, cancelled, unknown]}
         created_at: {type: integer}
         completed_at: {type: [integer, 'null']}
         result: {}
+        result_expired: {type: boolean, description: 'The call finished with a result that was since erased: after 30 days, or with its connection or provider account.'}
         error: {oneOf: [{$ref: '#/components/schemas/ApiError'}, {type: 'null'}]}
         progress: {description: 'Latest provider progress (GET /calls/{call} only).'}
+    Confirmation:
+      type: object
+      description: A question the provider asks before it runs a tool. Its text, choices and arguments are empty once it is closed.
+      properties:
+        id: {type: string, description: The ID of the call that waits.}
+        url: {type: string, format: uri, description: The page to answer it on.}
+        open: {type: boolean}
+        status: {type: string, description: The call's status.}
+        error: {oneOf: [{$ref: '#/components/schemas/ApiError'}, {type: 'null'}]}
+        connection_id: {type: string}
+        connection_name: {type: string}
+        service: {type: [string, 'null']}
+        google: {type: boolean, description: The provider is Google.}
+        tool: {type: [string, 'null']}
+        caller: {$ref: '#/components/schemas/AccountRef'}
+        account: {$ref: '#/components/schemas/AccountRef', description: Whose provider account the call uses.}
+        arguments: {description: What the call sends.}
+        title: {type: string}
+        message: {type: string, description: The provider's text; it may contain Markdown.}
+        choices:
+          type: array
+          items:
+            type: object
+            properties:
+              value: {type: string}
+              label: {type: string}
+              effect: {type: string, enum: ['no', once, always], description: The provider remembers `always` and asks no more.}
+        answer: {type: [string, 'null'], description: The label of the choice.}
+        answered_by: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+        created_at: {type: integer}
+        expires_at: {type: integer}
     ResultAsset:
       type: object
       properties:
@@ -776,9 +811,10 @@ paths:
     post:
       tags: [services]
       description: Connect it. Its owner then signs in at `authorization_url`, which is null when there is nothing to sign in to.
-      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, properties: {another: {type: boolean, default: false}, owner: {type: [string, 'null']}, client_id: {type: [string, 'null']}, client_secret: {type: [string, 'null'], writeOnly: true}}}}}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, properties: {another: {type: boolean, default: false}, owner: {type: [string, 'null']}, url: {type: [string, 'null'], description: 'Your own server, for a service with an `address`.'}, client_id: {type: [string, 'null']}, client_secret: {type: [string, 'null'], writeOnly: true}}}}}}
       responses:
         '200': {description: The connection, content: {application/json: {schema: {type: object, properties: {data: {type: object, properties: {connection: {$ref: '#/components/schemas/Connection'}, authorization_url: {type: [string, 'null'], format: uri}}}}}}}}
+        '400': {description: '`own_server_needed`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '409': {description: '`service_not_ready`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/service-requests:
     post:
@@ -968,24 +1004,51 @@ paths:
       parameters: [{$ref: '#/components/parameters/Call'}]
       responses:
         '200': {description: Cancelled invocation, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Invocation'}}}}}}
+  /api/v1/confirmations:
+    get:
+      tags: [confirmations]
+      description: Open questions the caller can answer, oldest first. Carbons only.
+      responses:
+        '200': {description: Questions, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Confirmation'}}}}}}}
+  /api/v1/confirmations/{call}:
+    parameters: [{$ref: '#/components/parameters/Call'}]
+    get:
+      tags: [confirmations]
+      responses:
+        '200': {description: The question, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Confirmation'}}}}}}
+        '403': {description: '`carbon_required`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [confirmations]
+      description: Answer it. Only the website can; it signs its requests. A yes sends the waiting call once more; a no sends nothing.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, required: [choice], properties: {choice: {type: string, description: The `value` of one of its choices.}}}}}}
+      responses:
+        '200': {description: The answered question, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Confirmation'}}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {description: '`carbon_required`, `website_required`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {description: '`confirmation_closed`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/calls/{call}/assets:
     get:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Call'}]
       responses:
         '200': {description: Assets, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/ResultAsset'}}}}}}}
+        '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/calls/{call}/assets/{index}:
     get:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Call'}, {$ref: '#/components/parameters/Index'}]
       responses:
         '200': {description: Raw bytes as an attachment.}
+        '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/calls/{call}/assets/{index}/ticket:
     post:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Call'}, {$ref: '#/components/parameters/Index'}]
       responses:
         '200': {description: One-time link, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DownloadTicket'}}}}}}
+        '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/downloads/{ticket}:
     get:
       tags: [execution]
@@ -993,6 +1056,7 @@ paths:
       parameters: [{name: ticket, in: path, required: true, schema: {type: string}}]
       responses:
         '200': {description: Raw bytes as an attachment.}
+        '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '404': {description: '`download_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/hosts:
     get:

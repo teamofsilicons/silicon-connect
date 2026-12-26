@@ -97,15 +97,18 @@ in to it, and its **permissions**: groups of tools in plain words, such as Read,
 | GET `/services` | **Public, no sign-in.** `Service[]`. With a token, `requested` says what the caller waits for. |
 | GET `/services/{service}` | **Public, no sign-in.** One service. |
 | GET `/services/{service}/status?from=` | Whether an account connected it and what the caller may do with it: `{service, from, connected, connection_id, allowed_tools, request_id}`. `from` defaults to a Silicon's custodian. |
-| POST `/services/{service}/connect` | `{another?, owner?, client_id?, client_secret?}` → `{connection, authorization_url}`. Open `authorization_url` to sign in; it is `null` when the service is connected already and its sign-in works. If the sign-in stopped working, the same connection signs in again. |
+| POST `/services/{service}/connect` | `{another?, owner?, url?, client_id?, client_secret?}` → `{connection, authorization_url}`. Open `authorization_url` to sign in; it is `null` when the service is connected already and its sign-in works. If the sign-in stopped working, the same connection signs in again. |
 | POST `/service-requests` | `{service}` or `{name}`, and `note?` → `Service`. Wait for a service that is not ready or not listed. A Ting tells you when it is. |
 | DELETE `/service-requests/{service}` | Stop waiting. |
 
-`Service`: `{slug, name, description, category, source_url, ready, own_app, permissions:[{id, name, description, tools,
-scopes}], requested}`.
+`Service`: `{slug, name, description, category, source_url, ready, own_app, address?, steps?, permissions:[{id, name,
+description, tools, scopes}], requested}`.
 
 - `ready: false` answers `connect` with 409 `service_not_ready`, unless you send the `client_id` (and `client_secret`) of
   an OAuth app of your own and `own_app` is true.
+- `address` is there when every customer has their own server at the provider, as with Salesforce: it is what that
+  address looks like, with `*` for your part, and `steps` say how to get it and the keys. Send yours as `url` with your
+  `client_id` and `client_secret`; without them `connect` answers 400 `own_server_needed`.
 - `another: true` connects one more account. `owner` connects it for an organization or team, whose members alone can
   use it.
 - **Permissions as tools.** Wherever a list of tools gives access, `group:{id}` stands for a permission: `{"account":
@@ -124,7 +127,8 @@ scopes}], requested}`.
 | PUT `/admin/services/{service}` | Add or change a service and its permissions, for everybody who has them. |
 | POST `/admin/services/{service}/answer` | `{add, note?}` opens or closes it. Everybody who waited gets a Ting. |
 
-An OAuth app is used only for a connection to the exact address of a service that names its issuer.
+An OAuth app is used only for a connection to the exact address of a service that names its issuer. A `*` in a service's
+address stands for the customer's part; such a service uses only the customers' own OAuth apps.
 
 ## Connections
 
@@ -301,7 +305,7 @@ manager); or `per-user` (each caller connects their own; it never falls back to 
 |---|---|
 | GET `/connections/{connection}/account?account=` | `{connected, account, label, kind, sign_in_again}`, never secrets. `account=` names a Silicon the caller looks after. |
 | POST `/connections/{connection}/account` | `{kind:"bearer"|"header", secret, label?, header_name?}`. A custom header must start with `X-`. |
-| DELETE `/connections/{connection}/account?account=` | `{disconnected:true}`. A custodian can disconnect its Silicon's account, but never connect one for it. |
+| DELETE `/connections/{connection}/account?account=` | `{disconnected:true}`. Also erases the results of the calls that ran through that account. A custodian can disconnect its Silicon's account, but never connect one for it. |
 | POST `/connections/{connection}/account/authorize` | `{client_id?, client_secret?, default_app?}` → `{authorization_url, state}`. Starts the provider's OAuth sign-in. |
 
 `connected` says that an account is saved. `sign_in_again` says that its sign-in stopped working: the provider did not
@@ -341,12 +345,16 @@ The answer is `{call_id, result}`. Methods: `tools/list`, `tools/call`, `resourc
 - Tool input and declared output are checked against the tool's schema. A tool's own failure keeps `isError`.
 - `timeout_ms` is 100–600000 (default 120000).
 - `idempotency_key` belongs to the caller and connection. The same request returns the stored result; a different one
-  gets 409 `idempotency_conflict`. Calls with an unknown outcome are never repeated automatically.
+  gets 409 `idempotency_conflict`, and one whose result was erased 410 `result_expired`. Calls with an unknown outcome
+  are never repeated automatically.
+- 409 `confirmation_required` means the provider wants a person to confirm first. The tool has not run. The message ends
+  with the page for the answer, whose last part is the call's ID. The same call sent again gives the same page. See
+  [Confirmations](#confirmations).
 
 | Method and path | Behaviour |
 |---|---|
 | GET `/calls?connection_id=` | Calls made by the caller or by Silicons it looks after, without results. |
-| GET `/calls/{id}` | One call with its result and latest `progress`. |
+| GET `/calls/{id}` | One call with its result and latest `progress`, or `result_expired: true`. |
 | POST `/calls/{id}/cancel` | Ask to stop it. This cannot undo what the provider already did. |
 | GET `/calls/{id}/assets` | Files and media in the result. |
 | GET `/calls/{id}/assets/{index}` | The raw bytes, as an attachment. |
@@ -355,6 +363,33 @@ The answer is `{call_id, result}`. Methods: `tools/list`, `tools/call`, `resourc
 
 A result belongs to its caller; the owner of the connection does not see other accounts' calls. Losing access to the
 connection or the tool also hides its old results.
+
+The input, progress and result of a call are erased 30 days after it finished, and at once when its connection is deleted
+or its provider account is disconnected. The call stays in the list. `result` is then null and `result_expired` true, and
+its files answer 410 `result_expired`. A call that failed keeps its `error`.
+
+## Confirmations
+
+A provider can ask before it runs a tool, as Google Workspace does. The call then has the status `awaiting_confirmation`
+until the Carbon behind the provider account answers, at most 24 hours. For a connection of a team or organization it is
+30 minutes at most. Only Carbons can use these routes; a Silicon gets 403 `carbon_required`, also for its own call.
+
+The answer has to be given on the website. Any other client, such as the CLI or a program with a Carbon's access token,
+can read the question but gets 403 `website_required` for an answer, and the call goes on waiting.
+
+| Method and path | Behaviour |
+|---|---|
+| GET `/confirmations` | Open questions the caller can answer, oldest first. |
+| GET `/confirmations/{call}` | One question. It can be read until a day after `expires_at`, without its text once it is closed. |
+| POST `/confirmations/{call}` | Website only. `{choice}`: the `value` of one of its `choices`. 409 `confirmation_closed` when it is not open any more. |
+
+A question has `title`, `message` (the provider's text; it may contain Markdown), `arguments` (what the call sends) and
+`choices` (`{value, label, effect}`). `effect` is `no`, `once` or `always`; the provider remembers `always` and asks no
+more. `google` says that the provider is Google.
+
+After a yes the call goes on by itself: `running`, then its result under GET `/calls/{call}`. After a no it is `failed`
+with `confirmation_declined`, and without an answer with `confirmation_expired`. In both cases nothing was done. A
+provider's question that cannot be shown gives 502 `unsupported_client_capability`, and the tool did not run.
 
 ## People, contacts and Tings
 
@@ -375,6 +410,8 @@ Silicon Connect sends its notices through [Silicon Ting](https://ting.teamofsili
 | `silicon-connect.directoryEntryShared` | The account | An entry was shared with it |
 | `silicon-connect.permissionRequested` | Whoever can answer | Somebody asks for a service or for tools |
 | `silicon-connect.permissionDecided` | The requester | Its request was answered |
+| `silicon-connect.confirmationRequested` | Whoever can answer | A provider asks for a confirmation before a call |
+| `silicon-connect.confirmationAnswered` | The caller | That call ended: done, declined, or not answered in time |
 | `silicon-connect.serviceAnswered` | Everybody who waited | A service they asked for was added, or will not be |
 | `silicon-connect.releaseRequested` | The admins | An entry waits for review |
 | `silicon-connect.releaseReviewed` | The creator | Its release was reviewed |

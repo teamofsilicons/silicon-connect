@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use silicon_accounts_client::types::IssueAppVerification;
 
 const TING: &str = "ting";
-const TYPES: [(&str, &str); 7] = [
+const TYPES: [(&str, &str); 9] = [
     (
         "connectionShared",
         "A Carbon or Silicon shared a Silicon Connect connection with you.",
@@ -40,6 +40,14 @@ const TYPES: [(&str, &str); 7] = [
     (
         "serviceAnswered",
         "A service you asked for was added to Silicon Connect, or declined.",
+    ),
+    (
+        "confirmationRequested",
+        "A service wants your confirmation before it runs a tool with your account.",
+    ),
+    (
+        "confirmationAnswered",
+        "A call of yours that waited for a confirmation ended.",
     ),
 ];
 fn unavailable() -> Error {
@@ -386,6 +394,15 @@ pub(crate) async fn deliver_due(app: &App) -> Result<()> {
 pub async fn worker(app: App) {
     let mut ready = false;
     loop {
+        // One copy at a time.
+        let swept = match app.store.claim("confirmations", 4) {
+            Ok(true) => crate::confirmations::sweep(&app).await,
+            Ok(false) => Ok(()),
+            Err(error) => Err(error),
+        };
+        if let Err(e) = swept {
+            tracing::warn!(code=%e.1.code,"Closing old confirmations will retry");
+        }
         if !ready {
             ready = register(&app).await.is_ok();
         }
