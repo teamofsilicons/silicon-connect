@@ -448,6 +448,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_accounts_of_your_own_names_its_issuer_itself() {
+        let f = crate::test_support::fixture_with(|c| c.accounts_issuer = None).await;
+        *f.stub.issuer.lock().unwrap() = None;
+        f.carbon("Ca1", "c:ada");
+        let named = f.token_with("Ca1", |c| c["iss"] = json!("https://accounts.own.example"));
+        // Until Accounts says who it is no token passes, and discovery still answers.
+        let (status, _) = f
+            .call("GET", "/api/v1/connections", Some(&named), None)
+            .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        let (status, body) = f.call("GET", "/api/v1/discovery", None, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["data"]["accounts_url"], "");
+
+        let refused = f.stub.issuer_reads.load(Ordering::SeqCst);
+        *f.stub.issuer.lock().unwrap() = Some("https://accounts.own.example".into());
+        let (status, body) = f
+            .call("GET", "/api/v1/connections", Some(&named), None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // The address it is called at is not its name.
+        let (status, body) = f.as_("Ca1", "GET", "/api/v1/connections", None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body["error"]["code"], "wrong_issuer");
+        let (_, body) = f.call("GET", "/api/v1/discovery", None, None).await;
+        assert_eq!(body["data"]["accounts_url"], "https://accounts.own.example");
+        assert_eq!(
+            f.stub.issuer_reads.load(Ordering::SeqCst),
+            refused + 1,
+            "read once after it answered"
+        );
+    }
+
+    #[tokio::test]
     async fn unknown_key_ids_refetch_the_jwks_at_most_every_thirty_seconds() {
         let f = fixture().await;
         f.carbon("Ca1", "c:ada");

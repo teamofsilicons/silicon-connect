@@ -76,6 +76,9 @@ impl From<rusqlite::Error> for Error {
                 "A record with this identity or name already exists.",
                 "Choose another name or update the existing resource.",
             )
+        } else if matches!(e, rusqlite::Error::InvalidParameterName(ref why) if why == crate::database::ZERO_BYTE)
+        {
+            Self::bad(crate::database::ZERO_BYTE)
         } else {
             tracing::error!(error=%e,"storage failure");
             Self::internal()

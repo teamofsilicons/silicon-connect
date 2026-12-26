@@ -16,8 +16,8 @@ token. Tokens stay in sealed HTTP-only cookies; sign-in is Silicon Accounts' hos
 3. `app/auth/` has the sign-in: `sign-in` sends the browser to Silicon Accounts, `callback` exchanges the code, `refresh`
    and `sign-out` do what they say. `lib/server/tokens.ts` talks to Silicon Accounts.
 4. The catalog pages are rendered on the server from the service's public answers (`lib/server/catalog.ts`).
-5. `app/interface/api/v1` lets other sites call the service from the browser with a token of their own. It reads no
-   cookie and signs nothing.
+5. Other sites do not go through this one: they call the service itself, with a token of their own. `app/interface-api`
+   only shows the service's API reference.
 
 ## Pages
 
@@ -53,13 +53,15 @@ The fake Accounts has no hosted pages, so signing in by hand needs the real one.
 | --- | --- |
 | `APP_ID` | Defaults to `silicon-connect`. |
 | `APP_SECRET` | Silicon Accounts app credential, server only. The service must hold the same one. |
-| `ACCOUNTS_URL` | Hosted sign-in origin and token issuer. |
-| `ACCOUNTS_API_URL` | Optional private Accounts API origin. |
-| `APP_API_URL` | Product API origin (`http://127.0.0.1:4241` locally). |
+| `SILICON_ACCOUNTS_BACKEND_URL` | The Silicon Accounts backend. Default: the public one. |
+| `SILICON_ACCOUNTS_URL` | Origin of the Accounts pages with the hosted sign-in. Default: what the Accounts backend says. |
+| `SILICON_CONNECT_BACKEND_URL` | Product API origin (`http://127.0.0.1:4241` locally). Default: the public one. |
 | `SESSION_SECRET` | At least 32 random bytes for sealed cookies; rotation signs browsers out. |
-| `PUBLIC_URL` | Website origin; its `/auth/callback` must be registered. |
+| `SILICON_CONNECT_URL` | Website origin; its `/auth/callback` must be registered. |
 | `EXTRA_IMG_ORIGINS` | Optional image/media origins for local fixtures or account photos. |
 | `EXTRA_ORIGINS` | Optional additional origins of this website for write requests. |
+
+Default addresses are in `lib/endpoints.ts`.
 
 Values are validated at server startup and read at request time. External production origins require HTTPS. Cookies use Secure and the __Host prefix on HTTPS. The proxy forwards only allowlisted headers and refreshes access tokens on the server; state-changing requests require the site's Origin. Browser paths `/api/api/v1/...` forward to the backend's `/api/v1/...`.
 
@@ -86,7 +88,7 @@ Vercel: project root `web`, the checked-in Next configuration and the environmen
 
 ## Settings and data
 
-`lib/server/env.ts` checks the settings and has their defaults. The site has no database of its own: only the sign-ins
+`lib/server/env.ts` checks the settings. The site has no database of its own: only the sign-ins
 below. A changed `SESSION_SECRET` signs everybody out.
 
 ## Durable browser sessions

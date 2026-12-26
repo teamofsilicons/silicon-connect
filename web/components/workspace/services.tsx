@@ -13,14 +13,12 @@ import { SiliconLink } from "@teamofsilicons/silicon-ui/provider";
 import { SearchField } from "@teamofsilicons/silicon-ui/search-field";
 import { Switch } from "@teamofsilicons/silicon-ui/switch";
 import { ServiceTile } from "@/components/brand";
-import { connect, managedGroups, titleOf, type Connection, type Permission, type Service } from "@/lib/connect";
+import { canSignIn, connect, managedGroups, signInWorks, titleOf, type Connection, type Permission, type Service } from "@/lib/connect";
 import { plural } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { slackAppLink } from "@/lib/slack";
 import { StatusBadge } from "./connections";
 import { Box, ConnectionTile, Failure, Loaded, Notice, Row, Screen, Section, nameOf, styles, useChange } from "./ui";
-
-export const CALLBACK = "https://api.connect.teamofsilicons.com/oauth/callback";
 
 interface SignIn { id: string; url: string | null; connected?: boolean }
 /**
@@ -41,7 +39,7 @@ export function useSignIn(done?: (connection: string) => void) {
     if (!watch) return;
     const timer = setInterval(async () => {
       const account = await connect.account(watch).catch(() => null);
-      if (!account?.connected) return;
+      if (!signInWorks(account)) return;
       clearInterval(timer);
       setOpen(null);
       notify.success("Connected");
@@ -66,10 +64,10 @@ export function useSignIn(done?: (connection: string) => void) {
 }
 export const connectService = (slug: string, input: Parameters<typeof connect.connectService>[1] = {}) => async (): Promise<SignIn> => {
   const { connection, authorization_url } = await connect.connectService(slug, input);
-  return { id: connection.id, url: authorization_url, connected: connection.account?.connected };
+  return { id: connection.id, url: authorization_url, connected: signInWorks(connection.account) };
 };
 export const signInAgain = (connection: Connection, input: Parameters<typeof connect.authorize>[1] = {}) => async (): Promise<SignIn> => ({
-  id: connection.id, url: (await connect.authorize(connection.id, input)).authorization_url, connected: connection.account?.connected,
+  id: connection.id, url: (await connect.authorize(connection.id, input)).authorization_url, connected: signInWorks(connection.account),
 });
 
 /** Permissions in plain words, each with a switch. */
@@ -83,15 +81,27 @@ export function PermissionSwitches({ items, value, onChange }: { items: Pick<Per
   );
 }
 
-const ConnectionRow = ({ item }: { item: Connection }) => (
-  <Row
-    href={`/connections/${item.id}`}
-    lead={<ConnectionTile name={item.name} />}
-    title={titleOf(item)}
-    note={item.can_manage ? (item.account?.label && item.account.connected ? item.account.label : undefined) : item.allowed_tools ? `You may use ${plural(item.allowed_tools.length, "tool")}` : "You may use everything"}
-    end={<StatusBadge status={item.status} />}
-  />
-);
+function ConnectionRow({ item, signIn }: { item: Connection; signIn: ReturnType<typeof useSignIn> }) {
+  const page = `/connections/${item.id}`;
+  const lead = <ConnectionTile name={item.name} />;
+  if (item.account?.sign_in_again && canSignIn(item)) return (
+    <Row
+      lead={lead}
+      title={<SiliconLink href={page}>{titleOf(item)}</SiliconLink>}
+      note="Its sign-in stopped working"
+      end={<Button size="sm" variant="secondary" aria-label={`Sign in again: ${titleOf(item)}`} loading={signIn.busy === item.id} disabled={signIn.busy !== null} onClick={() => signIn.run(item.id, signInAgain(item))}>Sign in again</Button>}
+    />
+  );
+  return (
+    <Row
+      href={page}
+      lead={lead}
+      title={titleOf(item)}
+      note={item.account?.sign_in_again ? `${nameOf(item.owner)} has to sign in again` : item.can_manage ? (item.account?.label && item.account.connected ? item.account.label : undefined) : item.allowed_tools ? `You may use ${plural(item.allowed_tools.length, "tool")}` : "You may use everything"}
+      end={<StatusBadge status={item.status} />}
+    />
+  );
+}
 
 export function Services() {
   const owner = useSearchParams().get("owner") ?? undefined;
@@ -100,6 +110,7 @@ export function Services() {
   const requests = useQuery({ queryKey: ["requests"], queryFn: connect.requests });
   const work = useQuery({ queryKey: ["work"], queryFn: connect.work, enabled: owner !== undefined });
   const group = managedGroups(work.data).find(item => item.value === owner);
+  const signIn = useSignIn();
   const waiting = requests.data?.filter(request => request.can_decide && request.status === "pending") ?? [];
   const groups = new Map<string, Connection[]>();
   for (const item of connections.data ?? []) {
@@ -117,8 +128,10 @@ export function Services() {
           {waiting.length === 1 && waiting[0]!.reason}
         </Notice>
       )}
+      {signIn.note}
+      {signIn.error && <Failure error={signIn.error} />}
       {!owner && [...groups].sort(([a], [b]) => (order.indexOf(b) - order.indexOf(a)) || a.localeCompare(b)).map(([title, list]) => (
-        <Section key={title} title={title}><Box>{list.map(item => <ConnectionRow key={item.id} item={item} />)}</Box></Section>
+        <Section key={title} title={title}><Box>{list.map(item => <ConnectionRow key={item.id} item={item} signIn={signIn} />)}</Box></Section>
       ))}
       {connections.error && <Failure error={connections.error} retry={() => void connections.refetch()} />}
       <Loaded query={services}>{list => <Browse services={list} connections={connections.data ?? []} owner={owner} />}</Loaded>
@@ -136,12 +149,13 @@ function Browse({ services, connections, owner }: { services: Service[]; connect
   const mine = (slug: string) => connections.find(item => item.service === slug && (owner ? item.owner.uuid === owner : item.access === "owner"));
   const card = (item: Service) => {
     const connection = mine(item.slug);
+    const again = connection?.account?.sign_in_again;
     return (
       <li key={item.slug} className={styles.service}>
         <ServiceTile name={item.name} />
         <div><SiliconLink href={`/services/${item.slug}`}>{item.name}</SiliconLink><p>{item.description}</p></div>
-        {connection?.account?.connected ? <ButtonLink size="sm" variant="ghost" href={`/connections/${connection.id}`}>Connected</ButtonLink>
-          : item.ready || connection ? <Button size="sm" variant="secondary" aria-label={`Connect ${item.name}`} loading={signIn.busy === item.slug} disabled={signIn.busy !== null} onClick={() => signIn.run(item.slug, connection ? signInAgain(connection) : connectService(item.slug, { owner }), !item.own_app)}>Connect</Button>
+        {connection && signInWorks(connection.account) ? <ButtonLink size="sm" variant="ghost" href={`/connections/${connection.id}`}>Connected</ButtonLink>
+          : item.ready || connection ? <Button size="sm" variant="secondary" aria-label={again ? `Sign in again: ${item.name}` : `Connect ${item.name}`} loading={signIn.busy === item.slug} disabled={signIn.busy !== null} onClick={() => signIn.run(item.slug, connection ? signInAgain(connection) : connectService(item.slug, { owner }), !item.own_app && !again)}>{again ? "Sign in again" : "Connect"}</Button>
           : item.address ? <ButtonLink size="sm" variant="secondary" aria-label={`Set up ${item.name}`} href={`/services/${item.slug}`}>Set up</ButtonLink>
           : item.requested ? <Badge>You asked for it</Badge>
           : <Button size="sm" variant="ghost" aria-label={`Ask for it: ${item.name}`} loading={want.isPending && want.variables.service === item.slug} onClick={() => want.mutate({ service: item.slug })}>Ask for it</Button>}
@@ -176,6 +190,8 @@ function Browse({ services, connections, owner }: { services: Service[]; connect
  */
 export function OwnApp({ service, permissions, busy, address, onSubmit }: { service: string | null; permissions: Permission[]; busy: boolean; address?: string; onSubmit: (app: { url?: string; client_id: string; client_secret?: string }) => void }) {
   const [app, setApp] = useState({ url: "", client_id: "", client_secret: "" });
+  const discovery = useQuery({ queryKey: ["discovery"], queryFn: connect.discovery, staleTime: Infinity });
+  const callback = discovery.data?.callback_url;
   function submit(event: FormEvent) {
     event.preventDefault();
     onSubmit({ ...(address ? { url: app.url.trim() } : {}), client_id: app.client_id.trim(), ...(app.client_secret ? { client_secret: app.client_secret.trim() } : {}) });
@@ -184,13 +200,13 @@ export function OwnApp({ service, permissions, busy, address, onSubmit }: { serv
     <form className={styles.form} onSubmit={submit}>
       {service === "slack" ? (
         <ol className={styles.steps}>
-          <li><a href={slackAppLink(permissions, CALLBACK)} target="_blank" rel="noopener noreferrer">Open Slack’s form for a new app</a>. It is filled in already.</li>
+          <li>{callback ? <a href={slackAppLink(permissions, callback)} target="_blank" rel="noopener noreferrer">Open Slack’s form for a new app</a> : "Open Slack’s form for a new app"}. It is filled in already.</li>
           <li>Choose your workspace and create the app. Slack may ask an admin of the workspace to allow it.</li>
           <li>In the app’s settings, open Basic Information. Copy the client ID and the client secret into the fields below.</li>
           <li>Press “Sign in with my app”, and allow it on Slack’s page.</li>
         </ol>
       ) : (
-        <Notice title="Create an OAuth app with this callback address" action={<><code className={styles.address}>{CALLBACK}</code><CopyButton value={CALLBACK} label="Copy the callback address" iconOnly variant="plain" /></>}>
+        <Notice title="Create an OAuth app with this callback address" action={callback && <><code className={styles.address}>{callback}</code><CopyButton value={callback} label="Copy the callback address" iconOnly variant="plain" /></>}>
           You find it in the provider’s developer settings. From then on, this connection signs in with your app instead of ours.
         </Notice>
       )}
@@ -227,7 +243,7 @@ function ServiceView({ service }: { service: Service }) {
       <div className={styles.head}><ServiceTile name={service.name} size="lg" /><div><p>{service.description}</p></div></div>
       {signIn.note}
       {signIn.error && <Failure error={signIn.error} />}
-      {mine.length > 0 && <Box>{mine.map(item => <ConnectionRow key={item.id} item={item} />)}</Box>}
+      {mine.length > 0 && <Box>{mine.map(item => <ConnectionRow key={item.id} item={item} signIn={signIn} />)}</Box>}
       {service.address ? (
         <Section title={`Connect your own ${service.name}`} text={`Every ${service.name} customer has their own address and keys. An admin of your ${service.name} sets this up once.`}>
           <ol className={styles.steps}>{service.steps?.map(step => <li key={step}>{step}</li>)}</ol>
@@ -248,7 +264,7 @@ function ServiceView({ service }: { service: Service }) {
       {service.own_app && !service.address && (
         <details className={styles.section} open={slack}>
           <summary className={styles.quiet}>{slack ? "Connect another Slack workspace with an app of your own" : "Advanced: use an OAuth app of your own"}</summary>
-          <OwnApp service={service.slug} permissions={service.permissions} busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", connectService(service.slug, { ...app, another: mine.some(item => item.account?.connected) }))} />
+          <OwnApp service={service.slug} permissions={service.permissions} busy={signIn.busy === "own"} onSubmit={app => signIn.run("own", connectService(service.slug, { ...app, another: mine.some(item => signInWorks(item.account)) }))} />
         </details>
       )}
     </>

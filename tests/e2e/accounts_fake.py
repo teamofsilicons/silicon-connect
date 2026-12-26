@@ -494,6 +494,9 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"fake_silicon_accounts": True, "ready": True}
         if method == "GET" and path == "/.well-known/jwks.json":
             return 200, {"keys": [{"kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig", "kid": fake.kid, "x": b64url(fake.public)}]}
+        if method == "GET" and path == "/.well-known/openid-configuration":
+            return 200, {"issuer": fake.origin, "authorization_endpoint": f"{fake.origin}/authorize",
+                         "token_endpoint": f"{fake.origin}/v1/oauth/token", "jwks_uri": f"{fake.origin}/.well-known/jwks.json"}
         if method == "POST" and path == "/v1/device/authorize":
             return 200, fake.device_authorize(body)
         if method == "POST" and path == "/v1/oauth/token":

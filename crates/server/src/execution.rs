@@ -1,11 +1,10 @@
 use crate::{
     accounts::{self, AccountRow},
     auth::{self, Auth, Live},
-    confirmations,
+    calls, confirmations,
     connections::{self as con, ConnectionRecord},
     error::{Error, Result},
-    state::{App, hash, id, now},
-    store::ENV,
+    state::{App, hash, now},
 };
 use axum::{
     Json,
@@ -92,18 +91,6 @@ impl CallRecord {
         }
     }
 }
-pub fn save(app: &App, r: &CallRecord) -> Result<()> {
-    app.store.put(
-        "call",
-        &r.invocation.id,
-        ENV,
-        &r.caller_uuid,
-        &r.caller_uuid,
-        None,
-        r,
-        None,
-    )
-}
 pub async fn network_policy(app: &App, url: &str) -> Result<NetworkPolicy> {
     let parsed = url::Url::parse(url).map_err(|_| Error::bad("Invalid MCP URL."))?;
     if app
@@ -116,6 +103,16 @@ pub async fn network_policy(app: &App, url: &str) -> Result<NetworkPolicy> {
     silicon_connect_mcp::validate_public_url(url).await?;
     Ok(NetworkPolicy::PublicInternet)
 }
+/// Check an address that somebody entered. One that is not allowed is their mistake, and
+/// not a failure of the service behind it.
+pub async fn check_address(app: &App, url: &str) -> Result<()> {
+    match network_policy(app, url).await {
+        Err(error) if error.1.code == "unsafe_endpoint" => {
+            Err(Error(StatusCode::BAD_REQUEST, error.1))
+        }
+        checked => checked.map(|_| ()),
+    }
+}
 pub fn invalidated_error(unknown: bool) -> ApiError {
     ApiError{code:"access_changed".into(),message:"Access, account configuration or connection state changed while this request was pending.".into(),recovery:Some("Refresh access and inspect activity before repeating an action.".into()),outcome_unknown:unknown}
 }
@@ -126,41 +123,36 @@ pub fn invalidate_connection(app: &App, cid: &str) -> Result<()> {
         invalidated_error,
     )
 }
-/// Cancel every pending call `select` picks. Running work gets an unknown outcome.
+/// Cancel every pending call `select` picks, whichever copy runs it. Running work gets an
+/// unknown outcome.
 pub fn cancel_pending(
     app: &App,
     select: impl Fn(&CallRecord) -> bool,
     error: impl Fn(bool) -> ApiError,
 ) -> Result<()> {
-    for r in app.store.list::<CallRecord>("call", None)? {
-        if select(&r) && r.pending() {
-            if let Some(cancel) = app
-                .active
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .get(&r.invocation.id)
-            {
-                cancel.cancel();
-            }
-            app.store
-                .update::<CallRecord>("call", &r.invocation.id, |current| {
-                    if !current.pending() {
-                        return false;
-                    }
-                    current.invocation.error = Some(error(current.invocation.status == "running"));
-                    current.invocation.status = "cancelled".into();
-                    current.invocation.completed_at = Some(now());
-                    true
-                })?;
+    for r in calls::pending(app, None)? {
+        if select(&r) {
+            calls::update(app, &r.invocation.id, |current| {
+                current.invocation.error = Some(error(current.invocation.status == "running"));
+                current.invocation.status = "cancelled".into();
+                current.invocation.completed_at = Some(now());
+                true
+            })?;
         }
     }
-    app.jobs.notify_waiters();
     Ok(())
 }
 /// Erase the input, progress and result of every finished call `select` picks. The
 /// record and its idempotency key stay, so an erased call is never sent again.
 pub fn erase_content(app: &App, select: impl Fn(&CallRecord) -> bool) -> Result<()> {
-    for r in app.store.list::<CallRecord>("call", None)? {
+    erase_while(app, || true, select)
+}
+fn erase_while(
+    app: &App,
+    go_on: impl Fn() -> bool,
+    select: impl Fn(&CallRecord) -> bool,
+) -> Result<()> {
+    app.store.each::<CallRecord>(Some("call"), |r| {
         if !r.erased && !r.pending() && select(&r) {
             app.store
                 .update::<CallRecord>("call", &r.invocation.id, |current| {
@@ -171,14 +163,15 @@ pub fn erase_content(app: &App, select: impl Fn(&CallRecord) -> bool) -> Result<
                     true
                 })?;
         }
-    }
-    Ok(())
+        Ok(go_on())
+    })
 }
 /// Erase what is older than `CONTENT_DAYS`, and what a connection that no longer
 /// exists left behind (deleted by an earlier release, or just before a stop).
 fn expire_content(app: &App) -> Result<()> {
     let oldest = now() - CONTENT_DAYS * 86_400;
-    erase_content(app, |r| {
+    let go_on = || !app.stopping.is_cancelled();
+    erase_while(app, go_on, |r| {
         r.invocation.completed_at.unwrap_or(r.invocation.created_at) <= oldest
             || matches!(
                 app.store
@@ -187,11 +180,19 @@ fn expire_content(app: &App) -> Result<()> {
             )
     })
 }
-pub async fn expiry_worker(app: App, shutdown: CancellationToken) {
-    let mut interval = tokio::time::interval(Duration::from_secs(3600));
+/// Erase old content once an hour, in one of the copies.
+pub async fn expiry_worker(app: App) {
+    let mut interval = tokio::time::interval(Duration::from_secs(600));
     loop {
-        tokio::select! { _ = shutdown.cancelled() => break, _ = interval.tick() => {} }
-        if let Err(error) = expire_content(&app) {
+        tokio::select! { _ = app.stopping.cancelled() => break, _ = interval.tick() => {} }
+        let worker = app.clone();
+        // It reads every call, which takes a while when there are many.
+        let erased =
+            tokio::task::spawn_blocking(move || match worker.store.claim("erase", 3500)? {
+                true => expire_content(&worker),
+                false => Ok(()),
+            });
+        if let Ok(Err(error)) = erased.await {
             tracing::warn!(code=%error.1.code, "Erasing old call content will retry later");
         }
     }
@@ -316,15 +317,10 @@ async fn remote(
     let progress_id = r.invocation.id.clone();
     let progress_task = tokio::spawn(async move {
         while let Some(progress) = rx.recv().await {
-            let _ = progress_app
-                .store
-                .update::<CallRecord>("call", &progress_id, |record| {
-                    if !record.pending() {
-                        return false;
-                    }
-                    record.progress = Some(progress);
-                    true
-                });
+            let _ = calls::update(&progress_app, &progress_id, |record| {
+                record.progress = Some(progress);
+                true
+            });
         }
     });
     let mut options = ExecutionOptions {
@@ -521,8 +517,6 @@ pub async fn execute(
     } else {
         None
     };
-    let lock = app.lock(&format!("call:{}", replay_key.clone().unwrap_or_else(id)));
-    let guard = lock.lock().await;
     let (current_connection, access) = con::resolve(&app, &a.account, &c.id, false).await?;
     if current_connection.version != c.version
         || !con::account_status(&app, &current_connection, &a.account)?.connected
@@ -571,22 +565,16 @@ pub async fn execute(
         other: Map::new(),
     };
     if crate::organizations::is_group(&c.owner_uuid) {
-        r.other
-            .insert("work_session".into(), json!(app.work_sessions.retain(&a)));
+        r.other.insert(
+            "work_session".into(),
+            json!(crate::organizations::retain(&app, &a)?),
+        );
         r.other.insert("work_group".into(), json!(&c.owner_uuid));
     }
-    let (r, created) = app.store.create_public(
-        "call",
-        ENV,
-        a.uuid(),
-        a.uuid(),
-        None,
-        replay_key.as_deref(),
-        |id| {
-            r.invocation.id = id;
-            r
-        },
-    )?;
+    let (r, created) = calls::create(&app, a.uuid(), replay_key.as_deref(), |id| {
+        r.invocation.id = id;
+        r
+    })?;
     if !created {
         if r.fingerprint != fingerprint {
             return Err(Error::new(
@@ -599,26 +587,20 @@ pub async fn execute(
         return result_response(&r);
     }
     let call_id = r.invocation.id.clone();
-    drop(guard);
     if c.host_id.is_none() {
         start(&app, r.clone(), a.clone(), Map::new());
     }
-    app.jobs.notify_waiters();
-    loop {
-        let current = app
-            .store
-            .get::<CallRecord>("call", &call_id)?
-            .ok_or_else(Error::missing)?;
-        if current.awaits_answer() {
-            return Err(confirmations::required(&app, &current));
-        }
-        if !current.pending() {
-            revalidate(&app, &current).await?;
-            return result_response(&current);
-        }
-        if now() > current.expires_at {
-            let unknown = current.invocation.status == "running";
-            let error = ApiError {
+    // Whichever copy ends the call, this one hears of it.
+    let left = Duration::from_secs(u64::try_from(r.expires_at + 1 - now()).unwrap_or(0));
+    if !calls::over(&app, &call_id, left).await? {
+        calls::update(&app, &call_id, |r| {
+            if r.awaits_answer() {
+                return false;
+            }
+            let unknown = r.invocation.status == "running";
+            r.invocation.status = if unknown { "unknown" } else { "failed" }.into();
+            r.invocation.completed_at = Some(now());
+            r.invocation.error = Some(ApiError {
                 code: "timeout".into(),
                 message: if unknown {
                     "The operation timed out after dispatch. Its outcome is unknown."
@@ -630,82 +612,88 @@ pub async fn execute(
                     "Inspect activity and the upstream provider before trying another call.".into(),
                 ),
                 outcome_unknown: unknown,
-            };
-            finish(
-                &app,
-                &call_id,
-                HostJobResult {
-                    result: None,
-                    error: Some(error),
-                },
-            )
-            .await?;
-        }
-        tokio::select! {_=app.jobs.notified()=>{},_=tokio::time::sleep(Duration::from_millis(150))=>{}}
+            });
+            true
+        })?;
     }
+    let current = app
+        .store
+        .get::<CallRecord>("call", &call_id)?
+        .ok_or_else(Error::missing)?;
+    if current.awaits_answer() {
+        return Err(confirmations::required(&app, &current));
+    }
+    revalidate(&app, &current).await?;
+    result_response(&current)
 }
 /// Run a cloud call in the background. `answer` continues one that waited for a
 /// confirmation; `a` is whoever sends it this time.
-pub fn start(app: &App, task: CallRecord, a: Auth, answer: Map<String, Value>) {
-    let cancel = CancellationToken::new();
-    app.active
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(task.invocation.id.clone(), cancel.clone());
-    let app = app.clone();
-    tokio::spawn(async move {
-        let output = tokio::time::timeout(
-            Duration::from_millis(task.timeout_ms),
-            remote(&app, &task, cancel.clone(), answer),
-        )
-        .await;
-        let output = match output {
-            Ok(Ok(v)) if confirmations::asks(&v) => {
-                confirmations::ask(&app, &task, &a, &v).await.map(|()| None)
-            }
-            Ok(output) => output.map(Some),
-            Err(_) => {
-                cancel.cancel();
-                let mut error = Error::new(
-                    504,
-                    "timeout",
-                    "The MCP request timed out; its outcome may be unknown.",
-                    "Inspect the provider before repeating an action.",
-                );
-                error.1.outcome_unknown = true;
-                Err(error)
-            }
-        };
-        let result = match output {
-            Ok(None) => None,
-            Ok(result) => Some(HostJobResult {
-                result,
-                error: None,
-            }),
-            Err(e) => Some(HostJobResult {
-                result: None,
-                error: Some(e.1),
-            }),
-        };
-        if let Some(result) = result {
-            let _ = finish(&app, &task.invocation.id, result).await;
-        }
-        app.active
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&task.invocation.id);
-    });
+pub fn start(app: &App, r: CallRecord, a: Auth, answer: Map<String, Value>) {
+    app.tasks.spawn(run(app.clone(), r, a, answer));
 }
-pub async fn finish(app: &App, id: &str, result: HostJobResult) -> Result<()> {
-    let lock = app.lock(&format!("call:{id}"));
-    let _guard = lock.lock().await;
+/// Call the provider and record what came of it, also when nobody waits any more. When
+/// somebody ends the call, in this copy or another, the provider is told to stop.
+async fn run(app: App, r: CallRecord, a: Auth, answer: Map<String, Value>) {
+    let id = &r.invocation.id;
+    let cancel = CancellationToken::new();
+    let limit = Duration::from_millis(r.timeout_ms);
+    let provider = tokio::time::timeout(limit, remote(&app, &r, cancel.clone(), answer));
+    tokio::pin!(provider);
+    let ended = async { while !matches!(calls::over(&app, id, limit).await, Ok(true)) {} };
+    let output = tokio::select! {
+        output = &mut provider => output,
+        _ = ended => {
+            cancel.cancel();
+            provider.await
+        }
+    };
+    let output = match output {
+        Ok(Ok(result)) if confirmations::asks(&result) => {
+            match confirmations::ask(&app, &r, &a, &result).await {
+                Ok(()) => return,
+                Err(error) => Ok(Err(error)),
+            }
+        }
+        output => output,
+    };
+    let result = match output {
+        Ok(Ok(result)) => HostJobResult {
+            result: Some(result),
+            error: None,
+        },
+        Ok(Err(error)) => HostJobResult {
+            result: None,
+            error: Some(error.1),
+        },
+        Err(_) => {
+            cancel.cancel();
+            let mut error = Error::new(
+                504,
+                "timeout",
+                "The MCP request timed out; its outcome may be unknown.",
+                "Inspect the provider before repeating an action.",
+            );
+            error.1.outcome_unknown = true;
+            HostJobResult {
+                result: None,
+                error: Some(error.1),
+            }
+        }
+    };
+    // The provider has answered: a database that is away for a moment must not lose it.
+    for pause in [1, 2, 4, 8, 0] {
+        match finish(&app, id, result.clone()) {
+            Ok(()) => return,
+            Err(_) => tokio::time::sleep(Duration::from_secs(pause)).await,
+        }
+    }
+    tracing::error!("The result of a call could not be saved");
+}
+pub fn finish(app: &App, id: &str, result: HostJobResult) -> Result<()> {
     if result.result.is_some() == result.error.is_some() {
         return Err(Error::bad("Return exactly one of result or error."));
     }
-    app.store.update::<CallRecord>("call", id, |r| {
-        if !r.pending() {
-            return false;
-        }
+    calls::update(app, id, |r| {
         r.invocation.status = if result.error.as_ref().is_some_and(|e| e.outcome_unknown) {
             "unknown"
         } else if result.error.is_some() {
@@ -722,7 +710,6 @@ pub async fn finish(app: &App, id: &str, result: HostJobResult) -> Result<()> {
         r.invocation.completed_at = Some(now());
         true
     })?;
-    app.jobs.notify_waiters();
     Ok(())
 }
 #[derive(Deserialize)]
@@ -749,24 +736,21 @@ pub async fn list(
         None => None,
     };
     let visible = activity_accounts(&app, &a.account).await?;
-    let out = app
-        .store
-        .list::<CallRecord>("call", None)?
-        .into_iter()
-        .filter(|r| {
-            !r.caller_uuid.is_empty()
-                && visible.contains(&r.caller_uuid)
-                && work_result_visible(&a.account, r)
-                && cid
-                    .as_ref()
-                    .is_none_or(|id| id == &r.invocation.connection_id)
-        })
-        .take(200)
-        .map(|mut r| {
+    // A few at a time: results can be large, and nobody needs more than the newest.
+    let mut out = Vec::new();
+    app.store.each::<CallRecord>(Some("call"), |mut r| {
+        if !r.caller_uuid.is_empty()
+            && visible.contains(&r.caller_uuid)
+            && work_result_visible(&a.account, &r)
+            && cid
+                .as_ref()
+                .is_none_or(|id| id == &r.invocation.connection_id)
+        {
             r.invocation.result = None;
-            r.view(&app)
-        })
-        .collect::<Vec<_>>();
+            out.push(r.view(&app));
+        }
+        Ok(out.len() < 200)
+    })?;
     Ok(Json(json!({"data":out})))
 }
 fn work_result_visible(who: &AccountRow, r: &CallRecord) -> bool {
@@ -838,56 +822,23 @@ pub async fn cancel(
     a: Auth,
     Path(id): Path<String>,
 ) -> Result<Json<Value>> {
-    let lock = app.lock(&format!("call:{id}"));
-    let _guard = lock.lock().await;
     owned(&app, &a.account, &id).await?;
-    if let Some(c) = app
-        .active
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&id)
-    {
-        c.cancel()
-    }
-    let r = app
-        .store
-        .update::<CallRecord>("call", &id, |r| {
-            if !r.pending() {
-                return false;
-            }
-            let unknown = r.invocation.status == "running";
-            r.invocation.status = "cancelled".into();
-            r.invocation.completed_at = Some(now());
-            r.invocation.error = Some(ApiError {
-                code: "cancelled".into(),
-                message: "Cancellation requested. Completed actions cannot be undone.".into(),
-                recovery: Some("Inspect the provider if dispatch had already started.".into()),
-                outcome_unknown: unknown,
-            });
-            true
-        })?
-        .ok_or_else(Error::missing)?;
-    app.jobs.notify_waiters();
+    let r = calls::update(&app, &id, |r| {
+        let unknown = r.invocation.status == "running";
+        r.invocation.status = "cancelled".into();
+        r.invocation.completed_at = Some(now());
+        r.invocation.error = Some(ApiError {
+            code: "cancelled".into(),
+            message: "Cancellation requested. Completed actions cannot be undone.".into(),
+            recovery: Some("Inspect the provider if dispatch had already started.".into()),
+            outcome_unknown: unknown,
+        });
+        true
+    })?
+    .ok_or_else(Error::missing)?;
     let mut invocation = r.view(&app);
     invocation.result = None;
     Ok(Json(json!({"data":invocation})))
-}
-pub fn recover(app: &App) -> Result<()> {
-    for mut r in app.store.list::<CallRecord>("call", None)? {
-        // A call that waits for a confirmation goes on waiting, unless it needs a sign-in
-        // that was only in memory.
-        if r.awaits_answer() && !r.other.contains_key("work_session") {
-            continue;
-        }
-        if r.pending() {
-            let unknown = r.invocation.status == "running";
-            r.invocation.status = if unknown { "unknown" } else { "failed" }.into();
-            r.invocation.completed_at = Some(now());
-            r.invocation.error=Some(ApiError{code:"service_restarted".into(),message:"The service restarted before recording a final outcome. This operation was not replayed.".into(),recovery:Some("Inspect the provider before starting another operation.".into()),outcome_unknown:unknown});
-            save(app, &r)?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -918,7 +869,7 @@ pub mod tests {
             progress: Some(json!({"message":"private progress"})),
             ..Default::default()
         };
-        save(app, &record).unwrap();
+        crate::calls::save(app, &record).unwrap();
     }
     fn stored(app: &App, id: &str) -> CallRecord {
         app.store.get("call", id).unwrap().unwrap()
@@ -1058,13 +1009,12 @@ pub mod tests {
 
         // What an earlier release left behind a deleted connection goes too.
         finished(app, "orphan", "Scout", &own, 0);
-        let stop = CancellationToken::new();
-        let worker = tokio::spawn(expiry_worker(app.clone(), stop.clone()));
+        let worker = tokio::spawn(expiry_worker(app.clone()));
         tokio::time::timeout(Duration::from_secs(5), async {
             while !stored(app, "orphan").erased {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            stop.cancel();
+            app.stopping.cancel();
             worker.await.unwrap();
         })
         .await

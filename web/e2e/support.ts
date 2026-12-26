@@ -10,7 +10,7 @@ import type { StoredSession } from "../lib/server/session";
 export { appConfig };
 
 export const BASE = process.env.E2E_BASE_URL ?? "http://127.0.0.1:4240";
-export const ACCOUNTS = process.env.ACCOUNTS_URL!;
+export const ACCOUNTS = process.env.SILICON_ACCOUNTS_BACKEND_URL!;
 export const PROVIDERS = process.env.E2E_PROVIDERS_URL!;
 
 const SESSION_COOKIE = `${appConfig.appId.replace(/-/g, "_")}_session`;
@@ -38,7 +38,7 @@ export async function signedIn(browser: Browser, who: Person, options: Parameter
   const token = await fixture<{ access_token: string; refresh_token: string; expires_in: number; scope?: string; account: { kind: Kind; id: string; display_name?: string } }>("token", { uuid: who.uuid });
   const now = Date.now();
   const session: StoredSession = {
-    v: 1, at: token.access_token, rt: token.refresh_token, ae: now + token.expires_in * 1000, re: now + 86_400_000, scope: token.scope ?? "",
+    v: 1, ab: ACCOUNTS, at: token.access_token, rt: token.refresh_token, ae: now + token.expires_in * 1000, re: now + 86_400_000, scope: token.scope ?? "",
     acct: { uuid: who.uuid, kind: token.account.kind, id: token.account.id, display_name: token.account.display_name ?? "", pfp_url: null, custodian: null },
   };
   const context = await browser.newContext({ baseURL: BASE, reducedMotion: "reduce", ...options });

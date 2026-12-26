@@ -13,15 +13,17 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { appConfig } from "./lib/app.config";
+import { IRIS } from "./lib/endpoints";
+import { accountsPages } from "./lib/server/accounts";
 import { EnvError, serverEnv, type ServerEnv } from "./lib/server/env";
 import { freshSession } from "./lib/server/fresh";
 import { clearSession, clientHeaders, readSession, sealSession, sessionCookieName, writeSession } from "./lib/server/session";
 
 const isDev = process.env.NODE_ENV === "development";
-const IRIS = "https://iris.teamofsilicons.com";
 
-function contentSecurityPolicy(nonce: string, env: ServerEnv): string {
-  const images = [...new Set([env.accountsUrl, IRIS, ...env.extraImgOrigins])].join(" ");
+async function contentSecurityPolicy(nonce: string, env: ServerEnv): Promise<string> {
+  const accounts = new URL(env.accountsBackendUrl).origin;
+  const images = [...new Set([(await accountsPages())?.origin ?? accounts, accounts, IRIS, ...env.extraImgOrigins])].join(" ");
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
@@ -66,7 +68,7 @@ export async function proxy(request: NextRequest) {
     response = NextResponse.redirect(new URL(`/auth/sign-in?return_to=${encodeURIComponent(here)}`, request.url), 307);
   } else {
     const nonce = btoa(crypto.randomUUID());
-    const csp = contentSecurityPolicy(nonce, env);
+    const csp = await contentSecurityPolicy(nonce, env);
     // The render sees the refreshed (or cleared) session as if the browser had sent it.
     if (state.kind === "fresh" && state.rotated) request.cookies.set(sessionCookieName(), sealSession(state.session));
     if (state.kind === "signed_out" && state.clear) request.cookies.delete(sessionCookieName());
@@ -93,7 +95,7 @@ export const config = {
     {
       // Route handlers (the BFF under /api and /auth, the agent files, the icons and the social image) and static files
       // set their own headers.
-      source: "/((?!api/|interface/api/|auth/|_next/static|_next/image|hero\\.webp|favicon\\.ico|icon|apple-icon|og\\.png|robots\\.txt|sitemap\\.xml|llms\\.txt|manifest\\.webmanifest).*)",
+      source: "/((?!api/|interface-api|auth/|_next/static|_next/image|hero\\.webp|favicon\\.ico|icon|apple-icon|og\\.png|robots\\.txt|sitemap\\.xml|llms\\.txt|manifest\\.webmanifest).*)",
     },
   ],
 };

@@ -16,6 +16,7 @@ use axum::{
     response::Response,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use silicon_connect_core::{DownloadTicket, ResultAsset};
 
@@ -188,14 +189,16 @@ async fn authorized(app: &App, viewer: &AccountRow, id: &str) -> Result<CallReco
 }
 
 /// A one-time download link for one asset; redeeming it re-checks authorization.
-#[derive(Clone)]
-pub struct Ticket {
+#[derive(Serialize, Deserialize)]
+struct Ticket {
     call_id: String,
     index: u32,
     viewer_uuid: String,
     work_session: Option<String>,
     issued_at: i64,
-    expires_at: i64,
+}
+fn ticket_name(value: &str) -> String {
+    format!("ticket:{}", hash(value))
 }
 const TICKET_SECONDS: i64 = 60;
 
@@ -278,32 +281,29 @@ pub async fn ticket(
     }
     let value = secret("mpd_");
     let expires_at = now() + TICKET_SECONDS;
-    {
-        let mut tickets = app.tickets.lock().unwrap_or_else(|e| e.into_inner());
-        tickets.retain(|_, ticket| ticket.expires_at > now());
-        if tickets.len() >= 10_000 {
-            return Err(Error::new(
-                503,
-                "too_many_downloads",
-                "Too many download links are waiting to be used.",
-                "Retry in a minute.",
-            ));
-        }
-        tickets.insert(
-            hash(&value),
-            Ticket {
-                call_id: record.invocation.id.clone(),
-                index,
-                viewer_uuid: a.uuid().into(),
-                work_session: record
-                    .other
-                    .contains_key("work_group")
-                    .then(|| app.work_sessions.retain(&a)),
-                issued_at: now(),
-                expires_at,
-            },
-        );
+    if app.store.count_kept("ticket:")? >= 10_000 {
+        return Err(Error::new(
+            503,
+            "too_many_downloads",
+            "Too many download links are waiting to be used.",
+            "Retry in a minute.",
+        ));
     }
+    let work_session = match record.other.contains_key("work_group") {
+        true => Some(crate::organizations::retain(&app, &a)?),
+        false => None,
+    };
+    app.store.keep(
+        &ticket_name(&value),
+        &Ticket {
+            call_id: record.invocation.id.clone(),
+            index,
+            viewer_uuid: a.uuid().into(),
+            work_session,
+            issued_at: now(),
+        },
+        expires_at,
+    )?;
     Ok(Json(json!({"data":DownloadTicket{
         url: format!("{}/api/v1/downloads/{value}", app.config.public_url.trim_end_matches('/')),
         expires_at,
@@ -311,20 +311,14 @@ pub async fn ticket(
 }
 /// `GET /api/v1/downloads/{ticket}`: redeem a ticket (once).
 pub async fn redeem(State(app): State<App>, Path(value): Path<String>) -> Result<Response> {
-    let ticket = app
-        .tickets
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&hash(&value))
-        .filter(|ticket| ticket.expires_at > now())
-        .ok_or_else(|| {
-            Error::new(
-                404,
-                "download_expired",
-                "This download link was already used or has expired.",
-                "Ask for a new download link.",
-            )
-        })?;
+    let ticket: Ticket = app.store.take(&ticket_name(&value))?.ok_or_else(|| {
+        Error::new(
+            404,
+            "download_expired",
+            "This download link was already used or has expired.",
+            "Ask for a new download link.",
+        )
+    })?;
     // A sign-out after the ticket was issued ends it too; one in the same second
     // (times are whole seconds) counts as after.
     let mut viewer = app
@@ -425,7 +419,7 @@ mod tests {
             fingerprint: id.into(),
             ..Default::default()
         };
-        execution::save(app, &record).unwrap();
+        crate::calls::save(app, &record).unwrap();
     }
     #[tokio::test]
     async fn downloads_recheck_the_callers_access_grants_and_tool_policy() {
@@ -566,6 +560,7 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()[header::CONTENT_TYPE], "text/plain");
+        assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
         assert!(
             response.headers()[header::CONTENT_DISPOSITION]
                 .to_str()

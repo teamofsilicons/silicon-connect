@@ -2,6 +2,8 @@
 
 API version **0.2.0** (`GET /health` and `GET /api/v1/discovery` report it as `version`). Paths below start with
 `/api/v1` unless they say otherwise. A machine-readable copy is [openapi.yaml](openapi.yaml).
+Versions up to 0.2.0 of the command and the Rust client use `https://api.connect.teamofsilicons.com`; the addresses here
+belong to the next version.
 
 - Success is `{ "data": value }`. Errors use an HTTP failure status and
   `{ "error": {"code", "message", "recovery": string|null, "outcome_unknown": boolean} }`. Raw downloads are the exception.
@@ -14,15 +16,13 @@ API version **0.2.0** (`GET /health` and `GET /api/v1/discovery` report it as `v
 ## Start an interface
 
 Ask for the app `silicon-connect` when somebody signs in with Silicon Accounts, and take
-`apps["silicon-connect"].access_token` from the result. Your server calls `https://api.connect.teamofsilicons.com/api/v1`.
-A page in a browser on another origin calls `https://connect.teamofsilicons.com/interface/api/v1` with the same bearer
-and `credentials: "omit"`; that address waits up to 285 seconds for an answer. Use the service address from your server
-for large bodies and longer calls, and one-time download links for large files. Keep refresh tokens and your app's
-secret on your server.
+`apps["silicon-connect"].access_token` from the result. Your server calls `https://backend.connect.teamofsilicons.com/api/v1`.
+A page in a browser on another origin calls the same address with the same bearer and `credentials: "omit"`; the API
+takes no cookies. Use one-time download links for large files. Keep refresh tokens and your app's secret on your server.
 
 ```js
 const token = signIn.apps["silicon-connect"].access_token;
-const base = "https://connect.teamofsilicons.com/interface/api/v1";
+const base = "https://backend.connect.teamofsilicons.com/api/v1";
 async function connect(path, method = "GET", input) {
   const headers = { Authorization: "Bearer " + token };
   if (input !== undefined) headers["Content-Type"] = "application/json";
@@ -62,7 +62,7 @@ reached. An account can look up 30 ids per minute; more answers 429 `too_many_lo
 
 | Method and path | Answer |
 |---|---|
-| GET `/discovery` | Public. `{app_id, accounts_url, client_id, backend_url, website_url, repository_url, docs_url, package_url, install_url, version}`. |
+| GET `/discovery` | Public. `{app_id, accounts_url, client_id, backend_url, callback_url, website_url, repository_url, docs_url, package_url, install_url, version}`. |
 | GET `/me` | `{uuid, id, kind, display_name, pfp_url?, custodian, expires_at, admin}`. `custodian` is set for Silicons; `admin` is true for the accounts that run this deployment. |
 
 ## Who owns, manages and uses a connection
@@ -99,7 +99,7 @@ in to it, and its **permissions**: groups of tools in plain words, such as Read,
 | GET `/services` | **Public, no sign-in.** `Service[]`. With a token, `requested` says what the caller waits for. |
 | GET `/services/{service}` | **Public, no sign-in.** One service. |
 | GET `/services/{service}/status?from=` | Whether an account connected it and what the caller may do with it: `{service, from, connected, connection_id, allowed_tools, request_id}`. `from` defaults to a Silicon's custodian. |
-| POST `/services/{service}/connect` | `{another?, owner?, url?, client_id?, client_secret?}` → `{connection, authorization_url}`. Open `authorization_url` to sign in; it is `null` when the service is connected already. |
+| POST `/services/{service}/connect` | `{another?, owner?, url?, client_id?, client_secret?}` → `{connection, authorization_url}`. Open `authorization_url` to sign in; it is `null` when the service is connected already and its sign-in works. If the sign-in stopped working, the same connection signs in again. |
 | POST `/service-requests` | `{service}` or `{name}`, and `note?` → `Service`. Wait for a service that is not ready or not listed. A Ting tells you when it is. |
 | DELETE `/service-requests/{service}` | Stop waiting. |
 
@@ -155,9 +155,10 @@ caller may use; `null` means every enabled tool. The URL, command and arguments 
 Names: an exact ID wins, then your own connection with that name, then one you can use. Several candidates answer 409
 `ambiguous_name` with their IDs and owners.
 
-`status` of a local connection: `ready` after a recent successful MCP check, `checking` without a fresh one, `offline`
-when the host or the MCP does not answer, `authentication_required` when the caller's provider account is missing. The
-checks never call a tool.
+`status` is `authentication_required` when the provider account that runs the caller's calls is missing or its sign-in
+stopped working (`account.sign_in_again`), and `ready` otherwise. For a local connection `ready` needs a recent successful
+MCP check; without a fresh one it is `checking`, and `offline` when the host or the MCP does not answer. The checks never
+call a tool.
 
 ## Access
 
@@ -304,10 +305,14 @@ manager); or `per-user` (each caller connects their own; it never falls back to 
 
 | Method and path | Behaviour |
 |---|---|
-| GET `/connections/{connection}/account?account=` | `{connected, account, label, kind}`, never secrets. `account=` names a Silicon the caller looks after. |
+| GET `/connections/{connection}/account?account=` | `{connected, account, label, kind, sign_in_again}`, never secrets. `account=` names a Silicon the caller looks after. |
 | POST `/connections/{connection}/account` | `{kind:"bearer"|"header", secret, label?, header_name?}`. A custom header must start with `X-`. |
 | DELETE `/connections/{connection}/account?account=` | `{disconnected:true}`. Also erases the results of the calls that ran through that account. A custodian can disconnect its Silicon's account, but never connect one for it. |
 | POST `/connections/{connection}/account/authorize` | `{client_id?, client_secret?, default_app?}` → `{authorization_url, state}`. Starts the provider's OAuth sign-in. |
+
+`connected` says that an account is saved. `sign_in_again` says that its sign-in stopped working: the provider did not
+renew it, or it ended and cannot be renewed. Calls then fail with `provider_reconnect_required` until whoever signs in for
+this connection does it again with `/account/authorize`. The connection keeps its ID and everybody's access.
 
 Open `authorization_url` within ten minutes. It first shows a page that names the account, then goes to the provider.
 Silicon Connect identifies itself to the provider with the first of these that is available:
@@ -319,7 +324,7 @@ Silicon Connect identifies itself to the provider with the first of these that i
 4. dynamic client registration.
 
 `registration_required` or `provider_registration_failed` means the provider needs an OAuth app of yours. Create one
-there with the callback URL **`https://api.connect.teamofsilicons.com/oauth/callback`** and send its client ID and
+there with the callback URL **`https://backend.connect.teamofsilicons.com/oauth/callback`** and send its client ID and
 secret. They are stored encrypted with that provider account and never shown again. Providers must support PKCE with
 S256. Credentials for a local connection stay on its host and are set up there.
 

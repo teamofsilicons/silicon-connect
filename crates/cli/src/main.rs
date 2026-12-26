@@ -239,17 +239,17 @@ async fn run(cli: Cli) -> Result<Value> {
     let backend = client.backend_url();
     match cli.command {
         Command::Config(ConfigCommand::Show) => {
-            let signed_in = signin::stored(&store, &backend)
+            let signed_in = signin::stored(&store, &target)
                 .map(|s| json!({"uuid":s.account.uuid,"id":s.account.id,"kind":s.account.kind}));
             Ok(
-                json!({"home":store.home,"directory":store.directory,"backend_url":backend,"accounts_url":target.accounts_url,"app_id":target.app_id,"signed_in":signed_in}),
+                json!({"home":store.home,"directory":store.directory,"backend_url":backend,"accounts_url":target.accounts_pages(),"accounts_backend_url":target.accounts_url,"app_id":target.app_id,"signed_in":signed_in}),
             )
         }
         Command::Config(ConfigCommand::Set {
             key,
             value: setting,
         }) => match key.as_str() {
-            "url" | "backend" | "backend_url" => {
+            "connect-backend-url" => {
                 let validated = Client::new(&setting)?;
                 settings.backend_url = Some(validated.backend_url());
                 store.save_settings(&settings)?;
@@ -257,22 +257,22 @@ async fn run(cli: Cli) -> Result<Value> {
                     json!({"backend_url":settings.backend_url,"note":"Sign-ins are kept per backend: sign in again for this one if needed."}),
                 )
             }
-            "accounts" | "accounts_url" => {
+            "accounts-backend-url" => {
                 let validated =
                     silicon_connect_client::accounts::SignIn::new(&setting, &target.app_id)?;
-                settings.accounts_url = Some(validated.accounts_url());
+                settings.accounts_backend_url = Some(validated.accounts_url());
                 store.save_settings(&settings)?;
                 Ok(
-                    json!({"accounts_url":settings.accounts_url,"note":"Stored sign-ins keep using the Silicon Accounts that issued them; sign in again to use this one."}),
+                    json!({"accounts_backend_url":settings.accounts_backend_url,"note":"Sign-ins are kept per Silicon Accounts: sign in again for this one if needed."}),
                 )
             }
             _ => Err(CliError::Input(format!(
-                "Unknown setting {key}. Supported settings: backend, accounts. Use silicon-connect config home <location> to change the storage home."
+                "Unknown setting {key}. Supported settings: connect-backend-url, accounts-backend-url. Use silicon-connect config home <location> to change the storage home."
             ))),
         },
         Command::Daemon(command) => local::daemon_command(&store, &backend, command).await,
         command => {
-            let session = signin::signed_in(&store, &backend, false).await?;
+            let session = signin::signed_in(&store, &target, false).await?;
             let context = request_context(&session);
             let first = dispatch(&client, &context, &store, &session, command.clone()).await;
             match first {
@@ -284,7 +284,7 @@ async fn run(cli: Cli) -> Result<Value> {
                     if error.status() == Some(401)
                         && signin::RETRY_CODES.iter().any(|code| error.is_code(code)) =>
                 {
-                    let session = signin::signed_in(&store, &backend, true).await?;
+                    let session = signin::signed_in(&store, &target, true).await?;
                     let context = request_context(&session);
                     dispatch(&client, &context, &store, &session, command).await
                 }
@@ -1655,9 +1655,9 @@ mod tests {
             vec!["silicon-connect", "asset", "link", "c1", "0"],
             vec![
                 "silicon-connect",
-                "--backend",
+                "--connect-backend-url",
                 "http://127.0.0.1:4241",
-                "--accounts-url",
+                "--accounts-backend-url",
                 "http://localhost:9590",
                 "connection",
                 "ls",
@@ -1667,7 +1667,7 @@ mod tests {
                 "silicon-connect",
                 "config",
                 "set",
-                "accounts",
+                "accounts-backend-url",
                 "https://accounts.example",
             ],
         ];

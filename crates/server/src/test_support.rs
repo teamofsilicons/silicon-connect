@@ -69,6 +69,9 @@ pub struct Stub {
     /// Silicon Connect's user base: members' display names and photos.
     pub users: Mutex<BTreeMap<String, Value>>,
     pub inactive: Mutex<HashSet<String>>,
+    /// What openid-configuration names as the issuer; without one it is not served.
+    pub issuer: Mutex<Option<String>>,
+    pub issuer_reads: AtomicUsize,
     pub jwks_requests: AtomicUsize,
     pub lookups: AtomicUsize,
     pub introspections: AtomicUsize,
@@ -79,6 +82,13 @@ pub struct Stub {
 async fn jwks(State(stub): State<Arc<Stub>>) -> Json<Value> {
     stub.jwks_requests.fetch_add(1, Ordering::SeqCst);
     Json(json!({"keys": *stub.keys.lock().unwrap()}))
+}
+async fn openid_configuration(State(stub): State<Arc<Stub>>) -> Response {
+    stub.issuer_reads.fetch_add(1, Ordering::SeqCst);
+    match &*stub.issuer.lock().unwrap() {
+        Some(issuer) => Json(json!({"issuer":issuer,"authorization_endpoint":format!("{issuer}/authorize"),"token_endpoint":format!("{issuer}/token"),"code_challenge_methods_supported":["S256"],"jwks_uri":"https://unused.example"})).into_response(),
+        None => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
 }
 fn not_found() -> Response {
     (
@@ -178,10 +188,15 @@ pub async fn fixture_with(change: impl FnOnce(&mut Config)) -> Fixture {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let stub = Arc::new(Stub::default());
+    *stub.issuer.lock().unwrap() = Some(url.clone());
     let key = TestKey::new("k1", 7);
     stub.keys.lock().unwrap().push(key.jwk());
     let router = Router::new()
         .route("/.well-known/jwks.json", get(jwks))
+        .route(
+            "/.well-known/openid-configuration",
+            get(openid_configuration),
+        )
         .route("/v1/accounts/by-id/{id}", get(lookup_by_id))
         .route("/v1/accounts/{uuid}", get(lookup))
         .route("/v1/apps/{app}/users/{uuid}", get(user))
@@ -274,32 +289,7 @@ impl Fixture {
         token: Option<&str>,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
-        let mut request = Request::builder().method(method).uri(path);
-        if let Some(token) = token {
-            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
-        }
-        let body = match body {
-            Some(body) => {
-                request = request.header(header::CONTENT_TYPE, "application/json");
-                Body::from(body.to_string())
-            }
-            None => Body::empty(),
-        };
-        self.send(request.body(body).unwrap()).await
-    }
-    pub async fn send(&self, request: Request<Body>) -> (StatusCode, Value) {
-        let response = crate::router(self.app.clone())
-            .oneshot(request)
-            .await
-            .unwrap();
-        let status = response.status();
-        let bytes = to_bytes(response.into_body(), 16 * 1024 * 1024)
-            .await
-            .unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        call_on(&self.app, method, path, token, body).await
     }
     /// `call` as `uuid`, with a fresh token.
     pub async fn as_(
@@ -341,7 +331,38 @@ impl Fixture {
         )
     }
 }
-/// A connection body for `POST /api/v1/connections`.
+/// One request through the full router of `app`.
+pub async fn call_on(
+    app: &App,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder().method(method).uri(path);
+    if let Some(token) = token {
+        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+    }
+    let body = match body {
+        Some(body) => {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+            Body::from(body.to_string())
+        }
+        None => Body::empty(),
+    };
+    send(app, request.body(body).unwrap()).await
+}
+pub async fn send(app: &App, request: Request<Body>) -> (StatusCode, Value) {
+    let response = crate::router(app.clone()).oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 16 * 1024 * 1024)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
 pub fn connection(name: &str, auth_mode: &str, visibility: &str) -> Value {
     json!({"name":name,"transport":"http","url":format!("{UPSTREAM}/mcp"),"auth_mode":auth_mode,"visibility":visibility})
 }

@@ -2,19 +2,23 @@
 
 Last updated: 2026-12-26
 
-Silicon Connect runs in two places. A merge to `main` updates one of them by itself.
+Silicon Connect runs in two places. A merge to `main` updates neither of them.
 
 | Part | Runs on | How a new version goes live | Guide |
 |---|---|---|---|
-| Website, `web` | Vercel | By itself, on every merge to `main` | [vercel.md](vercel.md) |
+| Website, `web` | Vercel | By hand, until the data has moved (`web/vercel.json`) | [vercel.md](vercel.md) |
 | Backend, `crates/server` | Its own small AWS server | By hand, with `server/apply.sh` | [server/README.md](server/README.md) |
 
 People get the `silicon-connect` command from Silicon Apps; [scripts](../scripts/README.md) explains its releases.
 
 ## How it works
 
-- **Backend:** a merge that changes it starts `.github/workflows/server.yml`, which tests it and publishes the program as a
-  GitHub release. Nothing is live yet. Somebody puts the build and its SHA-256 in `server/files/release` and runs
+**Until the data has moved, `main` is the version for the pods** ([pods/README.md](pods/README.md)), and the server still
+runs the version at the tag `before-pods`. An urgent fix for the server starts from that tag. Never put a program from
+`main` on it.
+
+- **Backend:** somebody starts `.github/workflows/server.yml`, which tests it and publishes the program as a GitHub
+  release. Nothing is live yet. Somebody puts the build and its SHA-256 in `server/files/release` and runs
   `server/apply.sh`. That sends the `server/files` folder to the server through AWS SSM, and `install.sh` there downloads
   the program, checks it and restarts the service.
 - **On the server:** Caddy answers HTTPS and passes requests to the service, which systemd keeps running. A timer copies

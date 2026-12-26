@@ -10,7 +10,6 @@ use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use silicon_accounts_client::types::IssueAppVerification;
-use tokio_util::sync::CancellationToken;
 
 const TING: &str = "ting";
 const TYPES: [(&str, &str); 9] = [
@@ -78,7 +77,7 @@ async fn app_proof(app: &App, scope: &str) -> Result<String> {
 async fn post(app: &App, path: &str, proof: &str, body: &Value) -> Result<Value> {
     let reply = app
         .http
-        .post(format!("{}{path}", app.config.ting_url))
+        .post(format!("{}{path}", app.config.ting_backend_url))
         .bearer_auth(proof)
         .json(body)
         .send()
@@ -128,8 +127,7 @@ pub async fn subscription(State(app): State<App>, a: Auth) -> Result<Json<Value>
     ))
 }
 pub async fn unsubscribe(State(app): State<App>, a: Auth) -> Result<Json<Value>> {
-    let lock = app.lock(&format!("ting-subscription:{}", a.uuid()));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("ting-subscription:{}", a.uuid())).await?;
     if let Some(id) = active_subscription(&app, &a).await? {
         let token = app_proof(&app, "subscriptions.revoke").await?;
         post(
@@ -173,8 +171,7 @@ pub async fn enroll(State(app): State<App>, a: Auth) -> Result<Json<Value>> {
     Ok(enrollment(&app, true))
 }
 async fn subscribe(app: &App, a: &Auth) -> Result<()> {
-    let lock = app.lock(&format!("ting-subscription:{}", a.uuid()));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("ting-subscription:{}", a.uuid())).await?;
     let token = user_proof(app, a, TING, &["subscriptions.register"]).await?;
     let result = post(
         app,
@@ -330,13 +327,19 @@ impl Notice<'_> {
     }
 }
 
+/// Tell Ting which kinds of Tings we send: one copy, once for this version and day.
 async fn register(app: &App) -> Result<()> {
+    let done = format!("ting-types:{}", env!("CARGO_PKG_VERSION"));
+    let _guard = app.lock("ting-types").await?;
+    if app.store.kept::<bool>(&done)?.is_some() {
+        return Ok(());
+    }
     let proof = app_proof(app, "types.manage").await?;
     for (name, description) in TYPES {
         let schema = json!({"type":"object","additionalProperties":false,"properties":{"resource_id":{"type":"string"},"name":{"type":"string"},"url":{"type":"string"},"account":{"type":"string"},"tools":{"type":"array","items":{"type":"string"}},"message":{"type":"string"},"status":{"type":"string"}},"required":["resource_id","name","url"]});
         post(app,&format!("/v1/apps/{}/types",app.config.app_id),&proof,&json!({"type":format!("{}.{}",app.config.app_id,name),"description":description,"schema":schema})).await?;
     }
-    Ok(())
+    app.store.keep(&done, &true, now() + 86400)
 }
 pub(crate) async fn deliver_due(app: &App) -> Result<()> {
     let due: Vec<_> = app
@@ -351,6 +354,22 @@ pub(crate) async fn deliver_due(app: &App) -> Result<()> {
     }
     let proof = app_proof(app, "tings.send").await?;
     for mut event in due {
+        if app.stopping.is_cancelled() {
+            break;
+        }
+        // This write decides which copy sends it. If that copy stops halfway, it is due
+        // again after a minute, and Ting knows it by its key.
+        let mut mine = false;
+        app.store.update::<Event>("ting_event", &event.id, |e| {
+            mine = e.next <= now();
+            if mine {
+                e.next = now() + 60;
+            }
+            mine
+        })?;
+        if !mine {
+            continue;
+        }
         let current = app.store.get::<Value>(&event.kind, &event.grant_key)?;
         if current.as_ref().and_then(|g| g["notification_id"].as_str()) != Some(&event.batch)
             || now() - event.created >= 13 * 86400
@@ -372,10 +391,16 @@ pub(crate) async fn deliver_due(app: &App) -> Result<()> {
     }
     Ok(())
 }
-pub async fn worker(app: App, stop: CancellationToken) {
+pub async fn worker(app: App) {
     let mut ready = false;
     loop {
-        if let Err(e) = crate::confirmations::sweep(&app).await {
+        // One copy at a time.
+        let swept = match app.store.claim("confirmations", 4) {
+            Ok(true) => crate::confirmations::sweep(&app).await,
+            Ok(false) => Ok(()),
+            Err(error) => Err(error),
+        };
+        if let Err(e) = swept {
             tracing::warn!(code=%e.1.code,"Closing old confirmations will retry");
         }
         if !ready {
@@ -384,6 +409,6 @@ pub async fn worker(app: App, stop: CancellationToken) {
         if ready && let Err(e) = deliver_due(&app).await {
             tracing::warn!(code=%e.1.code,"Ting delivery will retry");
         }
-        tokio::select! {_=stop.cancelled()=>break,_=tokio::time::sleep(std::time::Duration::from_secs(if ready {5} else {60}))=>{}}
+        tokio::select! {_=app.stopping.cancelled()=>break,_=tokio::time::sleep(std::time::Duration::from_secs(if ready {5} else {60}))=>{}}
     }
 }

@@ -69,7 +69,7 @@ silicon-connect account disconnect work
 ```
 
 Some providers (GitHub, Google) want an OAuth app of yours. Create it there with the callback URL
-`https://api.connect.teamofsilicons.com/oauth/callback` and pass its client ID; `--client-secret` asks for the secret
+`https://backend.connect.teamofsilicons.com/oauth/callback` and pass its client ID; `--client-secret` asks for the secret
 without echo. A Silicon's custodian can see and disconnect, never connect, that Silicon's own provider account:
 `silicon-connect account show work --account si:scout`.
 
@@ -206,11 +206,12 @@ days, and at once when its connection is deleted or its provider account is disc
 ## Settings
 
 State lives under `${SILICON_HOME:-$HOME}/.silicon-connect/dir`, readable only by you. `silicon-connect config home
-/existing/dir` switches to another home without copying anything. The backend is `--backend`, then `CONNECT_URL`, then
-`silicon-connect config set backend <url>`, then `https://api.connect.teamofsilicons.com`. Silicon Accounts is
-`--accounts-url`, then `ACCOUNTS_URL`, then `silicon-connect config set accounts <url>`, then
-`https://accounts.teamofsilicons.com`. Plain `http://` works only for this machine. `silicon-connect config show` prints
-the settings.
+/existing/dir` switches to another home without copying anything. The backend is
+`--connect-backend-url`, then `SILICON_CONNECT_BACKEND_URL`, then `silicon-connect config set connect-backend-url <url>`,
+then `https://backend.connect.teamofsilicons.com`. The Silicon Accounts backend is `--accounts-backend-url`, then
+`SILICON_ACCOUNTS_BACKEND_URL`, then `silicon-connect config set accounts-backend-url <url>`, then
+`https://backend.accounts.teamofsilicons.com`. Each pair has its own sign-in. Plain `http://` works only for this machine.
+`silicon-connect config show` prints the settings.
 
 `silicon-connect report 'what happened and how to repeat it' [--pr <pull request URL>]` sends a bug report; never include
 credentials.

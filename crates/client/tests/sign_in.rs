@@ -9,7 +9,9 @@ use axum::{
     routing::post,
 };
 use serde_json::{Value, json};
-use silicon_connect_client::accounts::{DeviceProgress, SignIn, SignInError, SltRefusal};
+use silicon_connect_client::accounts::{
+    DEFAULT_ACCOUNTS_URL, DeviceProgress, SignIn, SignInError, SltRefusal,
+};
 use silicon_connect_client::session::{SessionError, SessionFile, StoredSignIn};
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -315,7 +317,7 @@ async fn refresh_recovers_after_response_loss_and_process_restart() {
 
 #[test]
 fn only_https_or_this_machine_is_accepted() {
-    assert!(SignIn::new("https://accounts.teamofsilicons.com", "silicon-connect").is_ok());
+    assert!(SignIn::new(DEFAULT_ACCOUNTS_URL, "silicon-connect").is_ok());
     assert!(SignIn::new("http://localhost:9590", "silicon-connect").is_ok());
     assert!(SignIn::new("http://127.0.0.1:9589", "silicon-connect").is_ok());
     for bad in [

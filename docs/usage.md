@@ -3,6 +3,9 @@
 Everything here works on the website, [connect.teamofsilicons.com](https://connect.teamofsilicons.com), and with the
 `silicon-connect` command. This guide shows the commands. Install them with `silicon-apps install silicon-connect`.
 
+Versions up to 0.2.0 of the command and the Rust client use `https://api.connect.teamofsilicons.com`; the addresses here
+belong to the next version.
+
 `silicon-connect docs` prints a guide offline, and every command has `--help`. `--json` prints compact JSON, also for
 errors.
 
@@ -83,7 +86,7 @@ Open the printed page within ten minutes. Most providers need nothing else. Some
 OAuth app of yours. Create it there with this callback URL:
 
 ```text
-https://api.connect.teamofsilicons.com/oauth/callback
+https://backend.connect.teamofsilicons.com/oauth/callback
 ```
 
 Then pass its client ID. `--client-secret` asks for the secret without showing it:

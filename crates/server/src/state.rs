@@ -1,17 +1,15 @@
 use crate::{
     accounts::Accounts,
+    copies::{Copies, Guard},
     error::{Error, Result},
+    postgres_store,
     store::Store,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-    sync::{Arc, Mutex, Weak},
-};
-use tokio::sync::{Mutex as AsyncMutex, Notify};
-use tokio_util::sync::CancellationToken;
+use silicon_connect_core::endpoints;
+use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 pub fn now() -> i64 {
     std::time::SystemTime::now()
@@ -32,25 +30,36 @@ pub fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
 /// Service configuration. `Debug` redacts the secrets it holds (app secret, webhook
 /// secret, Postmark token), so logging a configuration never prints them.
 #[derive(Clone)]
 pub struct Config {
     pub database_url: Option<String>,
+    /// How many connections to PostgreSQL this copy opens at most, one of them for locks
+    /// and messages.
+    pub database_connections: usize,
     pub master_key: Option<[u8; 32]>,
+    /// Threads that work on requests. Waiting for the database does not keep one busy.
+    pub threads: usize,
+    /// How long a copy that has to stop lets running requests finish.
+    pub stop: Duration,
     pub bind: String,
     pub app_id: String,
     pub app_secret: String,
-    /// Silicon Accounts public URL: the issuer of access tokens.
-    pub accounts_url: String,
-    /// Where Silicon Connect calls Silicon Accounts (defaults to `accounts_url`).
-    pub accounts_api_url: String,
-    pub contacts_url: String,
+    /// Where Silicon Connect calls Silicon Accounts.
+    pub accounts_backend_url: String,
+    /// The issuer of access tokens. `None`: Silicon Accounts says it itself.
+    pub accounts_issuer: Option<String>,
+    pub contacts_backend_url: String,
+    pub ting_backend_url: String,
+    /// Silicon Ting's pages, where somebody manages their Tings.
     pub ting_url: String,
-    pub organizations_url: String,
+    pub organizations_backend_url: String,
+    /// The Silicon Apps store's pages.
+    pub apps_url: String,
     /// `whsec_…` secret that signs Silicon Accounts webhook deliveries.
     pub accounts_webhook_secret: Option<String>,
+    /// This service's own address. Providers send people back to `/oauth/callback` on it.
     pub public_url: String,
     pub web_url: String,
     pub data_dir: PathBuf,
@@ -68,12 +77,15 @@ impl std::fmt::Debug for Config {
         let redacted = |set: bool| if set { "<redacted>" } else { "<not set>" };
         f.debug_struct("Config")
             .field("database_url", &redacted(self.database_url.is_some()))
+            .field("database_connections", &self.database_connections)
             .field("master_key", &redacted(self.master_key.is_some()))
+            .field("threads", &self.threads)
+            .field("stop", &self.stop)
             .field("bind", &self.bind)
             .field("app_id", &self.app_id)
             .field("app_secret", &redacted(!self.app_secret.is_empty()))
-            .field("accounts_url", &self.accounts_url)
-            .field("accounts_api_url", &self.accounts_api_url)
+            .field("accounts_backend_url", &self.accounts_backend_url)
+            .field("accounts_issuer", &self.accounts_issuer)
             .field(
                 "accounts_webhook_secret",
                 &redacted(self.accounts_webhook_secret.is_some()),
@@ -94,7 +106,7 @@ impl std::fmt::Debug for Config {
 pub fn checked_url(name: &str, value: &str, purpose: &str) -> std::result::Result<String, String> {
     let invalid = || {
         format!(
-            "{name} must be {purpose} over https (http is allowed only for localhost and loopback addresses), without credentials, a query or a fragment; got `{value}`."
+            "{name} must be {purpose} over https (http is allowed only for localhost and loopback addresses), without credentials, a query or a fragment."
         )
     };
     let url = url::Url::parse(value.trim()).map_err(|_| invalid())?;
@@ -122,8 +134,16 @@ impl Config {
     /// Read and validate the environment. Returns the configuration and warnings
     /// for the operator, or one exact message naming what is wrong.
     pub fn from_env() -> std::result::Result<(Self, Vec<String>), String> {
-        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+        Self::read(|name| std::env::var(name).ok())
+    }
+    fn read(
+        setting: impl Fn(&str) -> Option<String>,
+    ) -> std::result::Result<(Self, Vec<String>), String> {
+        let var = |k: &str| setting(k).filter(|v| !v.trim().is_empty());
         let env = |k: &str, d: &str| var(k).unwrap_or_else(|| d.into());
+        let address = |name: &str, default: &str, purpose: &str| {
+            checked_url(name, &env(name, default), purpose)
+        };
         let master_key = var("CONNECT_MASTER_KEY")
             .map(|raw| {
                 hex::decode(raw)
@@ -134,19 +154,28 @@ impl Config {
                     })
             })
             .transpose()?;
-        let accounts_url = checked_url(
-            "ACCOUNTS_URL",
-            &env("ACCOUNTS_URL", DEFAULT_ACCOUNTS_URL),
-            "the Silicon Accounts public URL (the issuer of access tokens)",
-        )?;
-        let accounts_api_url = match var("ACCOUNTS_API_URL") {
-            Some(value) => checked_url(
-                "ACCOUNTS_API_URL",
-                &value,
-                "the URL Silicon Connect uses to call Silicon Accounts",
-            )?,
-            None => accounts_url.clone(),
+        let database_url = var("DATABASE_URL");
+        if database_url.is_some() && master_key.is_none() {
+            return Err("CONNECT_MASTER_KEY is required with DATABASE_URL: the key that encrypts the database, 64 hexadecimal characters.".into());
+        }
+        let number = |name: &str, default: u64, least: u64| match var(name) {
+            None => Ok(default),
+            Some(value) => value
+                .trim()
+                .parse()
+                .ok()
+                .filter(|number| *number >= least)
+                .ok_or_else(|| format!("{name} must be a number, at least {least}.")),
         };
+        // With SQLite no other copy answers while this one waits for its last requests.
+        let stop = if database_url.is_some() { 590 } else { 5 };
+        let accounts_backend_url = address(
+            "SILICON_ACCOUNTS_BACKEND_URL",
+            endpoints::ACCOUNTS_BACKEND,
+            "the Silicon Accounts backend",
+        )?;
+        let accounts_issuer = (accounts_backend_url == endpoints::ACCOUNTS_BACKEND)
+            .then(|| endpoints::ACCOUNTS.into());
         let app_id = env("CONNECT_APP_ID", "silicon-connect");
         if app_id.len() > 64
             || !app_id
@@ -166,19 +195,21 @@ impl Config {
         {
             return Err("CONNECT_ACCOUNTS_WEBHOOK_SECRET must be the whsec_… signing secret Silicon Accounts shows for Silicon Connect's webhook.".into());
         }
-        let public_url = env("CONNECT_PUBLIC_URL", "http://127.0.0.1:4380");
-        let web_url = env("CONNECT_WEB_URL", "http://127.0.0.1:4381");
+        let own = |name: &str, default: &str| {
+            let value = env(name, default);
+            value.trim().trim_end_matches('/').to_owned()
+        };
+        let public_url = own("SILICON_CONNECT_BACKEND_URL", "http://127.0.0.1:4380");
+        let web_url = own("SILICON_CONNECT_URL", "http://127.0.0.1:4381");
         for (name, value) in [
-            ("CONNECT_PUBLIC_URL", &public_url),
-            ("CONNECT_WEB_URL", &web_url),
+            ("SILICON_CONNECT_BACKEND_URL", &public_url),
+            ("SILICON_CONNECT_URL", &web_url),
         ] {
             if url::Url::parse(value)
                 .ok()
                 .is_none_or(|url| !matches!(url.scheme(), "http" | "https"))
             {
-                return Err(format!(
-                    "{name} must be an absolute http(s) URL; got `{value}`."
-                ));
+                return Err(format!("{name} must be an absolute http(s) URL."));
             }
         }
         let mut warnings = Vec::new();
@@ -187,33 +218,40 @@ impl Config {
         }
         Ok((
             Self {
-                database_url: var("DATABASE_URL"),
+                database_url,
+                database_connections: number("CONNECT_DATABASE_CONNECTIONS", 5, 2)? as usize,
                 master_key,
+                threads: number("CONNECT_THREADS", 2, 1)? as usize,
+                stop: Duration::from_secs(number("CONNECT_STOP_SECONDS", stop, 1)?),
                 bind: env("CONNECT_BIND", "127.0.0.1:4380"),
                 app_id,
                 app_secret,
-                accounts_url,
-                accounts_api_url,
-                organizations_url: checked_url(
-                    "CONNECT_ORGANIZATIONS_URL",
-                    &env(
-                        "CONNECT_ORGANIZATIONS_URL",
-                        "https://organizations.teamofsilicons.com",
-                    ),
-                    "Silicon Organizations",
+                accounts_backend_url,
+                accounts_issuer,
+                organizations_backend_url: address(
+                    "SILICON_ORGANIZATIONS_BACKEND_URL",
+                    endpoints::ORGANIZATIONS_BACKEND,
+                    "the Silicon Organizations backend",
                 )?,
-                contacts_url: checked_url(
-                    "CONNECT_CONTACTS_URL",
-                    &env(
-                        "CONNECT_CONTACTS_URL",
-                        "https://contacts.teamofsilicons.com",
-                    ),
-                    "Silicon Contacts",
+                contacts_backend_url: address(
+                    "SILICON_CONTACTS_BACKEND_URL",
+                    endpoints::CONTACTS_BACKEND,
+                    "the Silicon Contacts backend",
                 )?,
-                ting_url: checked_url(
-                    "CONNECT_TING_URL",
-                    &env("CONNECT_TING_URL", "https://ting.teamofsilicons.com"),
-                    "Silicon Ting",
+                ting_backend_url: address(
+                    "SILICON_TING_BACKEND_URL",
+                    endpoints::TING_BACKEND,
+                    "the Silicon Ting backend",
+                )?,
+                ting_url: address(
+                    "SILICON_TING_URL",
+                    endpoints::TING,
+                    "Silicon Ting's website",
+                )?,
+                apps_url: address(
+                    "SILICON_APPS_URL",
+                    endpoints::APPS,
+                    "the Silicon Apps website",
                 )?,
                 accounts_webhook_secret,
                 public_url,
@@ -242,15 +280,20 @@ impl Config {
     pub fn local(data_dir: impl Into<PathBuf>, accounts_url: &str) -> Self {
         Self {
             database_url: None,
+            database_connections: 5,
             master_key: None,
+            threads: 2,
+            stop: Duration::from_secs(5),
             bind: "127.0.0.1:0".into(),
             app_id: "silicon-connect".into(),
             app_secret: "fixture-app-secret".into(),
-            accounts_url: accounts_url.trim_end_matches('/').into(),
-            accounts_api_url: accounts_url.trim_end_matches('/').into(),
-            organizations_url: accounts_url.into(),
-            contacts_url: accounts_url.into(),
+            accounts_backend_url: accounts_url.trim_end_matches('/').into(),
+            accounts_issuer: Some(accounts_url.trim_end_matches('/').into()),
+            organizations_backend_url: accounts_url.into(),
+            contacts_backend_url: accounts_url.into(),
+            ting_backend_url: accounts_url.into(),
             ting_url: accounts_url.into(),
+            apps_url: endpoints::APPS.into(),
             accounts_webhook_secret: None,
             public_url: "http://127.0.0.1:4241".into(),
             web_url: "http://127.0.0.1:4240".into(),
@@ -270,47 +313,59 @@ pub struct App {
     pub store: Arc<Store>,
     pub accounts: Arc<Accounts>,
     pub http: reqwest::Client,
-    pub work_sessions: Arc<crate::organizations::Sessions>,
-    pub locks: Arc<Mutex<HashMap<String, Weak<AsyncMutex<()>>>>>,
-    pub active: Arc<Mutex<HashMap<String, CancellationToken>>>,
-    pub jobs: Arc<Notify>,
-    pub tickets: Arc<Mutex<HashMap<String, crate::assets::Ticket>>>,
+    pub copies: Arc<Copies>,
+    /// Work that must end properly even when nobody waits for it any more: running calls
+    /// and renewals of a sign-in. The program stops after them.
+    pub tasks: TaskTracker,
+    /// Set when this copy has to stop.
+    pub stopping: CancellationToken,
+}
+/// The key on disk, made at the first start. Only without PostgreSQL.
+fn key_file(config: &Config) -> Result<[u8; 32]> {
+    let path = config.data_dir.join("master.key");
+    if path.exists() {
+        return std::fs::read(&path)?
+            .try_into()
+            .map_err(|_| Error::internal());
+    }
+    let key = rand::random::<[u8; 32]>();
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    use std::io::Write;
+    opts.open(&path)?.write_all(&key)?;
+    Ok(key)
+}
+fn sqlite(config: &Config) -> Result<Store> {
+    std::fs::create_dir_all(&config.data_dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&config.data_dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let key = match config.master_key {
+        Some(key) => key,
+        None => key_file(config)?,
+    };
+    Store::open(&config.data_dir.join("connect.sqlite"), &key)
 }
 impl App {
     pub fn new(config: Config) -> Result<Self> {
-        std::fs::create_dir_all(&config.data_dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&config.data_dir, std::fs::Permissions::from_mode(0o700))?;
-        }
-        let key_path = config.data_dir.join("master.key");
-        let key = if let Some(key) = config.master_key {
-            key
-        } else if key_path.exists() {
-            std::fs::read(&key_path)?
-                .try_into()
-                .map_err(|_| Error::internal())?
-        } else {
-            let key = rand::random::<[u8; 32]>();
-            let mut opts = std::fs::OpenOptions::new();
-            opts.create_new(true).write(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600);
+        let store = match &config.database_url {
+            None => sqlite(&config)?,
+            Some(url) => {
+                let key = config.master_key.ok_or_else(Error::internal)?;
+                Store::postgres(url, &key, config.database_connections - 1)?
             }
-            use std::io::Write;
-            opts.open(&key_path)?.write_all(&key)?;
-            key
         };
-        let store = if let Some(database_url) = &config.database_url {
-            Store::open_postgres(database_url, &key)?
-        } else {
-            Store::open(&config.data_dir.join("connect.sqlite"), &key)?
-        };
+        let store = Arc::new(store);
+        let copies = Arc::new(Copies::new(config.database_url.as_deref())?);
         let client = silicon_accounts_client::AccountsClient::builder()
-            .base_url(&config.accounts_api_url)
+            .base_url(&config.accounts_backend_url)
             .user_agent(format!(
                 "silicon-connect-server/{}",
                 env!("CARGO_PKG_VERSION")
@@ -324,48 +379,51 @@ impl App {
                         "The Silicon Accounts client could not be configured: {}",
                         error.message()
                     ),
-                    "Correct ACCOUNTS_URL / ACCOUNTS_API_URL and restart Silicon Connect.",
+                    "Correct SILICON_ACCOUNTS_BACKEND_URL and restart Silicon Connect.",
                 )
             })?;
         let accounts = Accounts::new(
             client,
             &config.app_id,
             &config.app_secret,
-            &config.accounts_url,
+            config.accounts_issuer.clone(),
+            store.clone(),
+            copies.clone(),
         );
         Ok(Self {
             config: Arc::new(config),
-            store: Arc::new(store),
+            store,
             accounts: Arc::new(accounts),
-            work_sessions: Default::default(),
+            copies,
+            tasks: TaskTracker::new(),
+            stopping: CancellationToken::new(),
             http: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(std::time::Duration::from_secs(12))
                 .build()
                 .map_err(|_| Error::internal())?,
-            locks: Arc::new(Mutex::new(HashMap::new())),
-            active: Arc::new(Mutex::new(HashMap::new())),
-            jobs: Arc::new(Notify::new()),
-            tickets: Arc::new(Mutex::new(HashMap::new())),
         })
     }
-    pub fn lock(&self, key: &str) -> Arc<AsyncMutex<()>> {
-        let mut locks = self.locks.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(lock) = locks.get(key).and_then(Weak::upgrade) {
-            return lock;
+    /// Prepare the PostgreSQL database for this version. `serve` starts only after this.
+    pub fn migrate(config: Config) -> Result<()> {
+        let app = Self::new(config)?;
+        postgres_store::prepare(&app.store)?;
+        crate::directory::seed(&app)?;
+        if !postgres_store::served(&app.store)? {
+            crate::calls::find_pending(&app)?;
         }
-        if locks.len() > 1024 {
-            locks.retain(|_, lock| lock.strong_count() > 0);
-        }
-        let lock = Arc::new(AsyncMutex::new(()));
-        locks.insert(key.into(), Arc::downgrade(&lock));
-        lock
+        postgres_store::prepared(&app.store)
+    }
+    /// Wait until nobody else, in any copy, holds the lock `key`, and hold it.
+    pub async fn lock(&self, key: &str) -> Result<Guard> {
+        self.copies.lock(key).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     #[test]
     fn debug_output_never_contains_the_secrets() {
@@ -387,6 +445,54 @@ mod tests {
         assert!(format!("{config:?}").contains("postmark_token: \"<not set>\""));
     }
 
+    fn read(settings: &[(&str, &str)]) -> Config {
+        let settings = HashMap::from([("CONNECT_APP_SECRET", "x")])
+            .into_iter()
+            .chain(settings.iter().copied())
+            .collect::<HashMap<_, _>>();
+        Config::read(|name| settings.get(name).map(|value| (*value).to_owned()))
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn addresses_have_one_setting_each_and_a_default() {
+        let fresh = read(&[]);
+        assert_eq!(fresh.accounts_backend_url, endpoints::ACCOUNTS_BACKEND);
+        assert_eq!(fresh.accounts_issuer.as_deref(), Some(endpoints::ACCOUNTS));
+        assert_eq!(
+            fresh.organizations_backend_url,
+            endpoints::ORGANIZATIONS_BACKEND
+        );
+        assert_eq!(fresh.contacts_backend_url, endpoints::CONTACTS_BACKEND);
+        assert_eq!(fresh.ting_backend_url, endpoints::TING_BACKEND);
+        assert_eq!(fresh.ting_url, endpoints::TING);
+        assert_eq!(fresh.public_url, "http://127.0.0.1:4380");
+
+        // Somebody's own Accounts: one setting, and it names its issuer itself.
+        let own = read(&[("SILICON_ACCOUNTS_BACKEND_URL", "https://backend.a.example/")]);
+        assert_eq!(own.accounts_backend_url, "https://backend.a.example");
+        assert_eq!(own.accounts_issuer, None);
+        // Earlier names mean nothing any more.
+        let earlier = read(&[
+            ("ACCOUNTS_URL", "https://old.example"),
+            ("CONNECT_PUBLIC_URL", "https://old.example"),
+        ]);
+        assert_eq!(earlier.accounts_backend_url, fresh.accounts_backend_url);
+        assert_eq!(earlier.public_url, fresh.public_url);
+        let refused = Config::read(|name| match name {
+            "CONNECT_APP_SECRET" => Some("x".into()),
+            "SILICON_ACCOUNTS_BACKEND_URL" => Some("http://a.example".into()),
+            _ => None,
+        });
+        assert!(
+            refused
+                .err()
+                .unwrap()
+                .starts_with("SILICON_ACCOUNTS_BACKEND_URL must be")
+        );
+    }
+
     #[test]
     fn accounts_urls_require_https_except_on_this_machine() {
         for ok in [
@@ -397,10 +503,13 @@ mod tests {
             "http://[::1]:9589",
             "http://accounts.localhost:9590",
         ] {
-            assert!(checked_url("ACCOUNTS_URL", ok, "x").is_ok(), "{ok}");
+            assert!(
+                checked_url("SILICON_ACCOUNTS_BACKEND_URL", ok, "x").is_ok(),
+                "{ok}"
+            );
         }
         assert_eq!(
-            checked_url("ACCOUNTS_URL", "https://a.example/", "x").unwrap(),
+            checked_url("SILICON_ACCOUNTS_BACKEND_URL", "https://a.example/", "x").unwrap(),
             "https://a.example"
         );
         for bad in [
@@ -411,11 +520,15 @@ mod tests {
             "accounts.example",
             "ftp://localhost",
         ] {
-            let error =
-                checked_url("ACCOUNTS_URL", bad, "the Silicon Accounts public URL").unwrap_err();
+            let error = checked_url(
+                "SILICON_ACCOUNTS_BACKEND_URL",
+                bad,
+                "the Silicon Accounts public URL",
+            )
+            .unwrap_err();
             assert!(
                 error
-                    .starts_with("ACCOUNTS_URL must be the Silicon Accounts public URL over https"),
+                    .starts_with("SILICON_ACCOUNTS_BACKEND_URL must be the Silicon Accounts public URL over https"),
                 "{error}"
             );
         }

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Set one record of teamofsilicons.com that belongs to Silicon Connect, preserving the rest of the Namecheap zone.
 
-    python3 deploy/dns.py api.connect A 100.57.137.244                    # dry run: reads, snapshots, prints the plan
-    python3 deploy/dns.py api.connect A 100.57.137.244 --apply
+    python3 deploy/dns.py backend.connect A <PublicIp>                # dry run: reads, snapshots, prints the plan
+    python3 deploy/dns.py backend.connect A <PublicIp> --apply
     python3 deploy/dns.py connect CNAME x.vercel-dns-017.com --replace --apply   # change a record that is already there
 
 shortcut: reuses the reviewed Namecheap code in ../silicon-write/deploy/dns.py instead of copying it; copy it here if that checkout goes away.
@@ -15,7 +15,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("write_dns", REPO.parent / "silicon-write/deploy/dns.py")
 w = importlib.util.module_from_spec(spec); spec.loader.exec_module(w)
-OURS = {"connect", "api.connect"}
+OURS = {"connect", "backend.connect"}
 
 
 def main():

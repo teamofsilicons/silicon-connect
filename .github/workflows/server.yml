@@ -1,15 +1,8 @@
 name: Build the server
+# The program for the old server, which moves its data (deploy/pods/README.md). It starts by hand only: on `main` it
+# publishes a GitHub release. pod.yml tests every change of the backend.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**'
-      - 'docs/API.md'
-      - 'docs/openapi.yaml'
-      - '.github/workflows/server.yml'
 permissions:
   contents: read
 concurrency:
@@ -29,7 +22,7 @@ jobs:
       SERVER: target/release/silicon-connect-server
     services:
       postgres:
-        image: postgres:16-bookworm@sha256:e8a07d2c7579b038938cdba6c539e580e5001caf9ea203d397b5cc83e76bd938
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_USER: connect_fixture
           POSTGRES_PASSWORD: disposable-ci-only
@@ -37,15 +30,15 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U connect_fixture"
+          --health-cmd "pg_isready -h 127.0.0.1 -U connect_fixture"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: rustup default 1.98.1
+      - run: rustup default 1.101.0
       - name: Test
         env:
           CONNECT_TEST_DATABASE_URL: postgresql://connect_fixture:disposable-ci-only@127.0.0.1:5432/connect_fixture_test
@@ -57,7 +50,7 @@ jobs:
         run: |
           start() {
             docker run --detach --network host --volume "$PWD/target/release:/program:ro" --volume "$RUNNER_TEMP/data:/data" \
-              --env CONNECT_DATA_DIR=/data --env CONNECT_APP_SECRET=ci --env ACCOUNTS_URL=http://127.0.0.1:9 \
+              --env CONNECT_DATA_DIR=/data --env CONNECT_APP_SECRET=ci --env SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9 \
               public.ecr.aws/amazonlinux/amazonlinux:2023 /program/silicon-connect-server
           }
           for run in first second; do

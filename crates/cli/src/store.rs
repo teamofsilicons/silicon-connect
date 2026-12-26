@@ -2,6 +2,7 @@
 //! `{home}/.silicon-connect/dir`. The public Rust API client does not read or write this state.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use silicon_connect_client::endpoints;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -28,9 +29,9 @@ pub struct Store {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Settings {
     pub backend_url: Option<String>,
-    /// Silicon Accounts for this home (development and test deployments).
+    /// The Silicon Accounts backend for this home (deployments of your own).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub accounts_url: Option<String>,
+    pub accounts_backend_url: Option<String>,
     /// Keys this release does not know, kept verbatim for the release that wrote them.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -97,27 +98,23 @@ impl Store {
         write_protected(&self.directory.join("settings.json"), settings)
     }
 
-    /// The sign-in for one backend: `accounts/<key>.json` (+ `.lock`). One account per
-    /// home and backend; several identities on one machine use separate homes.
-    pub fn sign_in_path(&self, backend: &str) -> PathBuf {
-        self.directory
-            .join("accounts")
-            .join(format!("{}.json", context_key(backend)))
+    /// The sign-in at one Silicon Accounts for one backend: `accounts/<key>.json`
+    /// (+ `.lock`). One account per home, backend and Accounts; several identities on one
+    /// machine use separate homes.
+    pub fn sign_in_path(&self, backend: &str, accounts: &str) -> PathBuf {
+        let key = context_key(&format!("{backend} {accounts}"));
+        self.directory.join("accounts").join(format!("{key}.json"))
     }
     /// Create the sign-in directory (and `.silicon-connect/dir`) owner-only before a sign-in
     /// is written. Reading a sign-in never creates anything.
-    pub fn prepare_sign_in(&self, backend: &str) -> Result<PathBuf, StoreError> {
-        let path = self.sign_in_path(backend);
-        if let Some(parent) = path.parent() {
-            secure_directory(parent)?;
-        }
-        Ok(path)
+    pub fn prepare_sign_ins(&self) -> Result<(), StoreError> {
+        secure_directory(&self.directory.join("accounts"))
     }
 
     pub fn context_path(&self, backend: &str, suffix: &str) -> PathBuf {
         self.directory
             .join("contexts")
-            .join(context_key(backend))
+            .join(context_key(endpoints::saved_as(backend)))
             .join(suffix)
     }
 }
@@ -251,25 +248,33 @@ mod tests {
         let original = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
         let store = Store::at(original.path().into()).unwrap();
-        let path = store.prepare_sign_in("http://127.0.0.1:4241").unwrap();
+        store.prepare_sign_ins().unwrap();
+        let path = store.sign_in_path("http://127.0.0.1:4241", "http://127.0.0.1:9590");
         write_protected(&path, &json!({"secret":"token"})).unwrap();
         store.change_home(other.path()).unwrap();
         let switched = Store::at(original.path().into()).unwrap();
         assert_eq!(switched.home, fs::canonicalize(other.path()).unwrap());
-        assert!(!switched.sign_in_path("http://127.0.0.1:4241").exists());
+        let copied = switched.sign_in_path("http://127.0.0.1:4241", "http://127.0.0.1:9590");
+        assert!(!copied.exists());
         assert!(store.change_home(&other.path().join("missing")).is_err());
     }
     #[test]
-    fn sign_ins_are_per_backend_and_registry_paths_do_not_move() {
+    fn sign_ins_are_per_backend_and_accounts_and_registry_paths_do_not_move() {
         let home = tempfile::tempdir().unwrap();
         let store = Store::at(home.path().into()).unwrap();
-        assert_ne!(
-            store.sign_in_path("https://one.test"),
-            store.sign_in_path("https://two.test")
-        );
-        assert_eq!(
-            store.sign_in_path("https://one.test/"),
-            store.sign_in_path("https://one.test")
+        let mut paths = std::collections::BTreeSet::new();
+        for backend in ["https://one.test", "https://two.test"] {
+            for accounts in ["https://a.test", "https://b.test"] {
+                paths.insert(store.sign_in_path(backend, accounts));
+            }
+        }
+        assert_eq!(paths.len(), 4);
+        // The service has a new address; the hosts saved for it stay where they are.
+        let before = context_key("https://api.connect.teamofsilicons.com");
+        assert!(
+            store
+                .context_path(endpoints::CONNECT_BACKEND, "hosts")
+                .ends_with(format!("{before}/hosts"))
         );
         // silicon-connect 0.2 hashed [backend, test_id]; production contexts used null.
         assert_eq!(
@@ -292,14 +297,14 @@ mod tests {
         .unwrap();
         let mut settings = store.settings().unwrap();
         assert_eq!(settings.backend_url.as_deref(), Some("https://api.example"));
-        settings.accounts_url = Some("https://accounts.example".into());
+        settings.accounts_backend_url = Some("https://accounts.example".into());
         store.save_settings(&settings).unwrap();
         let saved: Value = read_optional(&store.directory.join("settings.json"))
             .unwrap()
             .unwrap();
         assert_eq!(
             saved,
-            json!({"theme":"dark","backend_url":"https://api.example","accounts_url":"https://accounts.example"})
+            json!({"theme":"dark","backend_url":"https://api.example","accounts_backend_url":"https://accounts.example"})
         );
     }
     #[test]

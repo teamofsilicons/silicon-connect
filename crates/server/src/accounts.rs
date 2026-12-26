@@ -11,17 +11,19 @@ pub(crate) fn valid_account_uuid(value: &str) -> bool {
 }
 
 use crate::{
+    copies::{Copies, IDS},
     error::{Error, Result},
     state::{App, now},
+    store::Store,
 };
 use silicon_accounts_client::{
     AccountSummary, AccountsClient, AppClient, Claims, Jwks, TokenError, VerifyOptions,
     verify_access_token,
 };
-use silicon_connect_core::AccountRef;
+use silicon_connect_core::{AccountRef, endpoints};
 use std::{
-    collections::{HashMap, VecDeque},
-    sync::Mutex,
+    collections::HashMap,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -36,9 +38,9 @@ pub const ACCOUNT_MAX_AGE: i64 = 3600;
 /// Custodian data that grants someone access is re-checked after this long.
 pub const CUSTODIAN_MAX_AGE: i64 = 600;
 /// Optional lookups stop above this many per minute (Accounts allows 600 per app).
-const OPTIONAL_LOOKUPS_PER_MINUTE: usize = 450;
+const OPTIONAL_LOOKUPS_PER_MINUTE: i64 = 450;
 /// Ids one account may have resolved per minute (each can cost an Accounts lookup).
-const RESOLUTIONS_PER_ACCOUNT_PER_MINUTE: usize = 30;
+const RESOLUTIONS_PER_ACCOUNT_PER_MINUTE: i64 = 30;
 /// How long a lookup may take before Silicon Connect continues with what it knows.
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -88,7 +90,7 @@ impl AccountRow {
             id: self.id.clone(),
             kind: self.kind.clone(),
             display_name: self.display_name.clone(),
-            pfp_url: self.pfp_url.clone(),
+            pfp_url: self.pfp_url.as_deref().map(endpoints::photo),
         }
     }
     pub fn is_silicon(&self) -> bool {
@@ -161,43 +163,69 @@ pub struct Accounts {
     pub client: AccountsClient,
     pub app_id: String,
     app_secret: String,
-    /// The Accounts public URL: the `iss` of every access token.
-    pub issuer: String,
+    /// The `iss` of every access token, when it is configured. Otherwise the client reads it
+    /// from Accounts once.
+    issuer: Option<String>,
     jwks: tokio::sync::RwLock<Option<CachedJwks>>,
     jwks_fetch: tokio::sync::Mutex<Option<Instant>>,
-    resolved: Mutex<HashMap<String, (AccountSummary, Instant)>>,
-    lookups: Mutex<VecDeque<Instant>>,
-    resolutions: Mutex<HashMap<String, VecDeque<Instant>>>,
+    /// With the version of all ids at the time of asking: see `Copies::ids_version`.
+    resolved: Mutex<HashMap<String, (AccountSummary, Instant, u64)>>,
+    /// Counts the limits for all copies together.
+    store: Arc<Store>,
+    copies: Arc<Copies>,
 }
 impl Accounts {
-    pub fn new(client: AccountsClient, app_id: &str, app_secret: &str, issuer: &str) -> Self {
+    pub fn new(
+        client: AccountsClient,
+        app_id: &str,
+        app_secret: &str,
+        issuer: Option<String>,
+        store: Arc<Store>,
+        copies: Arc<Copies>,
+    ) -> Self {
         Self {
             client,
             app_id: app_id.into(),
             app_secret: app_secret.into(),
-            issuer: issuer.into(),
+            issuer,
             jwks: tokio::sync::RwLock::new(None),
             jwks_fetch: tokio::sync::Mutex::new(None),
             resolved: Mutex::new(HashMap::new()),
-            lookups: Mutex::new(VecDeque::new()),
-            resolutions: Mutex::new(HashMap::new()),
+            store,
+            copies,
         }
     }
     pub fn app(&self) -> AppClient<'_> {
         self.client.as_app(&self.app_id, &self.app_secret)
     }
     /// Verify an access token locally: EdDSA signature by a published key,
-    /// `aud` = Silicon Connect's app id, `iss` = the Accounts public URL, `exp`/`nbf`.
+    /// `aud` = Silicon Connect's app id, `iss` = the Accounts issuer, `exp`/`nbf`.
     pub async fn verify(&self, token: &str) -> Result<Claims> {
-        let mut options = VerifyOptions::for_app(&self.app_id).with_issuer(&self.issuer);
-        options.leeway_seconds = 0;
         let keys = self.keys(false).await?;
+        let mut options = VerifyOptions::for_app(&self.app_id).with_issuer(self.issuer().await?);
+        options.leeway_seconds = 0;
         match verify_access_token(&keys, token, &options) {
             Err(silicon_accounts_client::Error::Token(TokenError::UnknownKey { .. })) => {
                 let keys = self.keys(true).await?;
                 verify_access_token(&keys, token, &options).map_err(token_error)
             }
             other => other.map_err(token_error),
+        }
+    }
+    /// The name Accounts signs its tokens with. It is not an address to call, and it is
+    /// never derived from one.
+    pub async fn issuer(&self) -> Result<&str> {
+        if let Some(issuer) = &self.issuer {
+            return Ok(issuer);
+        }
+        match tokio::time::timeout(LOOKUP_TIMEOUT, self.client.issuer()).await {
+            Ok(Ok(issuer)) => Ok(issuer),
+            _ => {
+                tracing::warn!("Silicon Accounts' openid-configuration could not be read");
+                Err(unavailable(
+                    "Silicon Connect could not read the issuer from Silicon Accounts, so it cannot check access tokens.",
+                ))
+            }
         }
     }
     async fn keys(&self, unknown_kid: bool) -> Result<Jwks> {
@@ -268,23 +296,17 @@ impl Accounts {
         Ok(())
     }
 
-    fn take_lookup_budget(&self, required: bool) -> bool {
-        let mut recent = self.lookups.lock().unwrap_or_else(|e| e.into_inner());
-        while recent
-            .front()
-            .is_some_and(|at| at.elapsed() > Duration::from_secs(60))
-        {
-            recent.pop_front();
-        }
-        if !required && recent.len() >= OPTIONAL_LOOKUPS_PER_MINUTE {
-            return false;
-        }
-        recent.push_back(Instant::now());
-        true
+    fn take_lookup_budget(&self, required: bool) -> Result<bool> {
+        let limit = if required {
+            i64::MAX
+        } else {
+            OPTIONAL_LOOKUPS_PER_MINUTE
+        };
+        self.store.within_limit("lookups", limit)
     }
     /// `GET /v1/accounts/{uuid}`. `None` when the optional-lookup budget is spent.
     pub async fn lookup(&self, uuid: &str, required: bool) -> Result<Option<AccountSummary>> {
-        if !self.take_lookup_budget(required) {
+        if !self.take_lookup_budget(required)? {
             return Ok(None);
         }
         match tokio::time::timeout(LOOKUP_TIMEOUT, self.app().lookup(uuid)).await {
@@ -328,31 +350,18 @@ impl Accounts {
     /// Count one id resolution for `caller`; refuse beyond the per-minute limit so
     /// one account cannot spend Silicon Connect's Accounts lookup allowance for everyone.
     fn take_resolution(&self, caller: &str) -> Result<()> {
-        let mut all = self.resolutions.lock().unwrap_or_else(|e| e.into_inner());
-        if all.len() > 4096 {
-            all.retain(|_, times| {
-                times
-                    .back()
-                    .is_some_and(|at| at.elapsed() < Duration::from_secs(60))
-            });
+        if self.store.within_limit(
+            &format!("resolutions:{caller}"),
+            RESOLUTIONS_PER_ACCOUNT_PER_MINUTE,
+        )? {
+            return Ok(());
         }
-        let times = all.entry(caller.to_owned()).or_default();
-        while times
-            .front()
-            .is_some_and(|at| at.elapsed() > Duration::from_secs(60))
-        {
-            times.pop_front();
-        }
-        if times.len() >= RESOLUTIONS_PER_ACCOUNT_PER_MINUTE {
-            return Err(Error::new(
-                429,
-                "too_many_lookups",
-                "This account named too many accounts in the last minute.",
-                "Wait a minute, then try again.",
-            ));
-        }
-        times.push_back(Instant::now());
-        Ok(())
+        Err(Error::new(
+            429,
+            "too_many_lookups",
+            "This account named too many accounts in the last minute.",
+            "Wait a minute, then try again.",
+        ))
     }
     /// Resolve a `c:`/`si:` id (current ids only) or a uuid through Accounts.
     pub async fn resolve(&self, caller: &str, input: &str) -> Result<AccountSummary> {
@@ -373,18 +382,20 @@ impl Accounts {
         } else {
             input.to_owned()
         };
-        if let Some((summary, at)) = self
+        let version = self.copies.ids_version();
+        if let Some((summary, at, saved)) = self
             .resolved
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(&key)
             && at.elapsed() < RESOLVE_TTL
+            && version == Some(*saved)
         {
             return Ok(summary.clone());
         }
         self.take_resolution(caller)?;
         let summary = if by_id {
-            self.take_lookup_budget(true);
+            self.take_lookup_budget(true)?;
             match tokio::time::timeout(LOOKUP_TIMEOUT, self.app().lookup_by_id(input)).await {
                 Ok(Ok(summary)) => summary,
                 Ok(Err(error)) if error.is_not_found() => return Err(unknown_account(input)),
@@ -411,19 +422,19 @@ impl Accounts {
         if summary.status == "deleted" || summary.uuid.is_empty() {
             return Err(unknown_account(input));
         }
-        let mut cache = self.resolved.lock().unwrap_or_else(|e| e.into_inner());
-        if cache.len() > 4096 {
-            cache.retain(|_, (_, at)| at.elapsed() < RESOLVE_TTL);
+        if let Some(version) = version {
+            let mut cache = self.resolved.lock().unwrap_or_else(|e| e.into_inner());
+            if cache.len() > 4096 {
+                cache.retain(|_, (_, at, _)| at.elapsed() < RESOLVE_TTL);
+            }
+            cache.insert(key, (summary.clone(), Instant::now(), version));
         }
-        cache.insert(key, (summary.clone(), Instant::now()));
         Ok(summary)
     }
-    /// Drop a cached id resolution (its id changed).
-    pub fn forget_resolution(&self, id: &str) {
-        self.resolved
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|key, (summary, _)| key != &id.to_ascii_lowercase() && summary.id != id);
+    /// An account's id changed: no copy uses an answer about ids from before this.
+    pub fn forget_resolutions(&self) -> Result<()> {
+        self.copies.say(IDS);
+        Ok(self.store.db.lock()?.notify(IDS)?)
     }
 }
 
@@ -432,7 +443,7 @@ pub fn unavailable(message: &str) -> Error {
         503,
         "accounts_unavailable",
         message,
-        "Retry shortly. If it persists, check that Silicon Connect can reach Silicon Accounts (ACCOUNTS_API_URL).",
+        "Retry shortly. If it persists, check that Silicon Connect can reach Silicon Accounts (SILICON_ACCOUNTS_BACKEND_URL).",
     )
 }
 pub fn unknown_account(input: &str) -> Error {
@@ -484,8 +495,7 @@ fn token_error(error: silicon_accounts_client::Error) -> Error {
 
 /// Apply a fresh Accounts lookup of `uuid` to its row (creating it).
 pub async fn refresh(app: &App, uuid: &str, required: bool) -> Result<Option<AccountRow>> {
-    let lock = app.lock(&format!("account-lookup:{uuid}"));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("account-lookup:{uuid}")).await?;
     if let Some(row) = app.store.account(uuid)?
         && now() - row.looked_up_at < 5
     {
@@ -630,6 +640,9 @@ pub async fn sweep_accounts(app: &App) -> Result<usize> {
     let due = app.store.due_accounts(now() - 86400, 50)?;
     let mut checked = 0;
     for uuid in due {
+        if app.stopping.is_cancelled() {
+            break;
+        }
         match refresh(app, &uuid, false).await {
             Ok(Some(_)) => checked += 1,
             Ok(None) => break,
@@ -645,16 +658,19 @@ pub async fn sweep_accounts(app: &App) -> Result<usize> {
     }
     Ok(checked)
 }
-pub async fn account_worker(app: App, shutdown: tokio_util::sync::CancellationToken) {
+pub async fn account_worker(app: App) {
     let mut interval = tokio::time::interval(Duration::from_secs(60));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        tokio::select! { _ = shutdown.cancelled() => break, _ = interval.tick() => {} }
-        tokio::select! {
-            _ = shutdown.cancelled() => break,
-            result = sweep_accounts(&app) => if let Err(error) = result {
-                tracing::warn!(code=%error.1.code, "Account reconciliation will retry later");
-            }
+        tokio::select! { _ = app.stopping.cancelled() => break, _ = interval.tick() => {} }
+        // One copy at a time.
+        let result = match app.store.claim("accounts", 55) {
+            Ok(true) => sweep_accounts(&app).await.map(|_| ()),
+            Ok(false) => Ok(()),
+            Err(error) => Err(error),
+        };
+        if let Err(error) = result {
+            tracing::warn!(code=%error.1.code, "Account reconciliation will retry later");
         }
     }
 }

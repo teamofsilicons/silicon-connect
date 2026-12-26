@@ -10,10 +10,11 @@
 use crate::{
     accounts::{self, AccountRow},
     auth::{Auth, Live},
+    calls,
     connections::{self as con, Access, ConnectionRecord},
     error::{Error, Result},
     execution::{self, CallRecord},
-    organizations::is_group,
+    organizations::{self, is_group},
     requests,
     state::{App, id, now},
     ting::{self, Notice},
@@ -203,24 +204,26 @@ pub async fn ask(app: &App, r: &CallRecord, a: &Auth, result: &Value) -> Result<
             "Use a client that supports this service's prompts. Do not repeat the call here.",
         )
     })?;
-    let lock = app.lock(&lock_name(&r.invocation.id));
-    let _guard = lock.lock().await;
-    let account = r.execution_account_uuid.as_ref().unwrap_or(&r.caller_uuid);
+    let _guard = app.lock(&lock_name(&r.invocation.id)).await?;
+    // The owner of the account that is used answers. Where work uses none, its admins do.
+    let account = (r.execution_account_uuid.as_deref())
+        .or_else(|| r.other.get("work_group").and_then(Value::as_str))
+        .unwrap_or(&r.caller_uuid);
     let asked = if is_group(account) {
         requests::admins(app, a, account).await
     } else {
-        vec![requests::custodian(app, account)?.unwrap_or_else(|| account.clone())]
+        vec![requests::custodian(app, account)?.unwrap_or_else(|| account.to_owned())]
     };
     let mut expires_at = now() + DAY;
     // A team's or organization's connection needs the caller's own sign-in to continue.
     if let Some(session) = r.other.get("work_session").and_then(Value::as_str) {
-        expires_at = expires_at.min(app.work_sessions.expires_at(session));
+        expires_at = expires_at.min(organizations::session_ends(app, session)?);
     }
     let question = Question {
         id: r.invocation.id.clone(),
         caller_uuid: r.caller_uuid.clone(),
         fingerprint: r.fingerprint.clone(),
-        account: account.clone(),
+        account: account.to_owned(),
         asked,
         created_at: now(),
         expires_at,
@@ -263,15 +266,13 @@ pub async fn ask(app: &App, r: &CallRecord, a: &Auth, result: &Value) -> Result<
         let batch = &question.notification_id;
         notice.queue(app, tx, "confirmation", key, batch, &recipients)
     })?;
-    app.store
-        .update::<CallRecord>("call", &r.invocation.id, |call| {
-            let running = call.invocation.status == "running";
-            if running {
-                call.invocation.status = AWAITING.into();
-            }
-            running
-        })?;
-    app.jobs.notify_waiters();
+    calls::update(app, &r.invocation.id, |call| {
+        let running = call.invocation.status == "running";
+        if running {
+            call.invocation.status = AWAITING.into();
+        }
+        running
+    })?;
     ting::ensure(app, a.clone());
     Ok(())
 }
@@ -455,17 +456,17 @@ pub async fn get(State(app): State<App>, a: Auth, Path(id): Path<String>) -> Res
     let (q, call, c) = load(&app, &a.account, &id).await?;
     Ok(Json(json!({"data": view(&app, &a.account, &q, &call, &c)})))
 }
-/// End the wait of a call, once: `None` when it was answered, cancelled or closed before.
+/// End the wait of a call, once in all copies: `None` when it was answered, cancelled or
+/// closed before.
 fn leave(app: &App, id: &str, change: impl FnOnce(&mut CallRecord)) -> Result<Option<CallRecord>> {
     let mut left = false;
-    let call = app.store.update::<CallRecord>("call", id, |call| {
+    let call = calls::update(app, id, |call| {
         left = call.awaits_answer();
         if left {
             change(call);
         }
         left
     })?;
-    app.jobs.notify_waiters();
     Ok(call.filter(|_| left))
 }
 /// End a waiting call without sending anything.
@@ -487,8 +488,7 @@ pub async fn answer(
     Path(id): Path<String>,
     Json(input): Json<AnswerInput>,
 ) -> Result<Json<Value>> {
-    let lock = app.lock(&lock_name(&id));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&lock_name(&id)).await?;
     let (mut q, call, c) = load(&app, &a.account, &id).await?;
     if !a.website {
         return Err(Error::new(
@@ -550,8 +550,7 @@ pub async fn answer(
 /// ones that closed long ago.
 pub async fn sweep(app: &App) -> Result<()> {
     for listed in app.store.list::<Question>("confirmation", None)? {
-        let lock = app.lock(&lock_name(&listed.id));
-        let _guard = lock.lock().await;
+        let _guard = app.lock(&lock_name(&listed.id)).await?;
         let Some(mut q) = app.store.get::<Question>("confirmation", &listed.id)? else {
             continue;
         };
@@ -621,10 +620,13 @@ pub(crate) mod tests {
     use super::*;
     use crate::{
         auth::{WEBSITE_SIGNATURE, WEBSITE_TIMESTAMP},
-        test_support::{Fixture, Stub, fixture_with},
+        copies_tests::{alone, control, on_postgres, soon},
+        state::Config,
+        test_support::{Fixture, Stub, fixture_with, send},
     };
     use axum::{
         Router,
+        body::Body,
         http::{Request, StatusCode},
         response::IntoResponse,
         routing::post,
@@ -686,8 +688,12 @@ pub(crate) mod tests {
     impl Desk {
         /// Ada's connection, which her Silicon Scout uses. Bob has nothing to do with it.
         async fn open() -> Self {
+            Self::open_on(|_| {}).await
+        }
+        async fn open_on(database: impl FnOnce(&mut Config)) -> Self {
             let f = fixture_with(|c| {
-                c.upstream_origins.insert(c.accounts_url.clone());
+                c.upstream_origins.insert(c.accounts_backend_url.clone());
+                database(c);
             })
             .await;
             f.carbon("Ada", "c:ada");
@@ -746,17 +752,25 @@ pub(crate) mod tests {
             id: &str,
             choice: &str,
             token: &str,
-            [timestamp, signature]: [String; 2],
+            signed: [String; 2],
         ) -> (StatusCode, Value) {
-            let request = Request::post(format!("/api/v1/confirmations/{id}"))
+            let request = Self::request(id, choice, token, signed);
+            let (status, body) = send(&self.f.app, request).await;
+            (status, body["error"]["code"].clone())
+        }
+        fn request(
+            id: &str,
+            choice: &str,
+            token: &str,
+            [timestamp, signature]: [String; 2],
+        ) -> Request<Body> {
+            Request::post(format!("/api/v1/confirmations/{id}"))
                 .header("content-type", "application/json")
                 .header("authorization", format!("Bearer {token}"))
                 .header(WEBSITE_TIMESTAMP, timestamp)
                 .header(WEBSITE_SIGNATURE, signature)
                 .body(json!({"choice":choice}).to_string().into())
-                .unwrap();
-            let (status, body) = self.f.send(request).await;
-            (status, body["error"]["code"].clone())
+                .unwrap()
         }
         /// The call once it is over.
         async fn ended(&self, id: &str) -> CallRecord {
@@ -1007,7 +1021,9 @@ pub(crate) mod tests {
     async fn a_waiting_call_survives_a_restart_and_a_lost_answer_is_not_repeated() {
         let desk = Desk::open().await;
         let id = desk.waits("lose", "x").await;
-        execution::recover(&desk.f.app).unwrap();
+        calls::end_own(&desk.f.app).unwrap();
+        calls::find_pending(&desk.f.app).unwrap();
+        calls::end_earlier(&desk.f.app).unwrap();
         assert_eq!(
             desk.answer("Ada", &id, "ALLOW_ONCE").await.0,
             StatusCode::OK
@@ -1036,6 +1052,53 @@ pub(crate) mod tests {
             desk.answer("Ada", &id, "ALLOW_ONCE").await.0,
             StatusCode::NOT_FOUND
         );
+        assert_eq!(desk.ran().len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "requires CONNECT_TEST_DATABASE_URL pointing to a disposable *_test database"]
+    async fn postgres_copies_take_one_answer_to_a_call_that_outlived_its_copy() {
+        let _alone = alone().await;
+        let desk = Desk::open_on(on_postgres).await;
+        let id = desk.waits("send_message", "hello").await;
+        // Its copy stops, an update runs `migrate`, and every other copy seems gone too.
+        calls::end_own(&desk.f.app).unwrap();
+        App::migrate((*desk.f.app.config).clone()).unwrap();
+        control("UPDATE connect.pending_calls SET alive_until=0 WHERE alive_until IS NOT NULL");
+        let copies = [(); 2].map(|()| App::new((*desk.f.app.config).clone()).unwrap());
+        for copy in &copies {
+            calls::end_abandoned(copy).unwrap();
+        }
+        assert_eq!(desk.page("Ada", &id).await.1["open"], true);
+
+        // Two answers at the same moment, on the two new copies.
+        let token = desk.f.token("Ada");
+        let answers = copies.clone().map(|copy| {
+            let request = Desk::request(&id, "ALLOW_ONCE", &token, desk.signed(now(), &token));
+            tokio::spawn(async move { send(&copy, request).await.0 })
+        });
+        let mut statuses = Vec::new();
+        for answer in answers {
+            statuses.push(soon("the answer", answer).await.unwrap());
+        }
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT]);
+        assert_eq!(desk.ended(&id).await.invocation.status, "completed");
+        assert_eq!(desk.ran(), ["send_message:ALLOW_ONCE"]);
+        assert!(calls::pending(&copies[0], None).unwrap().is_empty());
+
+        // The copy that took an answer is gone before the provider replied: unknown, not again.
+        let id = desk.waits("send_message", "again").await;
+        leave(&copies[0], &id, |call| {
+            call.invocation.status = "running".into();
+        })
+        .unwrap()
+        .unwrap();
+        calls::end_abandoned(&copies[1]).unwrap();
+        assert_eq!(calls::pending(&copies[1], None).unwrap().len(), 1);
+        control("UPDATE connect.pending_calls SET alive_until=0");
+        calls::end_abandoned(&copies[1]).unwrap();
+        assert_eq!(desk.ended(&id).await.invocation.status, "unknown");
         assert_eq!(desk.ran().len(), 1);
     }
 
@@ -1093,5 +1156,95 @@ pub(crate) mod tests {
             desk.tings().await,
             [ting("confirmationAnswered", "Bert", "completed")]
         );
+    }
+
+    #[tokio::test]
+    async fn an_accounts_owner_answers_on_a_connection_of_work() {
+        for (owner, role) in [
+            ("organization:studio", "admin"),
+            ("team:studio/design", "team_admin"),
+        ] {
+            let desk = Desk::open().await;
+            let f = &desk.f;
+            f.carbon("Alice", "c:alice.studio");
+            f.carbon("Bert", "c:bert.studio");
+            f.carbon("Cleo", "c:cleo.studio");
+            f.silicon("Pixel", "si:pixel.studio", "Bert");
+            for (who, role) in [
+                ("Alice", role),
+                ("Bert", "member"),
+                ("Cleo", "member"),
+                ("Pixel", "member"),
+            ] {
+                let mut roles = f.stub.roles.lock().unwrap();
+                roles.insert(who.into(), role.into());
+            }
+            for who in ["Alice", "Bert", "Cleo", "Pixel"] {
+                f.auth(who).await;
+            }
+            let input = json!({"name":"own-mail","transport":"http","url":format!("{}/workspace-tools", f.url),"auth_mode":"per-user","owner":owner,"visibility":owner});
+            let (status, body) = f
+                .as_("Alice", "POST", "/api/v1/connections", Some(input))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let path = format!(
+                "/api/v1/connections/{}",
+                body["data"]["id"].as_str().unwrap()
+            );
+            // Bert's own call, and the call of Bert's Silicon, each with its own account.
+            for (ran, caller) in ["Bert", "Pixel"].into_iter().enumerate() {
+                let account = json!({"kind":"bearer","secret":format!("token-of-{caller}")});
+                let (status, body) = f
+                    .as_(caller, "POST", &format!("{path}/account"), Some(account))
+                    .await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+                let input = json!({"method":"tools/call","params":{"name":"send_message","arguments":{"text":"private"}}});
+                let (status, body) = f
+                    .as_(caller, "POST", &format!("{path}/mcp"), Some(input))
+                    .await;
+                assert_eq!(status, StatusCode::CONFLICT, "{body}");
+                let message = body["error"]["message"].as_str().unwrap();
+                let id = message.rsplit('/').next().unwrap().to_owned();
+                // Neither an admin nor another member sees or answers it.
+                for who in ["Alice", "Cleo"] {
+                    let (seen, page) = desk.page(who, &id).await;
+                    let (answered, _) = desk.answer(who, &id, "ALLOW_ONCE").await;
+                    assert_eq!(
+                        (seen, answered),
+                        (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND),
+                        "{owner}: {who} and the call of {caller}: {page}"
+                    );
+                    for list in ["confirmations", "calls"] {
+                        let list = format!("/api/v1/{list}");
+                        let (status, body) = f.as_(who, "GET", &list, None).await;
+                        assert_eq!((status, &body["data"]), (StatusCode::OK, &json!([])));
+                    }
+                    let call = format!("/api/v1/calls/{id}");
+                    let (status, _) = f.as_(who, "GET", &call, None).await;
+                    assert_eq!(status, StatusCode::NOT_FOUND);
+                }
+                assert_eq!(desk.ran().len(), ran);
+                // Only Bert hears of it, and not when the call was Bert's own.
+                let own = caller == "Bert";
+                let who = if own { "You" } else { "c:bert.studio" };
+                assert!(message.contains(&format!("{who} can answer")), "{message}");
+                let mut asked = vec![ting("confirmationRequested", "Bert", AWAITING)];
+                asked.retain(|_| !own);
+                assert_eq!(desk.tings().await, asked);
+                if !own {
+                    assert_eq!(desk.page(caller, &id).await.0, StatusCode::FORBIDDEN);
+                }
+                let (_, page) = desk.page("Bert", &id).await;
+                assert_eq!(page["arguments"], json!({"text":"private"}));
+                assert_eq!(page["account"]["uuid"], caller);
+                let answered = desk.answer("Bert", &id, "ALLOW_ONCE").await;
+                assert_eq!(answered.0, StatusCode::OK);
+                assert_eq!(desk.ended(&id).await.invocation.status, "completed");
+                assert_eq!(desk.ran().len(), ran + 1);
+                let mut told = vec![ting("confirmationAnswered", caller, "completed")];
+                told.retain(|_| !own);
+                assert_eq!(desk.tings().await, told);
+            }
+        }
     }
 }

@@ -18,7 +18,7 @@ import { Select } from "@teamofsilicons/silicon-ui/select";
 import { Switch } from "@teamofsilicons/silicon-ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@teamofsilicons/silicon-ui/tabs";
 import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
-import { allowedWords, connect, reach, titleOf, type Connection, type Grant, type Tool } from "@/lib/connect";
+import { allowedWords, canSignIn, connect, reach, signInWorks, titleOf, type Connection, type Grant, type Tool } from "@/lib/connect";
 import { plural } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { StatusBadge } from "./connections";
@@ -42,7 +42,7 @@ export function ConnectionPage() {
       <Loaded query={query}>
         {connection => {
           const manages = connection.can_manage;
-          const signsIn = connection.auth_mode === "per-user" || (manages && connection.auth_mode === "shared");
+          const signsIn = canSignIn(connection);
           const more = MORE.filter(([key]) => key === "account" ? signsIn : key !== "settings" || manages);
           const current: Tab = more.find(([key]) => key === tab)?.[0] ?? (manages ? "access" : "tools");
           const go = (value: string) => router.push(`/connections/${connection.id}${value === "access" ? "" : `/${value}`}`);
@@ -78,10 +78,12 @@ export function ConnectionPage() {
 /** Not signed in with the provider yet, or not any more. */
 function Finish({ connection, signsIn }: { connection: Connection; signsIn: boolean }) {
   const signIn = useSignIn();
+  const again = connection.account?.sign_in_again;
+  const title = signsIn ? (again ? `Sign in to ${titleOf(connection)} again` : `Sign in to finish connecting ${titleOf(connection)}`) : `${nameOf(connection.owner)} has to sign in ${again ? "again" : "first"}`;
   return (
     <>
-      <Notice tone="warning" title={signsIn ? `Sign in to finish connecting ${titleOf(connection)}` : `${nameOf(connection.owner)} has to sign in first`} action={signsIn && !connection.host_id && <Button size="sm" loading={signIn.busy !== null} onClick={() => signIn.run("finish", signInAgain(connection))}>Sign in</Button>}>
-        {signsIn ? "Nothing works until you do." : "It works again as soon as they do."}
+      <Notice tone="warning" title={title} action={signsIn && !connection.host_id && <Button size="sm" loading={signIn.busy !== null} onClick={() => signIn.run("finish", signInAgain(connection))}>{again ? "Sign in again" : "Sign in"}</Button>}>
+        {again && "Its sign-in stopped working. "}{signsIn ? "Nothing works until you do." : "It works again as soon as they do."}
       </Notice>
       {signIn.note}
       {signIn.error && <Failure error={signIn.error} />}
@@ -286,8 +288,8 @@ function Account({ connection }: { connection: Connection }) {
           <Box>
             <Row
               title={connection.auth_mode === "shared" ? "The account behind this connection" : "Your account with the provider"}
-              note={`${connection.auth_mode === "shared" ? "Everybody you allow works through this one account, within what you allow." : "Only your own calls use it. Everybody else connects their own."}${account.own_app ? " It signs in with your own OAuth app." : ""}${account.connected && !connection.host_id ? " Disconnecting it erases the answers of its calls." : ""}`}
-              end={account.connected ? <Badge tone="success">{account.label ? `Connected: ${account.label}` : "Connected"}</Badge> : <Badge tone="warning">Not connected</Badge>}
+              note={`${connection.auth_mode === "shared" ? "Everybody you allow works through this one account, within what you allow." : "Only your own calls use it. Everybody else connects their own."}${account.own_app ? " It signs in with your own OAuth app." : ""}${account.sign_in_again ? " Its sign-in stopped working." : ""}${account.connected && !connection.host_id ? " Disconnecting it erases the answers of its calls." : ""}`}
+              end={signInWorks(account) ? <Badge tone="success">{account.label ? `Connected: ${account.label}` : "Connected"}</Badge> : <Badge tone="warning">{account.connected ? "Sign-in needed" : "Not connected"}</Badge>}
             />
           </Box>
           {connection.host_id ? (
@@ -297,7 +299,7 @@ function Account({ connection }: { connection: Connection }) {
               {signIn.note}
               {signIn.error && <Failure error={signIn.error} />}
               <div className={styles.actions}>
-                <Button size="sm" variant={account.connected ? "secondary" : "primary"} loading={signIn.busy === "again"} onClick={() => signIn.run("again", signInAgain(connection))}>{account.connected ? "Sign in again" : "Sign in"}</Button>
+                <Button size="sm" variant={signInWorks(account) ? "secondary" : "primary"} loading={signIn.busy === "again"} onClick={() => signIn.run("again", signInAgain(connection))}>{account.connected ? "Sign in again" : "Sign in"}</Button>
                 {account.own_app && <Button size="sm" variant="ghost" loading={signIn.busy === "default"} onClick={() => signIn.run("default", signInAgain(connection, { default_app: true }))}>Use Silicon Connect’s app again</Button>}
                 {account.connected && <ConfirmMorph label="Disconnect" confirmLabel="Disconnect" prompt="Disconnect the account?" onConfirm={() => leave.mutateAsync()} />}
               </div>

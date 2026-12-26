@@ -11,7 +11,7 @@ python3 tests/e2e/run.py                                        # the real progr
 python3 scripts/check.py                                        # all of the above and the website
 ```
 
-The Rust tests need no database or network. They use temporary SQLite files and small stand-ins for Silicon Accounts, MCP
+Apart from the ones for PostgreSQL, the Rust tests need no database or network. They use temporary SQLite files and small stand-ins for Silicon Accounts, MCP
 providers and mail. The `silicon-connect-mcp` transport tests need Python 3 (`CONNECT_TEST_PYTHON=/abs/python3`).
 
 The end-to-end journey runs the real CLI, host daemon and service against a fake Silicon Accounts and sample MCPs on this
@@ -29,7 +29,7 @@ With a real local Silicon Accounts (its testkit) that has a `silicon-connect` ap
 
 ```sh
 CONNECT_TEST_STACK=/path/to/test-stack.json scripts/dev-accounts.sh --build   # service 127.0.0.1:4241, sample MCPs 4242
-export CONNECT_URL=http://127.0.0.1:4241 ACCOUNTS_URL=http://localhost:9590
+export SILICON_CONNECT_BACKEND_URL=http://127.0.0.1:4241 SILICON_ACCOUNTS_BACKEND_URL=http://localhost:9590
 cargo run -p silicon-connect-cli -- login
 scripts/dev-accounts-stop.sh
 ```
@@ -46,22 +46,28 @@ The website runs on its own and calls the same API; see [web/README.md](../web/R
 
 | Variable | Purpose |
 |---|---|
-| `ACCOUNTS_URL` | Silicon Accounts' public address, the issuer of access tokens. Default `https://accounts.teamofsilicons.com`. |
-| `ACCOUNTS_API_URL` | Where the service calls Silicon Accounts, when that is another address. |
+| `SILICON_ACCOUNTS_BACKEND_URL` | Where the service calls Silicon Accounts. Default `https://backend.accounts.teamofsilicons.com`. With Accounts of your own this is all you set: the issuer of access tokens is read from its `/.well-known/openid-configuration`. |
 | `CONNECT_APP_ID`, `CONNECT_APP_SECRET` | The app at Silicon Accounts (default `silicon-connect`) and its secret. The secret is required. It must be the same as the website's `APP_SECRET`: the service checks with it that an answer to a confirmation comes from the website. |
 | `CONNECT_ACCOUNTS_WEBHOOK_SECRET` | The `whsec_` secret of the app's webhook. Without it the webhook answers 503. |
-| `CONNECT_PUBLIC_URL`, `CONNECT_WEB_URL` | The public addresses of the service and the website: OAuth callback, download links, links in Tings. |
+| `SILICON_CONNECT_BACKEND_URL`, `SILICON_CONNECT_URL` | The public addresses of the service and the website: OAuth callback, download links, links in Tings. |
 | `CONNECT_BIND` | Where it listens. Default `127.0.0.1:4380`. |
-| `DATABASE_URL` | PostgreSQL. Without it the service uses SQLite in its data directory. |
-| `CONNECT_DATA_DIR` | Data directory. Default `.local/server`. |
-| `CONNECT_MASTER_KEY` | The encryption key, 64 hex characters. Without it a key is made once in the data directory. |
+| `DATABASE_URL` | PostgreSQL, directly and not through a pooler. A database that is not on this machine always needs TLS and a valid certificate, whatever `sslmode` says. `?sslrootcert=FILE` names a PEM file with the database's own certificate authority. Without `DATABASE_URL` the service uses SQLite in its data directory. |
+| `CONNECT_DATABASE_CONNECTIONS` | The most connections one copy opens. Default 5, at least 2: one is for locks and messages. |
+| `CONNECT_DATA_DIR` | Data directory, only without `DATABASE_URL`. Default `.local/server`. |
+| `CONNECT_MASTER_KEY` | The encryption key, 64 hex characters. Required with `DATABASE_URL`. Otherwise a key is made once in the data directory. |
+| `CONNECT_THREADS` | Threads that work on requests. Default 2. |
+| `CONNECT_STOP_SECONDS` | The longest time running requests get to finish after `SIGTERM`. Default 590; with SQLite 5, because no other copy answers meanwhile. |
 | `CONNECT_ADMINS` | Who runs it: Accounts uuids, separated by commas. They add services, enter the providers' keys and review public releases. |
-| `CONNECT_ORGANIZATIONS_URL`, `CONNECT_CONTACTS_URL`, `CONNECT_TING_URL` | Silicon Organizations, Contacts and Ting. Default: the public ones. |
+| `SILICON_ORGANIZATIONS_BACKEND_URL`, `SILICON_CONTACTS_BACKEND_URL`, `SILICON_TING_BACKEND_URL` | Where the service calls Silicon Organizations, Contacts and Ting. Default: the public ones. |
+| `SILICON_TING_URL`, `SILICON_APPS_URL` | The pages of Ting and Silicon Apps that it links to. Default: the public ones. |
 | `CONNECT_ALLOWED_UPSTREAM_ORIGINS` | Private MCP addresses to allow, separated by commas. For local tests. |
 | `POSTMARK_SERVER_TOKEN`, `CONNECT_REPORT_FROM`, `CONNECT_REPORT_TO` | Mail for bug reports: the Postmark token, the sender and the comma-separated recipients. |
 
+Pages are on `<app>.teamofsilicons.com`, backends on `backend.<app>.teamofsilicons.com`. The defaults are in one file per
+codebase: `crates/core/src/endpoints.rs` and `web/lib/endpoints.ts`.
+
 **OAuth apps.** Some providers do not register clients automatically. Create one OAuth app per provider with the callback
-URL `https://api.connect.teamofsilicons.com/oauth/callback` (`{CONNECT_PUBLIC_URL}/oauth/callback` elsewhere) and enter
+URL `https://backend.connect.teamofsilicons.com/oauth/callback` (`{SILICON_CONNECT_BACKEND_URL}/oauth/callback` elsewhere) and enter
 its ID and secret on the website under Admin, Keys. Everybody can then sign in to that provider without an app of their
 own.
 
@@ -69,14 +75,19 @@ own.
 Admins can change them on the website; a change made there wins over the file. Keep `source_url` when you edit an entry:
 the ID of its catalog entry comes from it.
 
-Never use one master key for two deployments, and never lose it: the database cannot be read without it. Run one
-instance only. `/health` reports that the service and its database work, and the version.
+Never use one master key for two deployments, and never lose it: the database cannot be read without it.
+
+With PostgreSQL, run `silicon-connect-server migrate` before `serve`, once for every new version. Then start as many copies
+as you like. With SQLite, run one process only; it prepares its file itself.
+
+`/healthz` answers while the program runs. `/readyz` answers 200 when it can take requests, and 503 when its database does
+not answer or it is stopping. `/health` also names the version. Logs are one JSON object per line on standard output.
 
 ## Silicon Accounts setup
 
 The `silicon-connect` app needs `device_flow` (the CLI's `login`), `public_client` (the CLI has no secret), the website's
 `/auth/callback` in `redirect_uris`, and only the profile. Its webhook goes to
-`https://api.connect.teamofsilicons.com/webhooks/accounts`.
+`https://backend.connect.teamofsilicons.com/webhooks/accounts`.
 
 ## Deploy
 

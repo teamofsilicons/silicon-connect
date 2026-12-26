@@ -32,7 +32,8 @@ this page explains the code.
 
 | File | What it does |
 |---|---|
-| `main.rs`, `state.rs` | Routes, start and stop, settings, shared state |
+| `main.rs`, `state.rs` | Routes, `serve` and `migrate`, stopping, settings, shared state |
+| `copies.rs`, `calls.rs`, `short_lived.rs` | What running copies share: locks and messages, calls that are not over, values for seconds or minutes |
 | `auth.rs`, `accounts.rs`, `accounts_webhook.rs` | Who is calling, the cached accounts, signed events from Silicon Accounts |
 | `connections.rs`, `requests.rs`, `allowances.rs` | Connections and access, permission requests, a Silicon's allow list |
 | `organizations.rs`, `people.rs` | Memberships from Silicon Organizations, the address book from Silicon Contacts |
@@ -48,8 +49,8 @@ this page explains the code.
 ## API
 
 [OpenAPI](../../docs/openapi.yaml) and [the guide](../../docs/API.md). The service also serves them, at `/openapi.yaml`
-and `/interface-api`. Outside `/api/v1` there are only `/health`, `/webhooks/accounts` and the three `/oauth/` addresses that
-providers use.
+and `/interface-api`. Outside `/api/v1` there are only `/health`, `/healthz`, `/readyz`, `/webhooks/accounts` and the three
+`/oauth/` addresses that providers use.
 
 ## Run and test
 
@@ -59,14 +60,19 @@ cargo test --locked -p silicon-connect-server
 python3 tests/e2e/run.py                   # the whole journey with the real programs
 ```
 
-The PostgreSQL test is skipped unless you ask for it; see [tests/e2e](../../tests/e2e/README.md).
+The PostgreSQL tests, most of them with two copies on one database, are skipped unless you ask for them. They empty the
+`connect` schema of the database in `CONNECT_TEST_DATABASE_URL`, whose name must end in `_test`:
+
+```sh
+cargo test --locked -p silicon-connect-server postgres_ -- --ignored
+```
 
 ## Settings and addresses
 
 All settings are environment variables, read once at the start in `state.rs`.
 [docs/development.md](../../docs/development.md#service-settings) lists each one. Only `CONNECT_APP_SECRET` is required.
-`state.rs` has the default addresses of Silicon Accounts, Organizations, Contacts and Ting. How it runs in production is
-in [deploy](../../deploy/README.md).
+The default addresses of Silicon Accounts, Organizations, Contacts and Ting are in `crates/core/src/endpoints.rs`. How it
+runs in production is in [deploy](../../deploy/README.md).
 
 ## Data
 
@@ -76,9 +82,12 @@ and the cached accounts are not encrypted, so that they can be searched.
 
 ## Things that surprise people
 
-- Run one process only. Locks, running calls and cancelling are in memory.
-- After a restart, a call that was running is unknown and stays so. The service never sends it again.
+- With SQLite, run one process only. With PostgreSQL, run `migrate` first and then as many copies as you like
+  ([how they work together](../../docs/architecture.md#several-copies)).
+- `Store` gives a thread one database connection at a time. Asking for a second one while holding one is an error,
+  because it could stop a whole copy.
+- When a copy is gone, a call it was running is unknown and stays so. The service never sends it again.
 - Without the master key the database is unreadable. A new key does not help.
 - If Silicon Accounts cannot be reached, requests are refused. That is on purpose.
-- Losing PostgreSQL stops the program, so that a second writer can never appear. systemd starts it again.
+- While PostgreSQL does not answer, requests fail and `/readyz` says 503. The program goes on by itself afterwards.
 - `docs/API.md` and `docs/openapi.yaml` are built into the program: a change there is a change of the service.

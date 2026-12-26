@@ -3,8 +3,12 @@ mod accounts_webhook;
 mod allowances;
 mod assets;
 mod auth;
+mod calls;
 mod confirmations;
 mod connections;
+mod copies;
+#[cfg(test)]
+mod copies_tests;
 mod database;
 mod directory;
 mod error;
@@ -13,6 +17,7 @@ mod hosts;
 mod identity_store;
 #[cfg(test)]
 mod interface_tests;
+mod move_data;
 mod oauth;
 mod operations;
 mod organizations;
@@ -21,6 +26,7 @@ mod postgres_store;
 mod public_ids;
 mod requests;
 mod services;
+mod short_lived;
 mod state;
 mod store;
 #[cfg(test)]
@@ -29,13 +35,14 @@ mod ting;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
-    http::{HeaderValue, header},
+    http::{HeaderValue, Method, StatusCode, header},
     middleware,
     routing::{delete, get, post},
 };
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use state::{App, Config};
+use std::time::Duration;
 
 const REPOSITORY: &str = "https://github.com/teamofsilicons/silicon-connect";
 
@@ -50,19 +57,24 @@ struct Cli {
 enum Command {
     /// Serve the API (the default when no command is given).
     Serve,
+    /// Prepare the PostgreSQL database in DATABASE_URL for this version, before `serve`.
+    Migrate,
+    /// Copy this service's SQLite database into the PostgreSQL database in DATABASE_URL.
+    MoveData(move_data::Options),
 }
 
 async fn discovery(State(app): State<App>) -> Json<Value> {
     Json(json!({"data": silicon_connect_core::Discovery {
         app_id: app.config.app_id.clone(),
-        accounts_url: app.config.accounts_url.clone(),
+        accounts_url: app.accounts.issuer().await.unwrap_or_default().into(),
         client_id: app.config.app_id.clone(),
         backend_url: app.config.public_url.clone(),
+        callback_url: format!("{}/oauth/callback", app.config.public_url),
         website_url: app.config.web_url.clone(),
         repository_url: REPOSITORY.into(),
         docs_url: format!("{}/interface-api",app.config.public_url),
         package_url: "https://github.com/teamofsilicons/silicon-connect/tree/main/crates/client".into(),
-        install_url: format!("https://apps.teamofsilicons.com/apps/{}", app.config.app_id),
+        install_url: format!("{}/apps/{}", app.config.apps_url, app.config.app_id),
         version: env!("CARGO_PKG_VERSION").into(),
     }}))
 }
@@ -71,6 +83,28 @@ async fn health(State(app): State<App>) -> error::Result<Json<Value>> {
     Ok(Json(
         json!({"status":"ok","version":env!("CARGO_PKG_VERSION"),"source_revision":option_env!("CONNECT_BUILD_REVISION")}),
     ))
+}
+/// The program runs. It asks nobody.
+async fn alive() -> Json<Value> {
+    Json(json!({"status":"ok"}))
+}
+/// This copy can take requests: its database answers, and it does not stop.
+async fn ready(State(app): State<App>) -> (StatusCode, Json<Value>) {
+    let not_yet = |status| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"status":status})),
+        )
+    };
+    if app.stopping.is_cancelled() {
+        return not_yet("stopping");
+    }
+    let store = app.store.clone();
+    let database = tokio::task::spawn_blocking(move || store.health().is_ok());
+    match tokio::time::timeout(Duration::from_secs(4), database).await {
+        Ok(Ok(true)) => (StatusCode::OK, Json(json!({"status":"ok"}))),
+        _ => not_yet("database unavailable"),
+    }
 }
 async fn me(State(app): State<App>, a: auth::Auth) -> error::Result<Json<Value>> {
     let custodian = match a
@@ -96,6 +130,7 @@ async fn me(State(app): State<App>, a: auth::Auth) -> error::Result<Json<Value>>
     }})))
 }
 async fn secure_headers(
+    State(app): State<App>,
     request: axum::extract::Request,
     next: middleware::Next,
 ) -> axum::response::Response {
@@ -120,6 +155,10 @@ async fn secure_headers(
         .into_response();
     }
     let h = response.headers_mut();
+    if app.stopping.is_cancelled() {
+        // The caller's next request opens a new connection, to another copy.
+        h.insert(header::CONNECTION, HeaderValue::from_static("close"));
+    }
     h.entry(header::CACHE_CONTROL)
         .or_insert(HeaderValue::from_static("no-store"));
     h.insert(
@@ -137,12 +176,50 @@ async fn secure_headers(
     }
     response
 }
+/// Interfaces on other addresses call the API from the browser, with the bearer they have.
+/// The API never reads a cookie, so an address by itself gives nobody anything.
+async fn cross_origin(
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if !request.uri().path().starts_with("/api/v1/") {
+        return next.run(request).await;
+    }
+    let mut response = if request.method() == Method::OPTIONS {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(request).await
+    };
+    for (name, value) in [
+        (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+        (
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS",
+        ),
+        (
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            "Authorization, Content-Type, Accept, Idempotency-Key, If-Match, Range",
+        ),
+        (
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            "Content-Disposition, Content-Range, Retry-After",
+        ),
+    ] {
+        response
+            .headers_mut()
+            .insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
 async fn not_found() -> error::Error {
     error::Error::missing()
 }
 fn router(app: App) -> Router {
     Router::new()
         .route("/health", get(health))
+        .route("/healthz", get(alive))
+        .route("/readyz", get(ready))
         .route(
             "/interface-api",
             get(async || {
@@ -319,101 +396,143 @@ fn router(app: App) -> Router {
         .route("/oauth/callback", get(oauth::callback))
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024))
-        .layer(middleware::from_fn(secure_headers))
+        .layer(middleware::from_fn_with_state(app.clone(), secure_headers))
+        .layer(middleware::from_fn(cross_origin))
         .with_state(app)
 }
+fn failed(error: error::Error) -> anyhow::Error {
+    anyhow::anyhow!(error.1.message)
+}
 async fn serve(config: Config) -> anyhow::Result<()> {
-    let bind = config.bind.clone();
-    let app = App::new(config).map_err(|e| anyhow::anyhow!(e.1.message))?;
-    directory::seed(&app).map_err(|e| anyhow::anyhow!(e.1.message))?;
-    execution::recover(&app).map_err(|e| anyhow::anyhow!(e.1.message))?;
-    let shutdown = tokio_util::sync::CancellationToken::new();
-    let worker = tokio::spawn(operations::report_worker(app.clone(), shutdown.clone()));
-    let account_worker = tokio::spawn(accounts::account_worker(app.clone(), shutdown.clone()));
-    let ting_worker = tokio::spawn(ting::worker(app.clone(), shutdown.clone()));
-    let expiry_worker = tokio::spawn(execution::expiry_worker(app.clone(), shutdown.clone()));
-    let store = app.store.clone();
-    let database_shutdown = shutdown.clone();
-    let database_worker = tokio::spawn(async move {
-        let mut timer = tokio::time::interval(std::time::Duration::from_secs(5));
-        loop {
-            tokio::select! {
-                _ = database_shutdown.cancelled() => return false,
-                _ = timer.tick() => {
-                    let store = store.clone();
-                    let healthy = tokio::task::spawn_blocking(move || store.health().is_ok()).await.unwrap_or(false);
-                    if !healthy {
-                        // Never reconnect without reacquiring the single-writer
-                        // lease. Exit so systemd starts a fresh process;
-                        // recovery marks uncertain calls instead of replaying them.
-                        tracing::error!("Database connection lost; stopping the backend");
-                        database_shutdown.cancel();
-                        return true;
-                    }
-                }
-            }
-        }
-    });
-    let listener = tokio::net::TcpListener::bind(&bind).await?;
-    tracing::info!(address=%bind,accounts=%app.config.accounts_url,"Silicon Connect listening");
-    let shutdown_app = app.clone();
-    let worker_shutdown = shutdown.clone();
-    axum::serve(listener, router(app))
-        .with_graceful_shutdown(async move {
-            #[cfg(unix)]
-            {
-                let mut terminate =
-                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                        .expect("SIGTERM handler");
-                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = terminate.recv() => {}, _ = worker_shutdown.cancelled() => {} }
-            }
-            #[cfg(not(unix))]
-            {
-                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = worker_shutdown.cancelled() => {} }
-            }
-            worker_shutdown.cancel();
-            // A call that waits for a confirmation has not started; it survives a restart.
-            let _ = execution::cancel_pending(
-                &shutdown_app,
-                |r| !r.awaits_answer(),
-                execution::invalidated_error,
-            );
-            for cancel in shutdown_app
-                .active
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .values()
-            {
-                cancel.cancel();
-            }
-            shutdown_app.jobs.notify_waiters();
-        })
-        .await?;
-    shutdown.cancel();
-    let _ = worker.await;
-    let _ = account_worker.await;
-    let _ = ting_worker.await;
-    let _ = expiry_worker.await;
-    if database_worker.await.unwrap_or(true) {
-        anyhow::bail!("Database connection lost; a fresh backend instance is required");
+    let app = App::new(config).map_err(failed)?;
+    let postgres = app.config.database_url.is_some();
+    if postgres {
+        postgres_store::check(&app.store).map_err(failed)?;
+    } else {
+        // SQLite has one copy, which does everything itself.
+        directory::seed(&app).map_err(failed)?;
+        calls::find_pending(&app).map_err(failed)?;
+        calls::end_earlier(&app).map_err(failed)?;
     }
+    let bind = &app.config.bind;
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    if postgres {
+        postgres_store::serving(&app.store).map_err(failed)?;
+    }
+    tracing::info!(address=%bind,accounts=%app.config.accounts_backend_url,"Silicon Connect listening");
+
+    let upkeep = tokio::spawn(calls::upkeep(app.clone()));
+    for worker in [
+        tokio::spawn(operations::report_worker(app.clone())),
+        tokio::spawn(accounts::account_worker(app.clone())),
+        tokio::spawn(ting::worker(app.clone())),
+        tokio::spawn(execution::expiry_worker(app.clone())),
+    ] {
+        app.tasks.spawn(worker);
+    }
+    let asked = app.stopping.clone();
+    tokio::spawn(async move {
+        stop_signal().await;
+        tracing::info!("Stopping");
+        asked.cancel();
+    });
+    let accepting = {
+        let stopping = app.stopping.clone();
+        async move {
+            stopping.cancelled().await;
+            // Whoever sends requests here needs a moment to see that /readyz says no.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    };
+    let everything = async {
+        axum::serve(listener, router(app.clone()))
+            .with_graceful_shutdown(accepting)
+            .await?;
+        app.tasks.close();
+        app.tasks.wait().await;
+        std::io::Result::Ok(())
+    };
+    let too_long = async {
+        app.stopping.cancelled().await;
+        let last = (app.config.stop / 5).min(Duration::from_secs(10));
+        tokio::time::sleep(app.config.stop - last).await;
+        // Whoever still waits for a call hears that its outcome is unknown.
+        end_calls(&app);
+        tokio::time::sleep(last).await;
+    };
+    tokio::select! {
+        ended = everything => ended?,
+        _ = too_long => tracing::warn!("Stopped before every request was done"),
+    }
+    end_calls(&app);
+    upkeep.abort();
+    tracing::info!("Stopped");
     Ok(())
 }
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn end_calls(app: &App) {
+    if let Err(error) = calls::end_own(app) {
+        tracing::error!(code = %error.1.code, "Running calls could not be recorded as unknown");
+    }
+}
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        let mut terminate =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                .expect("SIGTERM handler");
+        tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = terminate.recv() => {} }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
+}
+fn run(command: Command) -> anyhow::Result<()> {
+    if let Command::MoveData(options) = command {
+        return move_data::run(options);
+    }
+    let (config, warnings) = Config::from_env().map_err(|message| anyhow::anyhow!(message))?;
+    if let Command::Migrate = command {
+        if config.database_url.is_none() {
+            tracing::info!("Nothing to do: with SQLite, `serve` prepares its own file");
+            return Ok(());
+        }
+        App::migrate(config).map_err(failed)?;
+        tracing::info!("The database is ready for this version");
+        return Ok(());
+    }
+    for warning in warnings {
+        tracing::warn!("{warning}");
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(config.threads)
+        // For looking up addresses, and to take over from a thread that waits for the database.
+        .max_blocking_threads(16)
+        .enable_all()
+        .build()?;
+    let ended = runtime.block_on(serve(config));
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    ended
+}
+fn main() -> std::process::ExitCode {
+    let cli = Cli::parse();
     tracing_subscriber::fmt()
+        .json()
+        .flatten_event(true)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "silicon_connect_server=info".into()),
         )
-        .with_writer(std::io::stderr)
+        .with_writer(std::io::stdout)
         .init();
-    let cli = Cli::parse();
-    let (config, warnings) = Config::from_env().map_err(|message| anyhow::anyhow!(message))?;
-    for warning in warnings {
-        tracing::warn!("{warning}");
-    }
-    match cli.command.unwrap_or(Command::Serve) {
-        Command::Serve => serve(config).await,
+    // Without the message: it could repeat what the program worked on.
+    std::panic::set_hook(Box::new(|panic| {
+        let place = panic.location().map(ToString::to_string);
+        tracing::error!(place, "Something went wrong inside the program");
+    }));
+    match run(cli.command.unwrap_or(Command::Serve)) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!("{error}");
+            std::process::ExitCode::FAILURE
+        }
     }
 }

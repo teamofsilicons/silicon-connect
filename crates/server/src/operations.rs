@@ -9,7 +9,6 @@ use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
-use tokio_util::sync::CancellationToken;
 
 const REPOSITORY: &str = "https://github.com/teamofsilicons/silicon-connect";
 
@@ -123,8 +122,8 @@ pub async fn report(
     ))
 }
 
-/// Run one worker for this backend. Pending/sending records survive process restarts.
-pub async fn report_worker(app: App, shutdown: CancellationToken) {
+/// Every copy runs one. Pending/sending records survive process restarts.
+pub async fn report_worker(app: App) {
     let http = match reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
@@ -140,17 +139,29 @@ pub async fn report_worker(app: App, shutdown: CancellationToken) {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
-            _ = shutdown.cancelled() => break,
-            _ = tick.tick() => {
-                if let Err(error) = deliver_pending(&app, &http, "https://api.postmarkapp.com/email").await {
-                    tracing::error!(code=%error.1.code,"Bug report delivery queue could not be processed");
-                }
-            }
+            _ = app.stopping.cancelled() => break,
+            _ = tick.tick() => {}
+        }
+        if let Err(error) = deliver_pending(&app, &http, "https://api.postmarkapp.com/email").await
+        {
+            tracing::error!(code=%error.1.code,"Bug report delivery queue could not be processed");
         }
     }
 }
+/// Whether somebody has to send this report now.
+fn due(report: &Report) -> bool {
+    matches!(
+        report.status.as_str(),
+        "delivery_pending" | "delivery_sending" | "delivery_failed"
+    ) && report.attempts < 8
+        && report.next_attempt_at <= now()
+}
 
-async fn deliver_pending(app: &App, http: &reqwest::Client, endpoint: &str) -> Result<()> {
+pub(crate) async fn deliver_pending(
+    app: &App,
+    http: &reqwest::Client,
+    endpoint: &str,
+) -> Result<()> {
     let Some(token) = app
         .config
         .postmark_token
@@ -160,35 +171,26 @@ async fn deliver_pending(app: &App, http: &reqwest::Client, endpoint: &str) -> R
         return Ok(());
     };
     for candidate in app.store.list::<Report>("report", Some(ENV))? {
-        if !matches!(
-            candidate.status.as_str(),
-            "delivery_pending" | "delivery_sending" | "delivery_failed"
-        ) || candidate.attempts >= 8
-            || candidate.next_attempt_at > now()
-        {
+        if !due(&candidate) || app.stopping.is_cancelled() {
             continue;
         }
-        let lock = app.lock(&format!("report:{}", candidate.id));
-        let _guard = lock.lock().await;
-        let Some(mut report) = app.store.get::<Report>("report", &candidate.id)? else {
+        // This write decides which copy sends it. If that copy stops halfway, the report is
+        // due again after a minute.
+        let mut mine = false;
+        let taken = app
+            .store
+            .update::<Report>("report", &candidate.id, |report| {
+                mine = due(report);
+                if mine {
+                    report.status = "delivery_sending".into();
+                    report.attempts += 1;
+                    report.next_attempt_at = now() + 60;
+                }
+                mine
+            })?;
+        let Some(mut report) = taken.filter(|_| mine) else {
             continue;
         };
-        if report.next_attempt_at > now()
-            || !matches!(
-                report.status.as_str(),
-                "delivery_pending" | "delivery_sending" | "delivery_failed"
-            )
-            || report.attempts >= 8
-        {
-            continue;
-        }
-        report.status = "delivery_sending".into();
-        report.attempts += 1;
-        report.next_attempt_at = now() + 60;
-        app.store.update::<Report>("report", &report.id, |stored| {
-            *stored = report.clone();
-            true
-        })?;
         let response = http
             .post(endpoint)
             .header("X-Postmark-Server-Token", token)

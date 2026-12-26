@@ -27,6 +27,7 @@ test("llms.txt says what the app is, how a Silicon installs it and signs in, and
   assert.ok(text.includes("`silicon-apps install silicon-connect`"));
   assert.ok(text.includes("`silicon-accounts login --app silicon-connect -q | silicon-connect login --slt-stdin`"));
   assert.ok(text.includes("- [Docs](https://connect.example/docs)"));
+  assert.ok(text.includes("- [API reference](https://connect.example/interface-api)"));
   for (const word of ["AI agent", "human", "user account", "Honeycomb", "IAM"]) assert.ok(!text.includes(word), `never "${word}"`);
 });
 

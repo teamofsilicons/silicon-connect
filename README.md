@@ -54,9 +54,9 @@ You need the current stable Rust toolchain and a local Silicon Accounts with a `
 
 ```sh
 cargo build --locked --workspace
-ACCOUNTS_URL=http://localhost:9590 CONNECT_APP_SECRET=<app secret> \
+SILICON_ACCOUNTS_BACKEND_URL=http://localhost:9590 CONNECT_APP_SECRET=<app secret> \
   CONNECT_ACCOUNTS_WEBHOOK_SECRET=<whsec_ secret> target/debug/silicon-connect-server   # 127.0.0.1:4380
-export CONNECT_URL=http://127.0.0.1:4380 ACCOUNTS_URL=http://localhost:9590
+export SILICON_CONNECT_BACKEND_URL=http://127.0.0.1:4380 SILICON_ACCOUNTS_BACKEND_URL=http://localhost:9590
 target/debug/silicon-connect login
 ```
 
@@ -67,7 +67,7 @@ sample MCPs. [docs/development.md](docs/development.md) has the settings, tests 
 
 | Path | What |
 |---|---|
-| `crates/server` | The service behind `https://api.connect.teamofsilicons.com` ([how it works](crates/server/README.md)) |
+| `crates/server` | The service behind `https://backend.connect.teamofsilicons.com` ([how it works](crates/server/README.md)) |
 | `crates/cli` | The `silicon-connect` command ([guide](crates/cli/README.md)) |
 | `crates/client` | The Rust package ([guide](crates/client/README.md)), built on `api`, `core`, `daemon` and `mcp` |
 | `web` | The website ([guide](web/README.md)) |
@@ -80,8 +80,8 @@ Each folder has a README that explains its code. When you change code in a folde
 
 - [Using Silicon Connect](docs/usage.md)
 - [API](docs/API.md) and [OpenAPI](docs/openapi.yaml), also served at
-  [/interface-api](https://api.connect.teamofsilicons.com/interface-api) and
-  [/openapi.yaml](https://api.connect.teamofsilicons.com/openapi.yaml)
+  [/interface-api](https://connect.teamofsilicons.com/interface-api) and
+  [/openapi.yaml](https://backend.connect.teamofsilicons.com/openapi.yaml)
 - [Architecture and trust](docs/architecture.md)
 - [Files in results](docs/ASSETS.md)
 - [Development](docs/development.md)

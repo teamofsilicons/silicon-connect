@@ -385,6 +385,7 @@ pub fn account_status(
             label: "No authentication".into(),
             kind: "none".into(),
             own_app: false,
+            sign_in_again: false,
         });
     }
     let owner = execution_account(c, &account.uuid).to_owned();
@@ -418,6 +419,7 @@ pub fn account_status(
             .into(),
             kind: "host".into(),
             own_app: false,
+            sign_in_again: false,
         });
     }
     let key = credential_key(&c.id, &owner);
@@ -427,6 +429,7 @@ pub fn account_status(
         Some(g) => AccountStatus {
             connected: true,
             account: reference,
+            sign_in_again: crate::oauth::stopped_working(&g).is_some(),
             label: g.label,
             kind: g.kind,
             own_app,
@@ -437,6 +440,7 @@ pub fn account_status(
             label: "Not connected".into(),
             kind: c.auth_mode.clone(),
             own_app,
+            sign_in_again: false,
         },
     })
 }
@@ -475,7 +479,7 @@ pub fn view(
             }
             _ => "offline",
         }
-    } else if !account.connected {
+    } else if !account.connected || account.sign_in_again {
         "authentication_required"
     } else {
         "ready"
@@ -661,7 +665,7 @@ pub async fn make(
             ));
         }
         if host.is_none() {
-            crate::execution::network_policy(app, u).await?;
+            crate::execution::check_address(app, u).await?;
         }
     }
     let owner = group_owner.unwrap_or(a.uuid()).to_owned();
@@ -1004,8 +1008,7 @@ pub async fn invite(
         created_by: Some(a.uuid().into()),
         other: Map::new(),
     };
-    let lock = app.lock(&format!("connection:{}", c.id));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("connection:{}", c.id)).await?;
     let existing = app
         .store
         .get::<GrantRecord>("grant", &grant_key(&c.id, &key))?;
@@ -1259,8 +1262,7 @@ pub async fn account_set(
     }
     let owner = execution_account(&c, a.uuid()).to_owned();
     let key = credential_key(&c.id, &owner);
-    let lock = app.lock(&format!("credential:{key}"));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("credential:{key}")).await?;
     let (c, _) = resolve(&app, &a.account, &c.id, c.auth_mode == "shared").await?;
     crate::oauth::bump_epoch(&app, &c, &owner)?;
     let g = ProviderGrant {
@@ -1307,8 +1309,7 @@ pub async fn account_remove(
     let subject = account_subject(&app, &a, &query).await?;
     let owner = execution_account(&c, &subject.uuid).to_owned();
     let key = credential_key(&c.id, &owner);
-    let lock = app.lock(&format!("credential:{key}"));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("credential:{key}")).await?;
     resolve(&app, &a.account, &c.id, false).await?;
     crate::oauth::bump_epoch(&app, &c, &owner)?;
     app.store.delete("credential", &key)?;

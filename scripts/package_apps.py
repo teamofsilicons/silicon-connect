@@ -349,7 +349,8 @@ def find_silicon_apps(explicit: str | None) -> tuple[str, str]:
 def apps_env(home: Path | None) -> dict[str, str]:
     """validate and pack are local; never hand them a session, a recording key or the caller's Apps home."""
     env = {key: value for key, value in os.environ.items()
-           if key not in {"APPS_TOKEN", "APPS_TELEMETRY_TABLE_KEY", "APPS_TELEMETRY_KEY", "APPS_URL", "ACCOUNTS_URL"}}
+           if key not in {"APPS_TOKEN", "APPS_TELEMETRY_TABLE_KEY", "APPS_TELEMETRY_KEY", "APPS_URL", "ACCOUNTS_URL",
+                          "SILICON_APPS_BACKEND_URL", "SILICON_APPS_URL", "SILICON_ACCOUNTS_BACKEND_URL", "SILICON_ACCOUNTS_URL"}}
     env["APPS_TELEMETRY"] = "0"
     if home is not None:
         env.update({"SILICON_HOME": str(home), "HOME": str(home)})

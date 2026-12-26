@@ -3,8 +3,15 @@ import { api, seg } from "./client/api";
 
 export interface AccountRef { uuid: string; id: string; kind: string; display_name: string; pfp_url?: string | null; trust?: number | null }
 export interface Me extends AccountRef { custodian: AccountRef | null; expires_at: number; admin: boolean }
+/** What the service says about itself. `callback_url` is the return address for an OAuth app of somebody's own. */
+export interface Discovery { callback_url: string }
 export type AuthMode = "none" | "per-user" | "shared";
-export interface ProviderAccount { connected: boolean; account: AccountRef | null; label: string; kind: string; own_app: boolean }
+export interface ProviderAccount {
+  /** A sign-in is saved; `sign_in_again` says whether it still works. */
+  connected: boolean; account: AccountRef | null; label: string; kind: string; own_app: boolean;
+  /** The saved sign-in stopped working: nothing runs until somebody signs in again. */
+  sign_in_again?: boolean;
+}
 /** One permission of a service in plain words. As a tool name it is `group:{id}`. */
 export interface Permission { id: string; name: string; description: string; tools: string[]; scopes: string[] }
 export interface Service {
@@ -113,6 +120,7 @@ async function listed<T>(connection: string, method: string, key: string): Promi
 }
 
 export const connect = {
+  discovery: () => get<Discovery>("/discovery"),
   me: () => get<Me>("/me"),
   work: () => get<WorkContext>("/organizations"),
   organization: (org: string) => get<OrganizationDetail>(`/organizations/${seg(org)}`),
@@ -201,6 +209,11 @@ export const connectionName = (name: string) =>
 /** What to call a connection: its service, plus its own name when that says more. */
 export const titleOf = (item: Pick<Connection, "name" | "service" | "service_name">) =>
   !item.service_name ? item.name : item.name === item.service ? item.service_name : `${item.service_name} (${item.name})`;
+
+/** A sign-in is saved and still works. */
+export const signInWorks = (account: ProviderAccount | null | undefined) => account?.connected === true && !account.sign_in_again;
+/** Whose sign-in runs the reader's calls: their own, or the shared one if they manage the connection. Others have to wait for its owner. */
+export const canSignIn = (item: Pick<Connection, "auth_mode" | "can_manage">) => item.auth_mode === "per-user" || (item.can_manage && item.auth_mode === "shared");
 
 /** `send-messages` as "Send messages", where the name of a permission is not at hand. */
 const words = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replaceAll("-", " ");

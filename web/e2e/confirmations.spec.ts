@@ -45,12 +45,10 @@ test("the Carbon finds the question under Requests, reads it and allows it once"
   expect(body.error.code).toBe("confirmation_required");
   const forged = await silicon.request.post(`${API}/confirmations/${question}`, { headers: sameOrigin(), data: { choice: "ALLOW_ONCE" } });
   expect(forged.status()).toBe(403);
-  // Nor can a program with the Carbon's own token, directly or through this website's open API.
+  // Nor can a program with the Carbon's own token.
   const { session } = await storedSession(contexts[0]!);
-  for (const api of [`${process.env.APP_API_URL}/api/v1`, `${BASE}/interface/api/v1`]) {
-    const answer = await fetch(`${api}/confirmations/${question}`, { method: "POST", headers: { Authorization: `Bearer ${session.at}`, "Content-Type": "application/json" }, body: JSON.stringify({ choice: "ALLOW_ONCE" }) });
-    expect([answer.status, (await answer.json()).error.code], api).toEqual([403, "website_required"]);
-  }
+  const answer = await fetch(`${process.env.SILICON_CONNECT_BACKEND_URL}/api/v1/confirmations/${question}`, { method: "POST", headers: { Authorization: `Bearer ${session.at}`, "Content-Type": "application/json" }, body: JSON.stringify({ choice: "ALLOW_ONCE" }) });
+  expect([answer.status, (await answer.json()).error.code]).toEqual([403, "website_required"]);
   await owner.goto("/requests");
   await expect(owner.getByLabel("1 waiting")).toBeVisible();
   await owner.getByRole("link", { name: /helper wants to use send_message on asking/ }).click();

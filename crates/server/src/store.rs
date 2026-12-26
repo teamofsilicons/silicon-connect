@@ -1,31 +1,30 @@
-use crate::database::Connection;
+use crate::database::{Connection, Pool, Transaction};
 use crate::{
     error::{Error, Result},
     public_ids::{Cursor, INITIAL_CURSOR},
 };
-use aes_gcm::{
-    Aes256Gcm, KeyInit, Nonce,
-    aead::{Aead, Payload},
-};
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::AeadInPlace};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
-use std::{path::Path, sync::Mutex};
+use std::path::Path;
 
 /// The only environment new records use. Rows of removed testing environments keep
 /// their own value and are never read again (they are not deleted).
 pub const ENV: &str = "production";
+/// Where PostgreSQL keeps a value encrypted with the master key: its name in `metadata`
+/// and what binds it. A wrong key shows here before anything else is read.
+pub const KEY_CHECK: (&str, &str) = ("key_check", "connect.postgres.key-check.v1");
 /// All record bodies, including provider grants, jobs and results, are encrypted.
 /// AAD binds ciphertext to its record and owner; indexes never contain secrets.
 /// `org_id` and `owner_id` both hold the owner: an account's uuid, or an organization
 /// or team key. Names are unique per owner.
 pub struct Store {
-    pub(crate) db: Mutex<Connection>,
+    pub(crate) db: Pool,
     cipher: Aes256Gcm,
 }
 impl Store {
-    /// Checks the same connection that retains the writer lock. No reconnect or
-    /// replacement connection may turn a lost writer lease into apparent health.
+    /// Whether the database answers.
     pub fn health(&self) -> Result<()> {
         let db = self.db.lock().map_err(|_| Error::internal())?;
         let _: i64 = db.query_row("SELECT 1", [], |r| r.get(0))?;
@@ -75,6 +74,7 @@ impl Store {
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY(silicon_uuid, account_uuid));",
         )?;
+        tx.execute_batch(crate::postgres_store::RUNNING)?;
         tx.execute(
             "INSERT OR IGNORE INTO public_id_allocator(singleton,cursor,seed) VALUES(1,?,?)",
             params![INITIAL_CURSOR, rand::random::<[u8; 32]>().as_slice()],
@@ -86,101 +86,57 @@ impl Store {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
         }
         Ok(Self {
-            db: Mutex::new(db),
+            db: Pool::new(vec![db]),
             cipher: Aes256Gcm::new(key.into()),
         })
     }
-    /// Connect to PostgreSQL. The database worker
-    /// retains a session advisory lock for this store's complete lifetime.
-    pub fn open_postgres(url: &str, key: &[u8; 32]) -> Result<Self> {
-        let mut db = Connection::postgres(url)?;
-        crate::postgres_store::initialize(&mut db)?;
-        let store = Self {
-            db: Mutex::new(db),
+    /// A store on PostgreSQL with at most `connections` connections. It connects when it
+    /// is first used; `postgres_store` checks and prepares the database.
+    pub fn postgres(url: &str, key: &[u8; 32], connections: usize) -> Result<Self> {
+        Ok(Self {
+            db: Pool::new(
+                (0..connections.max(1))
+                    .map(|_| Connection::postgres(url))
+                    .collect::<rusqlite::Result<_>>()?,
+            ),
             cipher: Aes256Gcm::new(key.into()),
-        };
-        {
-            let db = store.db.lock().map_err(|_| Error::internal())?;
-            let marker: Option<String> = db
-                .query_row(
-                    "SELECT value FROM metadata WHERE name='key_check'",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if let Some(marker) = marker {
-                let valid: bool = store.decrypt(&marker, "connect.postgres.key-check.v1")?;
-                if !valid {
-                    return Err(Error::internal());
-                }
-            }
-            // Validate every ciphertext before serving, including inactive/legacy
-            // records. A missing or wrong secret must never start a fresh store.
-            let mut rows =
-                db.prepare("SELECT kind,id,environment,org_id,owner_id,value FROM records")?;
-            for row in rows.query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?,
-                    r.get::<_, String>(5)?,
-                ))
-            })? {
-                let (kind, id, env, org, owner, value) = row?;
-                let _: serde_json::Value =
-                    store.decrypt(&value, &Self::aad(&kind, &id, &env, &org, &owner))?;
-            }
-            db.execute(
-                "INSERT OR IGNORE INTO metadata(name,value) VALUES('key_check',?)",
-                [store.encrypt(&true, "connect.postgres.key-check.v1")?],
-            )?;
-        }
-        Ok(store)
+        })
     }
     pub(crate) fn aad(kind: &str, id: &str, env: &str, org: &str, owner: &str) -> String {
         serde_json::json!([kind, id, env, org, owner]).to_string()
     }
     pub(crate) fn encrypt<T: Serialize>(&self, value: &T, aad: &str) -> Result<String> {
         let nonce: [u8; 12] = rand::random();
-        let plain = serde_json::to_vec(value)?;
-        let cipher = self
-            .cipher
-            .encrypt(
-                Nonce::from_slice(&nonce),
-                Payload {
-                    msg: &plain,
-                    aad: aad.as_bytes(),
-                },
-            )
+        // In place, here and below: a record can be large.
+        let mut packed = serde_json::to_vec(value)?;
+        self.cipher
+            .encrypt_in_place(Nonce::from_slice(&nonce), aad.as_bytes(), &mut packed)
             .map_err(|_| Error::internal())?;
-        let mut packed = nonce.to_vec();
-        packed.extend(cipher);
+        packed.splice(..0, nonce);
         Ok(STANDARD.encode(packed))
     }
     pub(crate) fn decrypt<T: DeserializeOwned>(&self, value: &str, aad: &str) -> Result<T> {
         Self::decrypt_cipher(&self.cipher, value, aad)
+    }
+    /// Whether `value` was encrypted with `key` for exactly the record `aad` names.
+    pub fn opens(key: &[u8; 32], value: &str, aad: &str) -> bool {
+        Self::decrypt_cipher::<serde::de::IgnoredAny>(&Aes256Gcm::new(key.into()), value, aad)
+            .is_ok()
     }
     fn decrypt_cipher<T: DeserializeOwned>(
         cipher: &Aes256Gcm,
         value: &str,
         aad: &str,
     ) -> Result<T> {
-        let packed = STANDARD.decode(value).map_err(|_| Error::internal())?;
+        let mut packed = STANDARD.decode(value).map_err(|_| Error::internal())?;
         if packed.len() < 28 {
             return Err(Error::internal());
         }
-        let plain = cipher
-            .decrypt(
-                Nonce::from_slice(&packed[..12]),
-                Payload {
-                    msg: &packed[12..],
-                    aad: aad.as_bytes(),
-                },
-            )
+        let nonce: Vec<u8> = packed.drain(..12).collect();
+        cipher
+            .decrypt_in_place(Nonce::from_slice(&nonce), aad.as_bytes(), &mut packed)
             .map_err(|_| Error::internal())?;
-        Ok(serde_json::from_slice(&plain)?)
+        Ok(serde_json::from_slice(&packed)?)
     }
     /// Allocate and insert a public resource atomically. Rollback consumes no ID;
     /// committed IDs are never reused, including after deletion or environment cleanup.
@@ -196,6 +152,21 @@ impl Store {
         name: Option<&str>,
         replay_key: Option<&str>,
         make: impl FnOnce(String) -> T,
+    ) -> Result<(T, bool)> {
+        self.create_public_and(kind, env, org, owner, name, replay_key, make, |_, _| Ok(()))
+    }
+    /// `create_public`, with more writes about a new record in the same transaction.
+    #[allow(clippy::too_many_arguments)] // As above.
+    pub(crate) fn create_public_and<T: Serialize + DeserializeOwned>(
+        &self,
+        kind: &str,
+        env: &str,
+        org: &str,
+        owner: &str,
+        name: Option<&str>,
+        replay_key: Option<&str>,
+        make: impl FnOnce(String) -> T,
+        and: impl FnOnce(&Transaction<'_>, &T) -> Result<()>,
     ) -> Result<(T, bool)> {
         if !matches!(
             kind,
@@ -255,6 +226,7 @@ impl Store {
             "UPDATE public_id_allocator SET cursor=? WHERE singleton=1",
             [cursor.encoded()],
         )?;
+        and(&tx, &value)?;
         tx.commit()?;
         Ok((value, true))
     }
@@ -299,7 +271,7 @@ impl Store {
     /// account epoch goes with it.
     fn delete_connection_records(
         &self,
-        tx: &crate::database::Transaction<'_>,
+        tx: &Transaction<'_>,
         connection_id: &str,
         kinds: &[&str],
     ) -> Result<()> {
@@ -391,6 +363,50 @@ impl Store {
             })
             .collect()
     }
+    /// Every record of `kind`, or of all kinds, newest first, with only about 4 MB of them
+    /// in memory: one can hold a large result. `f` answers whether to go on; it may use the
+    /// store.
+    pub fn each<T: DeserializeOwned>(
+        &self,
+        kind: Option<&str>,
+        mut f: impl FnMut(T) -> Result<bool>,
+    ) -> Result<()> {
+        const TOGETHER: i64 = 4 * 1024 * 1024;
+        let mut before = i64::MAX;
+        loop {
+            let page: Vec<(String, String)> = {
+                let db = self.db.lock()?;
+                let sizes: Vec<(i64, i64)> = db
+                    .prepare("SELECT rowid,length(value) FROM records WHERE (CAST(? AS TEXT) IS NULL OR kind=?) AND rowid<? ORDER BY rowid DESC LIMIT 25")?
+                    .query_map(params![kind, kind, before], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let Some((first, mut size)) = sizes.first().copied() else {
+                    return Ok(());
+                };
+                let mut last = first;
+                for (rowid, length) in &sizes[1..] {
+                    size += length;
+                    if size > TOGETHER {
+                        break;
+                    }
+                    last = *rowid;
+                }
+                before = last;
+                db.prepare("SELECT kind,id,environment,org_id,owner_id,value FROM records WHERE (CAST(? AS TEXT) IS NULL OR kind=?) AND rowid BETWEEN ? AND ? ORDER BY rowid DESC")?
+                    .query_map(params![kind, kind, last, first], |r| {
+                        let text = |i| r.get::<_, String>(i);
+                        let aad = Self::aad(&text(0)?, &text(1)?, &text(2)?, &text(3)?, &text(4)?);
+                        Ok((aad, text(5)?))
+                    })?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            for (aad, value) in page {
+                if !f(self.decrypt(&value, &aad)?)? {
+                    return Ok(());
+                }
+            }
+        }
+    }
     /// Atomically change an existing encrypted record. The closure cannot access
     /// this store; use it to fence job completion, cancellation and progress.
     pub fn update<T: Serialize + DeserializeOwned>(
@@ -398,6 +414,16 @@ impl Store {
         kind: &str,
         id: &str,
         change: impl FnOnce(&mut T) -> bool,
+    ) -> Result<Option<T>> {
+        self.update_and(kind, id, change, |_, _| Ok(()))
+    }
+    /// `update`, with more writes about a changed record in the same transaction.
+    pub(crate) fn update_and<T: Serialize + DeserializeOwned>(
+        &self,
+        kind: &str,
+        id: &str,
+        change: impl FnOnce(&mut T) -> bool,
+        and: impl FnOnce(&Transaction<'_>, &T) -> Result<()>,
     ) -> Result<Option<T>> {
         let mut db = self.db.lock().map_err(|_| Error::internal())?;
         let tx = db.transaction()?;
@@ -419,6 +445,7 @@ impl Store {
                 "UPDATE records SET value=?,revision=revision+1 WHERE kind=? AND id=?",
                 params![encoded, kind, id],
             )?;
+            and(&tx, &value)?;
         }
         tx.commit()?;
         Ok(Some(value))
@@ -474,7 +501,7 @@ impl Store {
 
 /// Record writes inside one transaction (see `Store::transaction`).
 pub struct RawTx<'t, 'c> {
-    tx: &'t crate::database::Transaction<'c>,
+    tx: &'t Transaction<'c>,
     store: &'t Store,
 }
 impl RawTx<'_, '_> {
@@ -522,6 +549,39 @@ mod tests {
     use serde_json::{Value, json};
     use std::{collections::HashSet, sync::Arc};
 
+    #[test]
+    fn every_record_is_read_once_whatever_its_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("connect.sqlite"), &[7; 32]).unwrap();
+        for i in 0..60 {
+            let kind = if i % 10 == 0 { "other" } else { "call" };
+            let size = if i % 20 == 5 { 4_000_000 } else { 10 };
+            store
+                .put(
+                    kind,
+                    &i.to_string(),
+                    ENV,
+                    "o",
+                    "o",
+                    None,
+                    &(i, "x".repeat(size)),
+                    None,
+                )
+                .unwrap();
+        }
+        let read = |kind| {
+            let mut all = Vec::new();
+            let add = |(i, _): (i32, String)| {
+                all.push(i);
+                Ok(true)
+            };
+            store.each(kind, add).unwrap();
+            all
+        };
+        assert_eq!(read(None), (0..60).rev().collect::<Vec<_>>());
+        let calls = (0..60).rev().filter(|i| i % 10 != 0).collect::<Vec<_>>();
+        assert_eq!(read(Some("call")), calls);
+    }
     fn resource(store: &Store, kind: &str, name: Option<&str>) -> (Value, bool) {
         store
             .create_public(

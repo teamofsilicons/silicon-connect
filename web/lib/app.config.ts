@@ -1,5 +1,6 @@
 /** The site's name, addresses and sections. Bundled into the browser: no secrets. */
 import { Activity, Building2, Inbox, KeyRound, LayoutGrid, Monitor, Package, Plug, Settings2, ShieldCheck, Stamp, type LucideIcon } from "lucide-react";
+import { APPS, FAMILY, ORGANIZATIONS, TING } from "./endpoints";
 
 export interface NavItem {
   href: string;
@@ -33,12 +34,13 @@ export const appConfig = {
     { href: "/settings", label: "Settings", icon: Settings2, build: true, keywords: ["ting", "contacts", "notifications"] },
   ] as NavItem[],
   links: {
-    api: "https://api.connect.teamofsilicons.com/interface-api",
+    /** On this site. */
+    api: "/interface-api",
     source: "https://github.com/teamofsilicons/silicon-connect",
-    store: "https://apps.teamofsilicons.com/apps/silicon-connect",
-    organizations: "https://organizations.teamofsilicons.com",
-    ting: "https://ting.teamofsilicons.com",
-    family: "https://teamofsilicons.com",
+    store: `${APPS}/apps/silicon-connect`,
+    organizations: ORGANIZATIONS,
+    ting: TING,
+    family: FAMILY,
   },
   signIn: { scopes: ["email"] },
 };

@@ -23,6 +23,8 @@ struct Stub {
     origin: Mutex<String>,
     /// The Accounts URL the backend's discovery names (default: this stub).
     discovery_accounts_url: Mutex<Option<String>>,
+    /// The issuer that Accounts names itself; without one it does not say.
+    issuer: Mutex<Option<String>>,
     /// Scripted device polls: pending, slow_down, denied, expired, tokens.
     device: Mutex<VecDeque<&'static str>>,
     issued: AtomicU32,
@@ -168,6 +170,18 @@ async fn discovery(State(stub): State<Shared>) -> Json<Value> {
     )
 }
 
+async fn openid_configuration(State(stub): State<Shared>) -> (StatusCode, Json<Value>) {
+    match &*stub.issuer.lock().unwrap() {
+        Some(issuer) => (
+            StatusCode::OK,
+            Json(
+                json!({"issuer":issuer,"authorization_endpoint":"https://unused.example","token_endpoint":"https://unused.example","jwks_uri":"https://unused.example"}),
+            ),
+        ),
+        None => (StatusCode::NOT_FOUND, Json(json!({}))),
+    }
+}
+
 async fn me(State(stub): State<Shared>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
     let token = bearer(&headers);
     for (refused, code) in [
@@ -229,6 +243,10 @@ async fn serve() -> (Shared, String) {
         .route("/v1/oauth/token", post(token))
         .route("/v1/oauth/revoke", post(revoke))
         .route("/api/v1/discovery", get(discovery))
+        .route(
+            "/.well-known/openid-configuration",
+            get(openid_configuration),
+        )
         .route("/api/v1/me", get(me))
         .route("/api/v1/connections", get(connections))
         .with_state(stub.clone());
@@ -247,8 +265,8 @@ fn connect(home: &Path, origin: &str, args: &[&str]) -> Command {
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", home)
         .env("SILICON_HOME", home)
-        .env("CONNECT_URL", origin)
-        .env("ACCOUNTS_URL", origin)
+        .env("SILICON_CONNECT_BACKEND_URL", origin)
+        .env("SILICON_ACCOUNTS_BACKEND_URL", origin)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -352,8 +370,8 @@ fn discovery_answers_offline_in_an_empty_home_and_writes_nothing() {
     }
     assert!(!help.contains("iam") && !help.contains("session") && !help.contains("--test"));
     let accounts = connect(home.path(), nowhere, &["accounts", "--json"])
-        .env_remove("ACCOUNTS_URL")
-        .env_remove("CONNECT_URL")
+        .env_remove("SILICON_ACCOUNTS_BACKEND_URL")
+        .env_remove("SILICON_CONNECT_BACKEND_URL")
         .output()
         .unwrap();
     assert!(accounts.status.success());
@@ -364,8 +382,9 @@ fn discovery_answers_offline_in_an_empty_home_and_writes_nothing() {
             "app_id": "silicon-connect",
             "client_id": "silicon-connect",
             "accounts_url": "https://accounts.teamofsilicons.com",
-            "api_url": "https://api.connect.teamofsilicons.com",
-            "backend_url": "https://api.connect.teamofsilicons.com",
+            "accounts_backend_url": "https://backend.accounts.teamofsilicons.com",
+            "api_url": "https://backend.connect.teamofsilicons.com",
+            "backend_url": "https://backend.connect.teamofsilicons.com",
             "website_url": "https://connect.teamofsilicons.com",
             "version": env!("CARGO_PKG_VERSION"),
             "device_flow": true,
@@ -853,12 +872,60 @@ async fn a_backend_that_trusts_another_accounts_is_refused_before_the_token_is_s
         error["recovery"]
             .as_str()
             .unwrap()
-            .contains("ACCOUNTS_URL=https://accounts.example")
+            .contains("SILICON_ACCOUNTS_BACKEND_URL")
+    );
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("https://accounts.example")
     );
     assert!(
         stub.slts.lock().unwrap().is_empty(),
         "the single-use token was spent"
     );
+    // The address it signs in at is no name. The same Accounts by its own word is fine.
+    *stub.issuer.lock().unwrap() = Some("https://accounts.example".into());
+    let output = run_with_stdin(
+        connect(home.path(), &origin, &["login", "--slt-stdin", "--json"]),
+        "slt_ok",
+    )
+    .await;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn another_accounts_needs_its_own_sign_in_and_never_sees_this_ones_tokens() {
+    let (first, one) = serve().await;
+    let (second, two) = serve().await;
+    let home = tempfile::tempdir().unwrap();
+    run_with_stdin(
+        connect(home.path(), &one, &["login", "--slt-stdin"]),
+        "slt_ok",
+    )
+    .await;
+    let seen = first.bearers.lock().unwrap().len();
+    let moved = || {
+        let mut command = connect(home.path(), &one, &["connection", "ls", "--json"]);
+        command.env("SILICON_ACCOUNTS_BACKEND_URL", &two);
+        command
+    };
+    let output = run(moved()).await;
+    assert!(!output.status.success());
+    assert_eq!(json_of(&output)["error"]["code"], "not_signed_in");
+    let mut logout = connect(home.path(), &one, &["logout", "--json"]);
+    logout.env("SILICON_ACCOUNTS_BACKEND_URL", &two);
+    assert_eq!(json_of(&run(logout).await)["signed_out"], false);
+    assert_eq!(first.bearers.lock().unwrap().len(), seen);
+    assert!(second.bearers.lock().unwrap().is_empty());
+    assert!(second.revoked.lock().unwrap().is_empty());
+    // Back at the first Accounts, its sign-in is still there.
+    let back = run(connect(home.path(), &one, &["connection", "ls", "--json"])).await;
+    assert!(back.status.success());
 }
 
 #[test]
@@ -866,7 +933,12 @@ fn backend_and_accounts_settings_keep_their_precedence() {
     let home = tempfile::tempdir().unwrap();
     let show = |extra: &[(&str, &str)], args: &[&str]| {
         let mut command = connect(home.path(), "", args);
-        command.env_remove("CONNECT_URL").env_remove("ACCOUNTS_URL");
+        for name in [
+            "SILICON_CONNECT_BACKEND_URL",
+            "SILICON_ACCOUNTS_BACKEND_URL",
+        ] {
+            command.env_remove(name);
+        }
         for (key, value) in extra {
             command.env(key, value);
         }
@@ -881,7 +953,11 @@ fn backend_and_accounts_settings_keep_their_precedence() {
     let fresh = show(&[], &["config", "show", "--json"]);
     assert_eq!(
         fresh["backend_url"],
-        "https://api.connect.teamofsilicons.com"
+        "https://backend.connect.teamofsilicons.com"
+    );
+    assert_eq!(
+        fresh["accounts_backend_url"],
+        "https://backend.accounts.teamofsilicons.com"
     );
     assert_eq!(fresh["accounts_url"], "https://accounts.teamofsilicons.com");
     assert_eq!(fresh["signed_in"], Value::Null);
@@ -890,7 +966,7 @@ fn backend_and_accounts_settings_keep_their_precedence() {
         &[
             "config",
             "set",
-            "backend",
+            "connect-backend-url",
             "http://127.0.0.1:4241",
             "--json",
         ],
@@ -900,29 +976,29 @@ fn backend_and_accounts_settings_keep_their_precedence() {
         &[
             "config",
             "set",
-            "accounts",
+            "accounts-backend-url",
             "http://localhost:9590/",
             "--json",
         ],
     );
     let saved = show(&[], &["config", "show", "--json"]);
     assert_eq!(saved["backend_url"], "http://127.0.0.1:4241");
-    assert_eq!(saved["accounts_url"], "http://localhost:9590");
+    assert_eq!(saved["accounts_backend_url"], "http://localhost:9590");
     let env = show(
         &[
-            ("CONNECT_URL", "http://127.0.0.1:4250"),
-            ("ACCOUNTS_URL", "https://accounts.example"),
+            ("SILICON_CONNECT_BACKEND_URL", "http://127.0.0.1:4250"),
+            ("SILICON_ACCOUNTS_BACKEND_URL", "https://accounts.example"),
         ],
         &["config", "show", "--json"],
     );
     assert_eq!(env["backend_url"], "http://127.0.0.1:4250");
-    assert_eq!(env["accounts_url"], "https://accounts.example");
+    assert_eq!(env["accounts_backend_url"], "https://accounts.example");
     let flags = show(
-        &[("CONNECT_URL", "http://127.0.0.1:4250")],
+        &[("SILICON_CONNECT_BACKEND_URL", "http://127.0.0.1:4250")],
         &[
-            "--backend",
+            "--connect-backend-url",
             "http://127.0.0.1:4251",
-            "--accounts-url",
+            "--accounts-backend-url",
             "https://a.example",
             "config",
             "show",
@@ -930,19 +1006,30 @@ fn backend_and_accounts_settings_keep_their_precedence() {
         ],
     );
     assert_eq!(flags["backend_url"], "http://127.0.0.1:4251");
-    assert_eq!(flags["accounts_url"], "https://a.example");
+    assert_eq!(flags["accounts_backend_url"], "https://a.example");
+    // Earlier names mean nothing any more.
+    let earlier = [
+        ("CONNECT_URL", "http://127.0.0.1:4250"),
+        ("ACCOUNTS_URL", "https://accounts.example"),
+    ];
+    let ignored = show(&earlier, &["config", "show", "--json"]);
+    assert_eq!(ignored["backend_url"], saved["backend_url"]);
+    assert_eq!(
+        ignored["accounts_backend_url"],
+        saved["accounts_backend_url"]
+    );
     let output = connect(
         home.path(),
         "",
         &[
             "config",
             "set",
-            "accounts",
+            "accounts-backend-url",
             "http://accounts.example",
             "--json",
         ],
     )
-    .env_remove("CONNECT_URL")
+    .env_remove("SILICON_CONNECT_BACKEND_URL")
     .output()
     .unwrap();
     assert_eq!(output.status.code(), Some(1));

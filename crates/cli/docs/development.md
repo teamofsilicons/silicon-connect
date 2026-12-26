@@ -24,8 +24,8 @@ A run goes through these files of `crates/cli/src`:
 1. `args.rs` has every command, option and help text.
 2. `main.rs` finds the home and the backend, gets a token that is still good, makes the request and prints the answer.
    `config`, `login`, `logout`, `accounts` and `docs` do not need a sign-in.
-3. `signin.rs` signs in and out and decides which backend and Silicon Accounts to use. `DEFAULT_BACKEND` there is the
-   default address.
+3. `signin.rs` signs in and out and decides which backend and Silicon Accounts to use. The default addresses are in
+   `crates/core/src/endpoints.rs`.
 4. `store.rs` reads and writes the files below the home. `local.rs` manages this computer's own MCPs and its daemon.
 
 What surprises people: the README and this page are built into the command, so a change here is a change of the command.
@@ -35,7 +35,7 @@ A call whose answer was lost is never sent again.
 
 The CLI is a public client at Silicon Accounts: it holds no secret.
 
-- Carbons: `POST {ACCOUNTS_URL}/v1/device/authorize` with `client_id=silicon-connect`, then poll `POST /v1/oauth/token`
+- Carbons: `POST {SILICON_ACCOUNTS_BACKEND_URL}/v1/device/authorize` with `client_id=silicon-connect`, then poll `POST /v1/oauth/token`
   with `grant_type=urn:ietf:params:oauth:grant-type:device_code`. Wait `interval` seconds, and 5 more after each
   `slow_down`, until approved, `access_denied` or `expired_token` (10 minutes).
 - Silicons: `POST /v1/oauth/token` with `grant_type=urn:silicon:params:oauth:grant-type:slt`, the short-lived token and
@@ -49,22 +49,25 @@ The CLI is a public client at Silicon Accounts: it holds no secret.
 - Sign-out: `POST /v1/oauth/revoke` with `token`, `token_type_hint=refresh_token` and `client_id`. Signing in again in
   the same home revokes the sign-in it replaces.
 - Before it spends a code or token, `silicon-connect login` reads the backend's `GET /api/v1/discovery` and stops when the
-  backend trusts another Silicon Accounts or app id (`accounts_mismatch`, `app_id_mismatch`).
+  backend trusts another Silicon Accounts or app id (`accounts_mismatch`, `app_id_mismatch`). It compares the issuer the
+  backend trusts with the one that Silicon Accounts names in `/.well-known/openid-configuration`.
 
 The service checks every access token against the Accounts signing keys and live, and applies Silicon Accounts webhooks
 (sign-outs, removed access, id and custodian changes). The API guide is served at
-https://api.connect.teamofsilicons.com/interface-api.
+https://connect.teamofsilicons.com/interface-api.
 
 ## Files
 
 Under `${SILICON_HOME:-$HOME}/.silicon-connect/dir` (directories 0700, files 0600, symbolic links refused):
 
 - `settings.json`: the backend and Silicon Accounts URLs.
-- `accounts/<key>.json` (and `.lock`): the sign-in for one backend (`<key>` = SHA-256 of `["<backend>",null]`): the
-  account, the access and refresh tokens, their expiry, and the Silicon Accounts URL and app id that issued them.
-- `contexts/<key>/hosts/<SHA-256 of ["<host id>",null]>/registry.json`: a host's registry (host token, registered
-  endpoints, local provider credentials), next to its daemon's lock, status, journal and log. The owner and personal
-  provider accounts are keyed by Silicon Accounts uuid.
+- `accounts/<key>.json` (and `.lock`): the sign-in for one backend at one Silicon Accounts (`<key>` = SHA-256 of
+  `["<backend> <accounts backend>",null]`): the account, the access and refresh tokens, their expiry, and the Silicon
+  Accounts backend and app id that issued them.
+- `contexts/<key>/hosts/<SHA-256 of ["<host id>",null]>/registry.json`: a host's registry (host token,
+  registered endpoints, local provider credentials), next to its daemon's lock, status, journal and log. The owner and personal
+  provider accounts are keyed by Silicon Accounts uuid. Here `<key>` = SHA-256 of `["<backend>",null]`. The public
+  service keeps its first name in it, `https://api.connect.teamofsilicons.com`, so that hosts saved by 0.2.0 are found.
 
 `silicon-connect accounts --json`, `--help`, `silicon-connect docs` and, signed out, `silicon-connect login status --json`
 need no network or existing home and write nothing. Silicon Apps runs them that way to check a package.
@@ -86,9 +89,9 @@ cover the device flow, token exchange, refresh and the session file (`crates/cli
 a real local Silicon Accounts instead, give it a `silicon-connect` app with `device_flow` and `public_client` turned on:
 
 ```sh
-ACCOUNTS_URL=http://localhost:9590 CONNECT_APP_SECRET=<the app's secret> \
+SILICON_ACCOUNTS_BACKEND_URL=http://localhost:9590 CONNECT_APP_SECRET=<the app's secret> \
   CONNECT_ACCOUNTS_WEBHOOK_SECRET=<its whsec_ secret> cargo run -p silicon-connect-server   # serves 127.0.0.1:4380
-export CONNECT_URL=http://127.0.0.1:4380 ACCOUNTS_URL=http://localhost:9590
+export SILICON_CONNECT_BACKEND_URL=http://127.0.0.1:4380 SILICON_ACCOUNTS_BACKEND_URL=http://localhost:9590
 silicon-connect login                     # or: silicon-accounts login --app silicon-connect -q | silicon-connect login --slt-stdin
 ```
 

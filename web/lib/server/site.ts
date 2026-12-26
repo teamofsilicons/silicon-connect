@@ -1,10 +1,12 @@
 /**
  * This site's public addresses for metadata and the public files (robots.txt, the sitemap, llms.txt, the social image).
  * They never throw: a server without its environment still answers its public files (the boot check and proxy.ts
- * report the missing settings), with this machine's address in place of PUBLIC_URL.
+ * report the missing settings), with this machine's address in place of SILICON_CONNECT_URL.
  */
 import type { Metadata } from "next";
 import { appConfig } from "../app.config";
+import { ACCOUNTS } from "../endpoints";
+import { accountsPages } from "./accounts";
 import { serverEnv } from "./env";
 
 export function publicOrigin(): string {
@@ -16,11 +18,11 @@ export function publicOrigin(): string {
 }
 
 /** Silicon Accounts' public origin (where a Carbon manages their account). */
-export function accountsOrigin(): string {
+export async function accountsOrigin(): Promise<string> {
   try {
-    return serverEnv().accountsUrl;
+    return (await accountsPages())?.origin ?? serverEnv().accountsBackendUrl;
   } catch {
-    return "https://accounts.teamofsilicons.com";
+    return ACCOUNTS;
   }
 }
 

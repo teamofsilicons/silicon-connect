@@ -133,7 +133,7 @@ The answer must also come through the website, because a program on a Carbon's c
 sign-in. The access tokens of the two look the same. So the website's server signs each token it sends with the app secret
 (HMAC-SHA256, valid for five minutes), and the service takes an answer only with that signature. Both servers hold this
 secret already, to talk to Silicon Accounts; the CLI is a public client and has none. The website signs only tokens from its
-own sealed sessions, never one that a caller sends to `/interface/api/v1`. What this cannot tell apart is a Carbon and a
+own sealed sessions. What this cannot tell apart is a Carbon and a
 program that operates their signed-in browser.
 
 The page shows the provider's text, what the call really sends, and the choices the provider offers. A yes sends the same
@@ -144,8 +144,8 @@ closes; who answered what is kept until a day after those 24 hours.
 "Always allow" is remembered by the provider, not here. At Google it lasts up to 90 days and may cover every Silicon that
 uses the account through Silicon Connect. Grants and tool switches here still decide who may call the tool.
 
-A connection of a team or organization needs the caller's own sign-in to continue, and that is only in memory. Its
-question closes when that sign-in ends, after 30 minutes at most, and does not survive a restart.
+A connection of a team or organization needs the caller's own sign-in to continue. That is kept encrypted until it ends,
+after 30 minutes at most, and the question closes with it.
 
 The input, progress and result of a call are erased:
 
@@ -161,8 +161,8 @@ answers `result_expired` and is never sent again. Signing in again to the same p
 ## Storage
 
 In production the service is one process on [its own server](../deploy/server/README.md) with one SQLite file, copied to
-S3 every hour. Run one process only, because part of the coordination is in memory. Calls with an unknown outcome are
-never repeated after a restart. With `DATABASE_URL` it uses PostgreSQL instead, where an advisory lock allows one writer.
+S3 every hour. A SQLite file has one process only. With `DATABASE_URL` the service uses PostgreSQL instead, keeps nothing
+on disk, and [runs as any number of copies](#several-copies).
 
 Records are encrypted with AES-256-GCM, bound to their id and owner. The database is useless without its master key: back
 up both together, and never use one key for two deployments. SQLite overwrites what is erased (`secure_delete`), so new
@@ -172,6 +172,39 @@ files 0600.
 Public IDs are allocated in the same transaction as the record they name. They walk through every three-character
 combination of letters and digits (62³ = 238,328) in a shuffled order, then four characters, and so on. A deleted ID is
 not used again.
+
+## Several copies
+
+With PostgreSQL, any copy can take any request. Nothing that matters is in one copy's memory:
+
+- **Writing.** Every transaction that writes first takes one lock in the database. So writes run one after the other, as
+  they do with SQLite, and what a transaction read is still true when it writes.
+- **Locks.** Work that takes longer than a transaction, such as answering a permission request, holds a named lock. All
+  locks of a copy are on one connection. If that connection is lost, PostgreSQL gives the locks away while their holders
+  go on. What must never happen twice is therefore also decided by one write: renewing a sign-in, handing out a job,
+  sending a Ting or a mail.
+- **Messages.** A copy tells the others which call or host changed, never what is in it (`NOTIFY`). Messages can get
+  lost, so everybody who waits also looks for themselves every five seconds.
+- **Calls.** `pending_calls` names every call that is not over and the copy that took it. A copy renews its entries every
+  ten seconds. When it has not done so for forty seconds, another copy ends its calls: outcome unknown, never repeated.
+  A call that waits for a confirmation belongs to no copy and outlives them all. The copy that gets the yes takes it, in
+  the same write that ends the wait, so two answers never run it twice.
+- **Renewing a sign-in.** A refresh token works once. The copy that renews marks the record first; the others wait for
+  what it saves. The renewal is a task of its own, so it ends properly even when the call that needed it does not. If a
+  copy dies in the middle, the account has to sign in again.
+- **Short-lived values.** Download links, access tokens that running work needs, and counters of limits are in tables that
+  are swept every minute. Tokens there are encrypted and bound to their name and end.
+- **Timed work.** Tings, mails, refreshing accounts, closing old questions and erasing old content: each piece is claimed
+  by one write before it is done. If its copy dies, it is due again after a minute, and erasing after an hour.
+
+`silicon-connect-server migrate` prepares the database: tables, the check of the master key, the catalog. It can run any
+number of times, also while copies run. `serve` changes no tables. It refuses to start when `migrate` has not run for its
+version, or when the key is wrong.
+
+**Stopping.** After `SIGTERM`, `/readyz` answers 503, computers that wait for work get an empty answer, and no new timed
+work begins. Requests and calls that run may finish, and the program ends as soon as the last one has. A call can take ten
+minutes. What still runs shortly before `CONNECT_STOP_SECONDS` is over is recorded with an unknown outcome, and its caller
+hears that. Give the program a little longer than that before it is killed.
 
 ## Network edge
 
@@ -192,4 +225,4 @@ and save the new pair before using it.
 Confirmations work for MCPs on the internet that speak MCP 2026-07-28, with one question that has a single choice. Other
 interactive features answer with an explicit error: typed answers, questions in the middle of a call, sampling, and
 questions of local MCPs. Proofs made for other apps are
-not accepted. The service runs as one instance.
+not accepted.
