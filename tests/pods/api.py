@@ -67,6 +67,7 @@ MISSING_CASES = {
     f"{API}/services": {"wrong": NO_INPUT},
     f"{API}/admin": {"wrong": NO_INPUT},
     f"{API}/requestable": {"wrong": NO_INPUT},
+    f"{API}/confirmations": {"wrong": NO_INPUT},
     f"{API}/requests": {"wrong GET": NO_INPUT},
     f"{API}/contacts/connection": {"stranger": OWN_ONLY},
     f"{API}/contacts": {"stranger": OWN_ONLY},
@@ -259,7 +260,7 @@ class Test(Client):
         self.accounts, self.services = state["accounts"], state["services"]
         self.webhook_secret, self.app_secret = state["webhook_secret"], state["app_secret"]
         self.provider_token = "fixture-owner-token"
-        self.never |= {self.webhook_secret, self.app_secret, self.provider_token, "provider_fixture_", "provider_refresh_fixture_"}
+        self.never |= {self.webhook_secret, self.app_secret, self.provider_token, "provider_fixture_", "provider_refresh_fixture_", "provider_state_fixture_"}
         self.admin = self.sign_in({"uuid": state["admin"], "id": "c:admin"})
         self.ada, self.bob = self.account("carbon", "ada"), self.account("carbon", "bob")
         self.scout = self.account("silicon", "scout", self.ada)
@@ -292,8 +293,8 @@ class Test(Client):
             raise RuntimeError(f"a stand-in answered {answer.status} to {method} {address.path.split('/')[1]}")
         return json.loads(raw)
 
-    def sign_in(self, view):
-        token = self.standin("POST", self.accounts + "/fixture/token", {"uuid": view["uuid"]})["access_token"]
+    def sign_in(self, view, **more):
+        token = self.standin("POST", self.accounts + "/fixture/token", {"uuid": view["uuid"], **more})["access_token"]
         self.never.add(token)
         return Account(view, token)
 
@@ -336,6 +337,13 @@ class Test(Client):
 
     def share(self, who, connection, account, status=200, code=None, name="give access", **more):
         return self.want("works" if status == 200 else "wrong", name, "POST", f"{API}/connections/{connection}/access", status, code, who=who, body={"account": account, **more})
+
+    def ended(self, who, call, copy=None):
+        """A call once it is over, also when somebody has to answer first."""
+        def over():
+            data = self.send("GET", f"{API}/calls/{call}", who=who, copy=copy).data or {}
+            return data if data.get("status") not in ("awaiting_confirmation", "running", "queued") else None
+        return until(over, 15, 0.2) or {}
 
     # -- The checks, in this order ---------------------------------------------------------------------------
 
@@ -521,7 +529,7 @@ class Test(Client):
         for name, body in (("an unknown method", {"method": "tools/destroy"}), ("no tool name", {"method": "tools/call", "params": {}}), ("parameters that are no object", {"method": "tools/list", "params": [1]}),
                            ("an empty idempotency key", {"method": "tools/list", "idempotency_key": ""}), ("an idempotency key that is too long", {"method": "tools/list", "idempotency_key": "x" * 256})):
             self.want("wrong", "a call with " + name, "POST", path, 400, "invalid_input", who=ada, body=body)
-        self.tool(ada, cid, "echo", {}, (400, 422, 502), case="wrong", name="a tool without its required argument")
+        self.tool(ada, cid, "echo", {}, (400, 422), case="wrong", name="a tool without its required argument")
         # A result with files.
         done = self.tool(ada, cid, "nested", {"options": {"note": self.mark}}).data or {"call_id": "missing"}
         self.call = done["call_id"]
@@ -584,6 +592,42 @@ class Test(Client):
             self.ok(stopped.get("status") == "cancelled", "it is cancelled")
         answer = waiting.result()
         self.ok(answer.status == 502 and answer.code == "cancelled" and time.monotonic() - started < 6, "the caller hears it at once", f"{answer.status} {answer.code} after {time.monotonic() - started:.0f} s")
+
+    def erased_results(self):
+        """The result of a call goes with its connection and with the account it ran through. The call stays."""
+        ada, bob = self.ada, self.bob
+
+        def gone(who, call, name):
+            shown = self.want("works", name, "GET", f"{API}/calls/{call}", who=who).data or {}
+            self.ok(shown.get("result_expired") is True and shown.get("result") is None and shown.get("status") == "completed", "the call stays without its result")
+            for method, tail in (("GET", "/assets"), ("GET", "/assets/0"), ("POST", "/assets/0/ticket")):
+                self.want("works", "its files are erased", method, f"{API}/calls/{call}{tail}", 410, "result_expired", who=who)
+        c = self.connection(ada, self.mark + "-gone")["id"]
+        call = (self.tool(ada, c, "nested", {"options": {"note": self.mark}}).data or {"call_id": "missing"})["call_id"]
+        link = self.link(ada, f"{API}/calls/{call}/assets/0/ticket")
+        self.want("works", "delete the connection", "DELETE", f"{API}/connections/{c}", who=ada, copy=0)
+        self.want("works", "a link from before, on the other copy", "GET", link, 410, "result_expired", copy=1)
+        gone(ada, call, "a call of a deleted connection")
+        self.want("stranger", "somebody else's erased call", "GET", f"{API}/calls/{call}", 404, who=bob)
+        self.want("stranger", "nor its files", "GET", f"{API}/calls/{call}/assets", 404, who=bob)
+        # The same with an account that is disconnected. The key of the call never runs it again.
+        c = self.connection(ada, "erased", "/mcp/bearer", "shared")["id"]
+        path, account = f"{API}/connections/{c}/mcp", {"kind": "bearer", "secret": self.provider_token}
+        self.want("works", "save a provider account", "POST", f"{API}/connections/{c}/account", who=ada, body=account)
+        self.share(ada, c, bob.id, name="Bob may use it")
+        value = "erased-" + self.tag
+        body = {"method": "tools/call", "params": {"name": "write", "arguments": {"value": value}}, "idempotency_key": value}
+        mine = (self.want("works", "a call with a key", "POST", path, who=ada, body=body).data or {"call_id": "missing"})["call_id"]
+        his = (self.tool(bob, c, "whoami").data or {"call_id": "missing"})["call_id"]
+        self.want("works", "disconnect the account", "DELETE", f"{API}/connections/{c}/account", who=ada)
+        gone(ada, mine, "a call through a disconnected account")
+        gone(bob, his, "somebody else's call through it")
+        self.want("works", "connect it again", "POST", f"{API}/connections/{c}/account", who=ada, body=account)
+        for copy in range(len(self.copies)):
+            self.want("works", "the key of an erased call", "POST", path, 410, "result_expired", who=ada, body=body, copy=copy)
+        times = sum(call["arguments"].get("value") == value for call in self.provider()["calls"])
+        self.ok(times == 1, "it is not sent again", f"{times} calls")
+        self.want("works", "a new key runs it", "POST", path, who=ada, body={**body, "idempotency_key": value + "-2"})
 
     def hosts(self):
         ada, bob, path = self.ada, self.bob, f"{API}/hosts"
@@ -752,6 +796,7 @@ class Test(Client):
         self.ok([p["id"] for p in (self.want("works", "one service", "GET", f"{API}/services/{slug}", who=ada).data or {}).get("permissions", [])] == ["read", "send"], "with its permissions")
         self.want("unsigned", "one service is public", "GET", f"{API}/services/{slug}")
         self.want("stranger", "one service for anybody", "GET", f"{API}/services/{slug}", who=bob)
+        self.own_servers()
         # A wish by name is private until an admin looks at it.
         wish = self.want("works", "wish for something new", "POST", f"{API}/service-requests", who=ada, body={"name": self.mark + " Things", "note": self.mark}).data or {"slug": "missing"}
         self.ok(wish.get("requested") is True and wish.get("ready") is False, "Ada waits for it")
@@ -778,6 +823,36 @@ class Test(Client):
         self.want("wrong", "delete without saying which", "DELETE", f"{API}/admin/apps", 400, who=admin)
         self.want("works", "delete it", "DELETE", f"{API}/admin/apps?issuer={issuer}", who=admin)
         self.ok(not any(a["issuer"] == issuer for a in (self.want("works", "it is gone", "GET", f"{API}/admin", who=admin).data or {}).get("apps", [])), "the page does not show it")
+
+    def own_servers(self):
+        """A service where every customer has their own server: its address has a * for the customer's part."""
+        ada, bob, admin, slug = self.ada, self.bob, self.admin, "crm-" + self.tag
+        base = self.services + "/mcp/oauth/"
+        definition = {"slug": slug, "name": "CRM " + self.tag, "auth": "oauth", "url": base + "*/tools", "setup": {"url": "https://crm.example/apps", "steps": ["Make an app", "Copy its id"]}}
+        for name, change in (("a * for the host", {"url": "https://*/mcp"}), ("a * inside a name", {"url": "https://crm.example/x*/mcp"}), ("two *", {"url": "https://crm.example/*/a/*/mcp"}),
+                             ("a * at the end", {"url": "https://crm.example/*"}), ("a * and no sign-in", {"auth": "none"}), ("a * and an app of ours", {"needs_app": True})):
+            self.want("wrong", "a service with " + name, "PUT", f"{API}/admin/services/{slug}", 400, who=admin, body={**definition, **change})
+        self.want("works", "a service with a * in its address", "PUT", f"{API}/admin/services/{slug}", who=admin, body=definition)
+        shown = self.want("works", "look at it", "GET", f"{API}/services/{slug}", who=ada).data or {}
+        self.ok(shown.get("ready") is False and shown.get("own_app") is True and shown.get("address") == definition["url"] and shown.get("steps") == definition["setup"]["steps"], "it says what the address looks like and how to get it")
+        self.want("wrong", "nobody has to wait for it", "POST", f"{API}/service-requests", 409, "service_ready", who=ada, body={"service": slug})
+        path, mine = f"{API}/services/{slug}/connect", {"client_id": "customer-" + self.tag, "url": base + "acme/tools"}
+        for name, body in (("nothing", {}), ("no address", {"client_id": "a"}), ("no app", {"url": mine["url"]}), *((f"the address part {part!r}", {**mine, "url": f"{base}{part}/tools"}) for part in ("", "..", "acme/../x", "a%2fb", "a?b", "a#b", "*")),
+                           ("another host", {**mine, "url": "https://crm.example/mcp/oauth/acme/tools"})):
+            self.want("wrong", "connect it with " + name, "POST", path, 400, "own_server_needed", who=ada, body=body)
+        self.want("wrong", "an address for a service that has one", "POST", f"{API}/services/{self.mail}/connect", 400, who=ada, body={"url": mine["url"]})
+        made = self.want("works", "connect the own server", "POST", path, who=ada, body=mine).data or {"connection": {"id": "missing"}, "authorization_url": "/missing?state=missing"}
+        cid = made["connection"]["id"]
+        self.ok(made["connection"].get("service") == slug and made["connection"].get("url") == mine["url"], "it is a connection to the own address")
+        callback, cookie, _ = self.agree(urlparse(made["authorization_url"]), 0)
+        self.want("works", "sign in there, finished on the other copy", "GET", callback, headers={"Cookie": cookie}, copy=1)
+        self.tool(ada, cid, "whoami", name="use the own server")
+        self.ok(any(r["path"] == urlparse(mine["url"]).path for r in self.provider()["requests"]), "the call went to the own address")
+        again = self.want("works", "the same address again", "POST", path, who=ada, body=mine).data or {"connection": {}}
+        self.ok(again["connection"].get("id") == cid, "is the same connection")
+        other = self.want("works", "another address", "POST", path, who=ada, body={**mine, "url": base + "acme/test/tools"}).data or {"connection": {"id": cid}}
+        self.ok(other["connection"]["id"] != cid, "is another connection")
+        self.want("stranger", "somebody else's own server", "GET", f"{API}/connections/{cid}", 404, who=bob)
 
     def requests(self):
         ada, bob, rex, scout, slug, path = self.ada, self.bob, self.rex, self.scout, self.mail, f"{API}/requests"
@@ -993,6 +1068,94 @@ class Test(Client):
         self.want(None, "personal accounts go on", "GET", f"{API}/me", who=self.ada)
         self.standin("PUT", self.near + "/fixture/down", {"name": "organizations", "down": False})
 
+    def website(self, who, secret=None, age=0, token=None):
+        """The headers that only the website's server can add: it signs the caller's sign-in with the app secret."""
+        stamp = str(int(time.time()) - age)
+        signature = hmac.new((secret or self.app_secret).encode(), f"{stamp}.{token or who.token}".encode(), hashlib.sha256).hexdigest()
+        return {"X-Connect-Timestamp": stamp, "X-Connect-Signature": "v1=" + signature}
+
+    def confirmations(self):
+        """A service asks a person before a tool runs. The call waits; a yes on the website sends it once."""
+        ada, bob, scout, path = self.ada, self.bob, self.scout, f"{API}/confirmations"
+        desk = self.connection(ada, "asking", "/mcp/asking", visibility="circle")["id"]
+
+        def ran(to):
+            return [call["answer"] for call in self.provider()["calls"] if call["account"] == "asking" and call["arguments"]["to"] == to]
+
+        def ask(who, to, tool="trash_message", connection=desk, copy=None, **more):
+            """A call that has to wait. The message ends with the address of its page, and that with the call's id."""
+            reply = self.tool(who, connection, tool, {"to": to}, 409, "confirmation_required", name="a call that needs a confirmation", copy=copy, **more)
+            if reply.code != "confirmation_required":
+                return "missing"
+            self.ok(reply.json["error"]["outcome_unknown"] is False, "nothing happened yet, and it says so")
+            return reply.json["error"]["message"].rsplit("/", 1)[1]
+
+        def answer(who, call, choice="ALLOW_ONCE", status=200, code=None, case="works", name="answer on the website", copy=None, headers=None):
+            return self.want(case, name, "POST", f"{path}/{call}", status, code, who=who, body={"choice": choice}, headers=self.website(who) if headers is None else headers, copy=copy)
+        # Asked on one copy, answered on the other.
+        to, key = self.mark + "@example.com", {"idempotency_key": "confirm-" + self.tag}
+        call = ask(scout, to, copy=0, **key)
+        self.ok(ask(scout, to, copy=1, **key) == call, "the same call again is the same question")
+        self.ok((self.want("works", "the caller looks at it", "GET", f"{API}/calls/{call}", who=scout).data or {}).get("status") == "awaiting_confirmation" and ran(to) == [], "it waits, and the service did nothing")
+        for copy in range(len(self.copies)):
+            listed = self.want("works", "open questions", "GET", path, who=ada, copy=copy).data or []
+            self.ok([q["id"] for q in listed if q["caller"]["uuid"] == scout.uuid] == [call], "Ada can answer it")
+        question = self.want("works", "one question", "GET", f"{path}/{call}", who=ada).data or {}
+        self.ok(question.get("open") is True and to in question["message"] and question["arguments"] == {"to": to} and question["tool"] == "trash_message", "it shows the service's words and what the call sends")
+        self.ok([(c["value"], c["effect"]) for c in question.get("choices", [])] == [("ALLOW_ONCE", "once"), ("DENY_ONCE", "no")], "and every choice")
+        for who in (bob, scout):
+            self.ok((self.want("stranger", "questions for somebody else", "GET", path, who=who).data or []) == [], "are not listed")
+        self.want("stranger", "somebody else's question", "GET", f"{path}/{call}", 404, "not_found", who=bob)
+        answer(bob, call, status=404, code="not_found", case="stranger", name="somebody else answers")
+        self.want("stranger", "a Silicon looks at the question about its call", "GET", f"{path}/{call}", 403, "carbon_required", who=scout)
+        answer(scout, call, status=403, code="carbon_required", case="stranger", name="a Silicon answers for itself")
+        # Ada's own sign-in is not enough: the answer has to come through the website.
+        for name, headers in (("without the website", {}), ("with an empty signature", {"X-Connect-Timestamp": "", "X-Connect-Signature": ""}), ("with another secret", self.website(ada, secret="another")),
+                              ("with the signature of another sign-in", self.website(ada, token=bob.token)), ("with an old signature", self.website(ada, age=3600)), ("with a signature from the future", self.website(ada, age=-3600))):
+            answer(ada, call, status=403, code="website_required", case="stranger", name="an answer " + name, headers=headers)
+        forged = {"method": "tools/call", "params": {"name": "trash_message", "arguments": {"to": "forged"}, "requestState": "guess", "inputResponses": {"approval_choice": {"action": "accept", "content": {"approval_choice": "ALLOW_ONCE"}}}}}
+        self.want("wrong", "a call that brings its own answer", "POST", f"{API}/connections/{desk}/mcp", (400, 422), "invalid_params", who=scout, body=forged)
+        answer(ada, call, "ALLOW_EVERYTHING", 400, case="wrong", name="a choice that was not offered")
+        self.ok(ran(to) == ran("forged") == [], "still nothing happened")
+        answer(ada, call, copy=1)
+        self.ok(self.ended(scout, call, copy=0).get("status") == "completed" and ran(to) == ["ALLOW_ONCE"], "the call went on by itself and ran once", f"it ran {len(ran(to))} times")
+        answer(ada, call, status=409, code="confirmation_closed", case="wrong", name="a second answer", copy=0)
+        saved = self.tool(scout, desk, "trash_message", {"to": to}, name="the same key gives the result", **key).data or {}
+        self.ok(saved.get("call_id") == call and ran(to) == ["ALLOW_ONCE"], "without another question or call")
+        closed = self.want("works", "the question afterwards", "GET", f"{path}/{call}", who=ada).data or {}
+        self.ok(closed.get("open") is False and closed["message"] == "" and closed["arguments"] is None and closed["answered_by"]["uuid"] == ada.uuid, "says who answered, and forgot the text")
+        # Two answers at the same moment, a no, and a call that is cancelled.
+        call = ask(scout, "race-" + self.tag)
+        self.race("four answers to one confirmation", "POST", f"{path}/{call}", 409, who=ada, headers=self.website(ada), body={"choice": "ALLOW_ONCE"})
+        self.ok(self.ended(scout, call).get("status") == "completed" and ran("race-" + self.tag) == ["ALLOW_ONCE"], "it ran once", f"it ran {len(ran('race-' + self.tag))} times")
+        call = ask(scout, "no-" + self.tag, copy=1)
+        answer(ada, call, "DENY_ONCE", name="say no", copy=0)
+        error = self.ended(scout, call).get("error") or {}
+        self.ok(error.get("code") == "confirmation_declined" and error.get("outcome_unknown") is False and ran("no-" + self.tag) == [], "nothing was sent")
+        call = ask(scout, "stop-" + self.tag, copy=0)
+        self.want("works", "cancel a waiting call on the other copy", "POST", f"{API}/calls/{call}/cancel", who=scout, copy=1)
+        answer(ada, call, status=409, code="confirmation_closed", case="wrong", name="answer a cancelled call")
+        self.ok(ran("stop-" + self.tag) == [], "nothing was sent")
+        # What the service remembers is its own business: it asks no more.
+        call = ask(scout, "always-" + self.tag, "send_message")
+        answer(ada, call, "ALLOW_TOOL_ALWAYS", name="always allow")
+        self.ok(self.ended(scout, call).get("status") == "completed", "it ran")
+        self.tool(scout, desk, "send_message", {"to": "next-" + self.tag}, name="the next one runs at once")
+        self.ok(ran("next-" + self.tag) == ["remembered"], "without a question")
+        # Work: the admins answer, and the call goes on with the member's own sign-in, in whichever copy.
+        amy, max_ = self.account("carbon", "amy.studio"), self.account("carbon", "max.studio")
+        self.role(amy, "admin")
+        self.role(max_, "member")
+        work = self.connection(amy, "asking-work", "/mcp/asking", owner="organization:studio", visibility="organization:studio")["id"]
+        call = ask(max_, "work-" + self.tag, connection=work, copy=0)
+        self.want("stranger", "a member does not answer for the organization", "GET", f"{path}/{call}", 404, who=max_)
+        self.want("stranger", "nor somebody outside", "GET", f"{path}/{call}", 404, who=ada)
+        answer(amy, call, name="its admin does, on the other copy", copy=1)
+        self.ok(self.ended(max_, call).get("status") == "completed" and ran("work-" + self.tag) == ["ALLOW_ONCE"], "it ran once", f"it ran {len(ran('work-' + self.tag))} times")
+        # A question about work ends with the sign-in of whoever called. `later` looks at how it ended.
+        brief = self.sign_in({"uuid": max_.uuid, "id": max_.id}, seconds=15)
+        self.unanswered = (max_, amy, ask(brief, "late-" + self.tag, connection=work), lambda: ran("late-" + self.tag))
+
     def webhooks(self):
         ada, bob = self.ada, self.bob
         ping = self.event("ping", {})
@@ -1098,12 +1261,13 @@ class Test(Client):
         text = "made-up"
         bodies = {
             ("POST", "/service-requests"): ({"service": text, "name": text, "note": text}, []),
-            ("POST", "/services/{service}/connect"): ({"another": False, "owner": text, "client_id": text, "client_secret": text}, []),
+            ("POST", "/services/{service}/connect"): ({"another": False, "owner": text, "url": text, "client_id": text, "client_secret": text}, []),
             ("PUT", "/admin/apps"): ({"issuer": "https://a.example", "client_id": text, "client_secret": text}, ["issuer", "client_id"]),
             ("PUT", "/admin/services/{service}"): ({k: v for k, v in self.definition.items()}, ["slug", "name", "auth"]),
             ("POST", "/admin/services/{service}/answer"): ({"add": True, "note": text}, ["add"]),
             ("POST", "/requests"): ({"connection": self.private["id"], "tools": ["echo"], "reason": text}, ["reason"]),
             ("POST", "/requests/{request}/decision"): ({"decisions": {"write": True}, "note": text}, ["decisions"]),
+            ("POST", "/confirmations/{call}"): ({"choice": text}, ["choice"]),
             ("PUT", "/contacts/connection"): ({"enabled": True}, ["enabled"]),
             ("POST", "/contacts"): ({"id": self.bob.id, "name": text, "trust": 1}, ["id", "name", "trust"]),
             ("POST", "/reports"): ({"message": text, "pr": text}, ["message"]),
@@ -1201,8 +1365,14 @@ class Test(Client):
         self.want("wrong", "its token ends with it", "POST", f"{API}/hosts/{self.host}/poll", 401, "host_authentication_required", who=self.host_token, body={})
         self.want("works", "delete the connection", "DELETE", f"{API}/connections/{self.private['id']}", who=self.ada)
         self.want("works", "delete the entry", "DELETE", f"{API}/directory/{self.entry}", who=self.ada)
-        self.want("wrong", "a result goes with its connection", "GET", f"{API}/calls/{self.call}", 404, who=self.ada)
-        expected = {("connectionShared", self.bob.uuid), ("directoryEntryShared", self.bob.uuid), ("serviceAnswered", self.bob.uuid), ("permissionRequested", self.ada.uuid), ("permissionDecided", self.rex.uuid), ("releaseReviewed", self.ada.uuid)}
+        shown = self.want("works", "a result goes with its connection", "GET", f"{API}/calls/{self.call}", who=self.ada).data or {}
+        self.ok(shown.get("result_expired") is True and shown.get("result") is None, "the call stays")
+        member, admin, call, ran = self.unanswered
+        error = self.ended(member, call).get("error") or {}
+        self.ok(error.get("code") == "confirmation_expired" and error.get("outcome_unknown") is False and ran() == [], "a question that nobody answered in time ends the call, and nothing was sent")
+        self.want("wrong", "an answer that is too late", "POST", f"{API}/confirmations/{call}", 409, "confirmation_closed", who=admin, headers=self.website(admin), body={"choice": "ALLOW_ONCE"})
+        expected = {("connectionShared", self.bob.uuid), ("directoryEntryShared", self.bob.uuid), ("serviceAnswered", self.bob.uuid), ("permissionRequested", self.ada.uuid), ("permissionDecided", self.rex.uuid), ("releaseReviewed", self.ada.uuid),
+                    ("confirmationRequested", admin.uuid), ("confirmationAnswered", member.uuid), ("confirmationAnswered", self.scout.uuid)}
 
         def arrived():
             tings = self.standin("GET", self.near + "/fixture/tings")
@@ -1216,6 +1386,7 @@ class Test(Client):
         self.ok(expected <= kinds, "Tings arrive", "missing: " + ", ".join(sorted(kind for kind, _ in expected - kinds)))
         keys = collections.Counter(t["key"] for t in tings)
         self.ok(keys and max(keys.values()) == 1, "each Ting arrives once", f"{sum(n > 1 for n in keys.values())} arrived more than once")
+        self.ok(not any(secret in json.dumps(tings) for secret in self.never), "no Ting has a secret in it")
 
     def coverage(self):
         """Compare what was called with what main.rs offers."""
@@ -1232,8 +1403,8 @@ class Test(Client):
         return len(called)
 
     def run(self):
-        areas = (self.open_pages, self.signing_in, self.connections, self.access, self.provider_accounts, self.calls, self.hosts, self.sign_in_at_a_service, self.service_catalog, self.requests,
-                 self.directory, self.people, self.tings, self.reports, self.organizations, self.webhooks, self.limits, self.sweeps, self.later)
+        areas = (self.open_pages, self.signing_in, self.connections, self.access, self.provider_accounts, self.calls, self.erased_results, self.hosts, self.sign_in_at_a_service, self.service_catalog, self.requests,
+                 self.directory, self.people, self.tings, self.reports, self.organizations, self.confirmations, self.webhooks, self.limits, self.sweeps, self.later)
         for area in areas:
             self.area = area.__name__.replace("_", " ")
             before, failed, started, self.slowest = self.passed, len(self.failed), time.monotonic(), (0, "", "")
