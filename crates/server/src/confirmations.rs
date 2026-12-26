@@ -205,11 +205,9 @@ pub async fn ask(app: &App, r: &CallRecord, a: &Auth, result: &Value) -> Result<
         )
     })?;
     let _guard = app.lock(&lock_name(&r.invocation.id)).await?;
-    let account = r
-        .other
-        .get("work_group")
-        .and_then(Value::as_str)
-        .or(r.execution_account_uuid.as_deref())
+    // The owner of the account that is used answers. Where work uses none, its admins do.
+    let account = (r.execution_account_uuid.as_deref())
+        .or_else(|| r.other.get("work_group").and_then(Value::as_str))
         .unwrap_or(&r.caller_uuid);
     let asked = if is_group(account) {
         requests::admins(app, a, account).await
@@ -1158,5 +1156,95 @@ pub(crate) mod tests {
             desk.tings().await,
             [ting("confirmationAnswered", "Bert", "completed")]
         );
+    }
+
+    #[tokio::test]
+    async fn an_accounts_owner_answers_on_a_connection_of_work() {
+        for (owner, role) in [
+            ("organization:studio", "admin"),
+            ("team:studio/design", "team_admin"),
+        ] {
+            let desk = Desk::open().await;
+            let f = &desk.f;
+            f.carbon("Alice", "c:alice.studio");
+            f.carbon("Bert", "c:bert.studio");
+            f.carbon("Cleo", "c:cleo.studio");
+            f.silicon("Pixel", "si:pixel.studio", "Bert");
+            for (who, role) in [
+                ("Alice", role),
+                ("Bert", "member"),
+                ("Cleo", "member"),
+                ("Pixel", "member"),
+            ] {
+                let mut roles = f.stub.roles.lock().unwrap();
+                roles.insert(who.into(), role.into());
+            }
+            for who in ["Alice", "Bert", "Cleo", "Pixel"] {
+                f.auth(who).await;
+            }
+            let input = json!({"name":"own-mail","transport":"http","url":format!("{}/workspace-tools", f.url),"auth_mode":"per-user","owner":owner,"visibility":owner});
+            let (status, body) = f
+                .as_("Alice", "POST", "/api/v1/connections", Some(input))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let path = format!(
+                "/api/v1/connections/{}",
+                body["data"]["id"].as_str().unwrap()
+            );
+            // Bert's own call, and the call of Bert's Silicon, each with its own account.
+            for (ran, caller) in ["Bert", "Pixel"].into_iter().enumerate() {
+                let account = json!({"kind":"bearer","secret":format!("token-of-{caller}")});
+                let (status, body) = f
+                    .as_(caller, "POST", &format!("{path}/account"), Some(account))
+                    .await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+                let input = json!({"method":"tools/call","params":{"name":"send_message","arguments":{"text":"private"}}});
+                let (status, body) = f
+                    .as_(caller, "POST", &format!("{path}/mcp"), Some(input))
+                    .await;
+                assert_eq!(status, StatusCode::CONFLICT, "{body}");
+                let message = body["error"]["message"].as_str().unwrap();
+                let id = message.rsplit('/').next().unwrap().to_owned();
+                // Neither an admin nor another member sees or answers it.
+                for who in ["Alice", "Cleo"] {
+                    let (seen, page) = desk.page(who, &id).await;
+                    let (answered, _) = desk.answer(who, &id, "ALLOW_ONCE").await;
+                    assert_eq!(
+                        (seen, answered),
+                        (StatusCode::NOT_FOUND, StatusCode::NOT_FOUND),
+                        "{owner}: {who} and the call of {caller}: {page}"
+                    );
+                    for list in ["confirmations", "calls"] {
+                        let list = format!("/api/v1/{list}");
+                        let (status, body) = f.as_(who, "GET", &list, None).await;
+                        assert_eq!((status, &body["data"]), (StatusCode::OK, &json!([])));
+                    }
+                    let call = format!("/api/v1/calls/{id}");
+                    let (status, _) = f.as_(who, "GET", &call, None).await;
+                    assert_eq!(status, StatusCode::NOT_FOUND);
+                }
+                assert_eq!(desk.ran().len(), ran);
+                // Only Bert hears of it, and not when the call was Bert's own.
+                let own = caller == "Bert";
+                let who = if own { "You" } else { "c:bert.studio" };
+                assert!(message.contains(&format!("{who} can answer")), "{message}");
+                let mut asked = vec![ting("confirmationRequested", "Bert", AWAITING)];
+                asked.retain(|_| !own);
+                assert_eq!(desk.tings().await, asked);
+                if !own {
+                    assert_eq!(desk.page(caller, &id).await.0, StatusCode::FORBIDDEN);
+                }
+                let (_, page) = desk.page("Bert", &id).await;
+                assert_eq!(page["arguments"], json!({"text":"private"}));
+                assert_eq!(page["account"]["uuid"], caller);
+                let answered = desk.answer("Bert", &id, "ALLOW_ONCE").await;
+                assert_eq!(answered.0, StatusCode::OK);
+                assert_eq!(desk.ended(&id).await.invocation.status, "completed");
+                assert_eq!(desk.ran().len(), ran + 1);
+                let mut told = vec![ting("confirmationAnswered", caller, "completed")];
+                told.retain(|_| !own);
+                assert_eq!(desk.tings().await, told);
+            }
+        }
     }
 }

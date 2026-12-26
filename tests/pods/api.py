@@ -1156,6 +1156,24 @@ class Test(Client):
         self.want("stranger", "nor somebody outside", "GET", f"{path}/{call}", 404, who=ada)
         answer(amy, call, name="its admin does, on the other copy", copy=1)
         self.ok(self.ended(max_, call).get("status") == "completed" and ran("work-" + self.tag) == ["ALLOW_ONCE"], "it ran once", f"it ran {len(ran('work-' + self.tag))} times")
+        # Where everybody uses their own account, its owner answers, and for a Silicon its custodian.
+        pixel = self.account("silicon", "pixel.studio", max_)
+        self.role(pixel, "member")
+        own = self.connection(amy, "asking-own", "/mcp/asking", "per-user", owner="organization:studio", visibility="organization:studio")["id"]
+        for who in (max_, pixel):
+            to = f"own-{who.id}-{self.tag}"
+            self.want("works", "connect their own account", "POST", f"{API}/connections/{own}/account", who=who, body={"kind": "bearer", "secret": "made-up-" + self.tag})
+            call = ask(who, to, connection=own, copy=0)
+            for copy in range(len(self.copies)):
+                self.want("stranger", "an admin looks at a question about a member's own account", "GET", f"{path}/{call}", 404, "not_found", who=amy, copy=copy)
+                listed = self.want("stranger", "an admin's open questions", "GET", path, who=amy, copy=copy).data or []
+                self.ok(call not in [q["id"] for q in listed], "do not list it")
+            answer(amy, call, status=404, code="not_found", case="stranger", name="an admin answers for a member's own account")
+            self.ok(ran(to) == [], "nothing happened yet")
+            question = self.want("works", "the owner of the account looks at it", "GET", f"{path}/{call}", who=max_).data or {}
+            self.ok(question.get("arguments") == {"to": to} and (question.get("account") or {}).get("uuid") == who.uuid, "it shows what the call sends, and whose account it uses")
+            answer(max_, call, name="the owner of the account answers, on the other copy", copy=1)
+            self.ok(self.ended(who, call).get("status") == "completed" and ran(to) == ["ALLOW_ONCE"], "it ran once", f"it ran {len(ran(to))} times")
         # A question about work ends with the sign-in of whoever called. `later` looks at how it ended.
         brief = self.sign_in({"uuid": max_.uuid, "id": max_.id}, seconds=15)
         self.unanswered = (max_, amy, ask(brief, "late-" + self.tag, connection=work), lambda: ran("late-" + self.tag))
