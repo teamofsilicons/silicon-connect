@@ -13,6 +13,7 @@ on:
       - 'tests/pods/**'
       - 'tests/e2e/**'
       - '.github/workflows/pod.yml'
+      - '.github/shown.sh'
       - '!**/*.md'
       - 'docs/API.md'
       - 'docs/openapi.yaml'
@@ -59,15 +60,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-      - run: cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
-      - run: cargo test --locked --workspace --exclude silicon-connect-server --no-fail-fast
+      - run: .github/shown.sh cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+      - run: .github/shown.sh cargo test --locked --workspace --exclude silicon-connect-server --no-fail-fast
         if: ${{ !cancelled() }}
-      - run: cargo test --locked -p silicon-connect-server --no-fail-fast
+      - run: .github/shown.sh cargo test --locked -p silicon-connect-server --no-fail-fast
         if: ${{ !cancelled() }}
       - name: Tests that need PostgreSQL
         timeout-minutes: 12
         if: ${{ !cancelled() }}
-        run: cargo test --locked -p silicon-connect-server --no-fail-fast -- --ignored --test-threads=1
+        run: .github/shown.sh cargo test --locked -p silicon-connect-server --no-fail-fast -- --ignored --test-threads=1
   image:
     if: github.head_ref != 'next/pods'
     runs-on: ubuntu-24.04-arm
@@ -78,16 +79,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: docker build --build-arg CONNECT_BUILD_REVISION -t "$IMAGE" . && docker image ls "$IMAGE"
+      - run: .github/shown.sh docker build --build-arg CONNECT_BUILD_REVISION -t "$IMAGE" . && docker image ls "$IMAGE"
       - name: Every backend test, with the finished image
-        run: bash deploy/pods/test.sh "$IMAGE"
+        run: .github/shown.sh bash deploy/pods/test.sh "$IMAGE"
       # These measure. No deploy needs them, so they run only on next/pods and when somebody starts this by hand.
       - name: Size, memory and speed
         if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
-        run: bash deploy/pods/measure.sh "$IMAGE"
+        run: .github/shown.sh bash deploy/pods/measure.sh "$IMAGE"
       - name: Two copies with 128 MB
         if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
-        run: MEMORY=128m bash deploy/pods/two-copies.sh "$IMAGE"
+        run: MEMORY=128m .github/shown.sh bash deploy/pods/two-copies.sh "$IMAGE"
       - name: Move a large database
         if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
-        run: bash deploy/pods/large-move.sh "$IMAGE"
+        run: .github/shown.sh bash deploy/pods/large-move.sh "$IMAGE"
