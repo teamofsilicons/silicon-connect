@@ -3,7 +3,7 @@
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 N=connect-pods-$$
 WORK=$(mktemp -d)
-POSTGRES=postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+POSTGRES=postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
 PYTHON=python:3.13-alpine@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e
 cleanup() {
   docker rm -fv $N-1 $N-2 $N-old $N-tool $N-world $N-db >/dev/null 2>&1
@@ -14,28 +14,29 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# IMAGE names an image that exists. Without it, this builds one; Docker keeps the libraries.
-if [ -z "${IMAGE:-}" ]; then
+# The first argument or IMAGE names a finished image. Without it, this builds one; Docker keeps the libraries.
+IMAGE=${1:-${IMAGE:-}}
+if [ -z "$IMAGE" ]; then
   IMAGE=connect-pods:work
   docker build --build-arg CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" --build-arg CONNECT_BUILD_REVISION="${CONNECT_BUILD_REVISION:-unknown}" -t $IMAGE . >"$WORK/build.log" 2>&1 ||
     { tail -50 "$WORK/build.log"; exit 1; }
 fi
 
 KEY=$(openssl rand -hex 32)
-DATABASE=postgresql://connect:made-up@db.connect.test:5432/connect
+DATABASE="postgresql://connect:made-up@db.connect.test:5432/connect?sslmode=verify-full&sslrootcert=/certificates/rds.pem"
 SETTINGS=(-e CONNECT_MASTER_KEY="$KEY" -e CONNECT_APP_SECRET=sa_app_connect_fixture_secret_not_real
   -e CONNECT_ACCOUNTS_WEBHOOK_SECRET=whsec_made_up_for_two_copies -e CONNECT_ALLOWED_UPSTREAM_ORIGINS=http://127.0.0.1:9002
   -e SILICON_CONNECT_BACKEND_URL=http://127.0.0.1:8080 -e SILICON_CONNECT_URL=http://127.0.0.1:4381
   -e SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9001 -e SILICON_TING_BACKEND_URL=http://127.0.0.1:9003)
 POD=(--network container:$N-world --read-only --cap-drop ALL --security-opt no-new-privileges)
-PG=(-e DATABASE_URL="$DATABASE" -e DATABASE_CA_FILE=/tls/ca.pem -v $N-tls:/tls:ro)
+PG=(-e DATABASE_URL="$DATABASE" -v $N-tls:/certificates:ro)
 
 # The database's own certificate authority, as at AWS RDS, and a user who is no superuser.
 certificates() {
-  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Made-up authority" -keyout ca.key -out ca.pem
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Made-up authority" -keyout ca.key -out rds.pem
   openssl req -newkey rsa:2048 -nodes -subj "/CN=db.connect.test" -keyout server.key -out server.csr
   printf 'subjectAltName=DNS:db.connect.test\n' >names
-  openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile names -out server.pem
+  openssl x509 -req -in server.csr -CA rds.pem -CAkey ca.key -CAcreateserial -days 2 -extfile names -out server.pem
 }
 start_around() {
   (mkdir "$WORK/tls" && cd "$WORK/tls" && certificates) >"$WORK/openssl.log" 2>&1 || { cat "$WORK/openssl.log"; return 1; }
@@ -46,18 +47,18 @@ start_around() {
   docker cp tests/e2e $N-world:/connect/tests/ >/dev/null 2>&1
   docker cp deploy/pods $N-world:/connect/deploy/ >/dev/null 2>&1
   docker exec -d $N-world sh -c 'python3 /connect/deploy/pods/world.py >/tmp/world.log 2>&1'
-  docker run -d --name $N-db --network $N --network-alias db.connect.test -v $N-tls:/tls:ro --tmpfs /var/lib/postgresql/data \
+  docker run -d --name $N-db --network $N --network-alias db.connect.test -v $N-tls:/tls:ro --tmpfs /var/lib/postgresql \
     -e POSTGRES_PASSWORD=made-up --entrypoint sh $POSTGRES -c 'install -o postgres -m 600 /tls/server.key /server.key &&
       exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tls/server.pem -c ssl_key_file=/server.key' >/dev/null
   until docker exec $N-db pg_isready -q -h 127.0.0.1; do sleep 0.3; done
   docker exec $N-db psql -q -U postgres -c "CREATE ROLE connect LOGIN PASSWORD 'made-up'" -c "CREATE DATABASE connect OWNER connect"
 }
 # One command of the image, in a container that can write nothing at all.
-tool() { docker run --rm --name $N-tool "${POD[@]}" --memory "${MEMORY:-256m}" "${SETTINGS[@]}" -v $N-data:/data "$@"; }
+tool() { docker run --rm --name $N-tool "${POD[@]}" --memory "${MEMORY:-256m}" --memory-swap "${MEMORY:-256m}" "${SETTINGS[@]}" -v $N-data:/data "$@"; }
 # copy NUMBER [more docker options]: a pod. Both share one network, so the second listens on 8081.
 copy() {
   local number=$1; shift
-  docker run -d --name $N-$number "${POD[@]}" --tmpfs /tmp --memory "${MEMORY:-256m}" "${SETTINGS[@]}" "${PG[@]}" \
+  docker run -d --name $N-$number "${POD[@]}" --tmpfs /tmp --memory "${MEMORY:-256m}" --memory-swap "${MEMORY:-256m}" "${SETTINGS[@]}" "${PG[@]}" \
     -e CONNECT_BIND=0.0.0.0:$((8079 + number)) "$@" $IMAGE serve >/dev/null
 }
 check() { docker exec $N-world python3 /connect/deploy/pods/check.py "$@"; }

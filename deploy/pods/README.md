@@ -22,13 +22,16 @@ described in [../server](../server/README.md).
 You need Docker and `openssl`.
 
 ```sh
-deploy/pods/two-copies.sh    # builds the image, moves made-up old data, then tests two copies
-deploy/pods/measure.sh       # what one copy needs with a quarter of a processor and 128 MB
+docker build -t connect:work .
+deploy/pods/test.sh connect:work         # everything: two-copies.sh, then every API call with tests/pods/api.sh
+deploy/pods/two-copies.sh connect:work   # moves made-up old data, then tests two copies
+deploy/pods/measure.sh connect:work      # what one copy needs with a quarter of a processor and 128 MB
+deploy/pods/large-move.sh connect:work   # how long a large database takes to move, and with how much memory
 ```
 
 `two-copies.sh` prints one line for each point, with pass or fail. People, Accounts, Ting and the MCP servers are made up
-([world.py](world.py)), and everything is removed at the end. With `IMAGE=name` both scripts test an image that exists.
-`.github/workflows/pod.yml` runs the same on every push to `next/pods`.
+([world.py](world.py)), and everything is removed at the end. `.github/workflows/pod.yml` runs `test.sh` on every push to
+`next/pods`.
 
 ## Moving the data
 
@@ -56,7 +59,7 @@ the key. Only when all of that is right does the copy stay; otherwise PostgreSQL
    renewal key stops working then: one call from a copy could sign a real person out. A server also sends waiting Tings
    and mails as soon as it starts. Without the key nobody can read the copy. Delete it when you are done.
 2. **The pods** practise with a `CONNECT_MASTER_KEY` of their own, an empty database, made-up data, stand-ins for the other
-   services, and no `POSTMARK_SERVER_TOKEN`.
+   services, and a `POSTMARK_SERVER_TOKEN` that is not real.
 
 ### The real move
 
@@ -72,7 +75,9 @@ forward if you can.
 
 ### On the old server
 
-As root in an SSM session. The program is the release that `.github/workflows/server.yml` publishes, or `/server` from the
+As root in an SSM session. First put Amazon's public list for RDS
+(`https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`) at `/certificates/rds.pem`, as in every pod. Then the
+same `DATABASE_URL` works here, ending in `?sslmode=verify-full&sslrootcert=/certificates/rds.pem`. The program is the release that `.github/workflows/server.yml` publishes, or `/server` from the
 image: that one starts on Amazon Linux 2023 too, which has the glibc 2.34 and OpenSSL 3 it needs.
 
 ```sh
@@ -80,15 +85,14 @@ read -rs DATABASE_URL && export DATABASE_URL      # typed or pasted, so it is in
 move() {
   systemd-run --quiet --wait --pipe --collect --uid silicon-connect --gid silicon-connect \
     -p EnvironmentFile=/etc/silicon-connect/secrets.env -p ProtectSystem=strict -p PrivateTmp=yes \
-    -E DATABASE_URL -E DATABASE_CA_FILE=/etc/pki/tls/certs/database.pem \
+    -E DATABASE_URL \
     /opt/silicon-connect/move/silicon-connect-server move-data --from /var/lib/silicon-connect "$@"
 }
 move --check
 move
 ```
 
-The values travel encrypted as they are stored, inside a TLS connection whose certificate is checked. `DATABASE_CA_FILE` is
-Amazon's public list for RDS (`https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem`).
+The values travel encrypted as they are stored, inside a TLS connection whose certificate is checked.
 
 ## Things that surprise people
 
@@ -100,6 +104,6 @@ Amazon's public list for RDS (`https://truststore.pki.rds.amazonaws.com/global/g
   belong to one connection.
 - **The pods call addresses that people enter.** Like today's server they must never reach the cloud's own address for
   credentials, `169.254.169.254`.
-- **RDS has a certificate authority of its own.** Without `DATABASE_CA_FILE` no copy starts.
+- **RDS has a certificate authority of its own.** Without `sslrootcert` in `DATABASE_URL` no copy starts.
 - A lost `CONNECT_MASTER_KEY` loses every saved sign-in. A wrong one stops the start, before anything is changed.
 - In `two-copies.sh` both copies share one network, so the second listens on 8081. In the cluster each has port 8080.

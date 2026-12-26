@@ -1,6 +1,6 @@
 #!/bin/bash
 # What one copy needs, with a quarter of a processor and 128 MB. Run it before and after a change to compare.
-#   deploy/pods/measure.sh      or, for an image that exists: IMAGE=name CPUS=0.25 MEMORY=128m deploy/pods/measure.sh
+#   deploy/pods/measure.sh      or, for a finished image: CPUS=0.25 MEMORY=128m deploy/pods/measure.sh IMAGE
 set -euo pipefail
 export MEMORY=${MEMORY:-128m}
 . "$(dirname "$0")/lib.sh"
