@@ -37,6 +37,18 @@ test("the catalog finds a service and leads to connecting it", async ({ page }) 
   await expect(page.getByRole("main").getByRole("link", { name: "Connect", exact: true })).toHaveAttribute("href", /^\/connections\/new\?entry=/);
 });
 
+test("the landing page leads to the privacy policy and the terms", async ({ page }) => {
+  for (const [name, title] of [["Privacy", "Privacy policy"], ["Terms", "Terms of service"]] as const) {
+    await page.goto("/");
+    await page.getByRole("contentinfo").getByRole("link", { name, exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+    // The contents on the left lead to sections that exist.
+    for (const link of await page.getByRole("navigation", { name: "On this page" }).getByRole("link").all()) await expect(page.locator((await link.getAttribute("href"))!)).toHaveCount(1);
+  }
+  await page.goto("/privacy");
+  await expect(page.getByText("including the Limited Use requirements")).toBeVisible();
+});
+
 test("the public files answer for crawlers and Silicons", async ({ request }) => {
   const robots = await request.get("/robots.txt");
   expect(robots.status()).toBe(200);
