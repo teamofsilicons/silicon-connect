@@ -53,11 +53,11 @@ start_around() {
   docker exec $N-db psql -q -U postgres -c "CREATE ROLE connect LOGIN PASSWORD 'made-up'" -c "CREATE DATABASE connect OWNER connect"
 }
 # One command of the image, in a container that can write nothing at all.
-tool() { docker run --rm --name $N-tool "${POD[@]}" --memory "${MEMORY:-256m}" "${SETTINGS[@]}" -v $N-data:/data "$@"; }
+tool() { docker run --rm --name $N-tool "${POD[@]}" --memory "${MEMORY:-256m}" --memory-swap "${MEMORY:-256m}" "${SETTINGS[@]}" -v $N-data:/data "$@"; }
 # copy NUMBER [more docker options]: a pod. Both share one network, so the second listens on 8081.
 copy() {
   local number=$1; shift
-  docker run -d --name $N-$number "${POD[@]}" --tmpfs /tmp --memory "${MEMORY:-256m}" "${SETTINGS[@]}" "${PG[@]}" \
+  docker run -d --name $N-$number "${POD[@]}" --tmpfs /tmp --memory "${MEMORY:-256m}" --memory-swap "${MEMORY:-256m}" "${SETTINGS[@]}" "${PG[@]}" \
     -e CONNECT_BIND=0.0.0.0:$((8079 + number)) "$@" $IMAGE serve >/dev/null
 }
 check() { docker exec $N-world python3 /connect/deploy/pods/check.py "$@"; }
