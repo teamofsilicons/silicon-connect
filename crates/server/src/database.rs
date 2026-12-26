@@ -281,10 +281,22 @@ pub fn postgres_client(url: &str) -> Result<postgres::Client> {
         .map_err(|e| failure(e, "connect", None).error)
 }
 
+/// A session keeps buffers as large as the largest request and answer it ever had. After
+/// one of this many bytes it is replaced, so that a few large results do not fill the memory.
+const LARGE: usize = 1024 * 1024;
 /// One session, with the statements it has prepared.
 struct Session {
     client: postgres::Client,
     prepared: HashMap<String, postgres::Statement>,
+    large: bool,
+}
+fn size(values: &[Value]) -> usize {
+    let bytes = |value: &Value| match value {
+        Value::Text(text) => text.len(),
+        Value::Blob(blob) => blob.len(),
+        _ => 0,
+    };
+    values.iter().map(bytes).sum()
 }
 struct Failure {
     error: rusqlite::Error,
@@ -300,6 +312,7 @@ impl Session {
         Ok(Self {
             client,
             prepared: HashMap::new(),
+            large: false,
         })
     }
 }
@@ -341,6 +354,14 @@ fn work(url: &str, requests: mpsc::Receiver<Request>) {
             }
         };
         let _ = reply.send(result);
+        let open = if any_session {
+            sql.starts_with("BEGIN")
+        } else {
+            !matches!(sql.as_str(), "COMMIT" | "ROLLBACK")
+        };
+        if !open && session.as_ref().is_some_and(|s| s.large) {
+            session = None;
+        }
     }
 }
 
@@ -639,6 +660,7 @@ impl Session {
             self.prepared.insert(sql.into(), statement);
         }
         let statement = &self.prepared[sql];
+        self.large |= size(values) > LARGE;
         let values: Vec<_> = values.iter().map(PgValue).collect();
         let params: Vec<&(dyn postgres::types::ToSql + Sync)> =
             values.iter().map(|v| v as _).collect();
@@ -659,6 +681,7 @@ impl Session {
             .iter()
             .map(|row| decode(row).map_err(|e| failure(e, "decode", Some(sql))))
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        self.large |= rows.iter().map(|row| size(&row.values)).sum::<usize>() > LARGE;
         Ok(Reply { rows, changed: 0 })
     }
 }

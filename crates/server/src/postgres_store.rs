@@ -347,6 +347,20 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+        // A session that carried something large is replaced, and the next statement goes on.
+        let one = Store::postgres(&url, &key, 1).unwrap();
+        let session = || -> i64 {
+            let db = one.db.lock().unwrap();
+            db.query_row("SELECT pg_backend_pid()", [], |r| r.get(0))
+                .unwrap()
+        };
+        let (before, large) = (session(), json!("x".repeat(3_000_000)));
+        assert_eq!(before, session());
+        one.put("call", "large", ENV, "alice", "alice", None, &large, None)
+            .unwrap();
+        assert_ne!(before, session());
+        assert_eq!(one.get("call", "large").unwrap(), Some(large));
+        drop(one);
         drop(store);
         let reopened = open(&key);
         assert_eq!(

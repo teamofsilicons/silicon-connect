@@ -3,10 +3,7 @@ use crate::{
     error::{Error, Result},
     public_ids::{Cursor, INITIAL_CURSOR},
 };
-use aes_gcm::{
-    Aes256Gcm, KeyInit, Nonce,
-    aead::{Aead, Payload},
-};
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::AeadInPlace};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
@@ -110,19 +107,12 @@ impl Store {
     }
     pub(crate) fn encrypt<T: Serialize>(&self, value: &T, aad: &str) -> Result<String> {
         let nonce: [u8; 12] = rand::random();
-        let plain = serde_json::to_vec(value)?;
-        let cipher = self
-            .cipher
-            .encrypt(
-                Nonce::from_slice(&nonce),
-                Payload {
-                    msg: &plain,
-                    aad: aad.as_bytes(),
-                },
-            )
+        // In place, here and below: a record can be large.
+        let mut packed = serde_json::to_vec(value)?;
+        self.cipher
+            .encrypt_in_place(Nonce::from_slice(&nonce), aad.as_bytes(), &mut packed)
             .map_err(|_| Error::internal())?;
-        let mut packed = nonce.to_vec();
-        packed.extend(cipher);
+        packed.splice(..0, nonce);
         Ok(STANDARD.encode(packed))
     }
     pub(crate) fn decrypt<T: DeserializeOwned>(&self, value: &str, aad: &str) -> Result<T> {
@@ -138,20 +128,15 @@ impl Store {
         value: &str,
         aad: &str,
     ) -> Result<T> {
-        let packed = STANDARD.decode(value).map_err(|_| Error::internal())?;
+        let mut packed = STANDARD.decode(value).map_err(|_| Error::internal())?;
         if packed.len() < 28 {
             return Err(Error::internal());
         }
-        let plain = cipher
-            .decrypt(
-                Nonce::from_slice(&packed[..12]),
-                Payload {
-                    msg: &packed[12..],
-                    aad: aad.as_bytes(),
-                },
-            )
+        let nonce: Vec<u8> = packed.drain(..12).collect();
+        cipher
+            .decrypt_in_place(Nonce::from_slice(&nonce), aad.as_bytes(), &mut packed)
             .map_err(|_| Error::internal())?;
-        Ok(serde_json::from_slice(&plain)?)
+        Ok(serde_json::from_slice(&packed)?)
     }
     /// Allocate and insert a public resource atomically. Rollback consumes no ID;
     /// committed IDs are never reused, including after deletion or environment cleanup.
