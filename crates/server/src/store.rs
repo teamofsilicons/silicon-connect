@@ -1,4 +1,4 @@
-use crate::database::Connection;
+use crate::database::{Connection, Pool, Transaction};
 use crate::{
     error::{Error, Result},
     public_ids::{Cursor, INITIAL_CURSOR},
@@ -10,7 +10,7 @@ use aes_gcm::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
-use std::{path::Path, sync::Mutex};
+use std::path::Path;
 
 /// The only environment new records use. Rows of removed testing environments keep
 /// their own value and are never read again (they are not deleted).
@@ -23,12 +23,11 @@ pub const KEY_CHECK: (&str, &str) = ("key_check", "connect.postgres.key-check.v1
 /// `org_id` and `owner_id` both hold the owner: an account's uuid, or an organization
 /// or team key. Names are unique per owner.
 pub struct Store {
-    pub(crate) db: Mutex<Connection>,
+    pub(crate) db: Pool,
     cipher: Aes256Gcm,
 }
 impl Store {
-    /// Checks the same connection that retains the writer lock. No reconnect or
-    /// replacement connection may turn a lost writer lease into apparent health.
+    /// Whether the database answers.
     pub fn health(&self) -> Result<()> {
         let db = self.db.lock().map_err(|_| Error::internal())?;
         let _: i64 = db.query_row("SELECT 1", [], |r| r.get(0))?;
@@ -78,6 +77,7 @@ impl Store {
                 created_at INTEGER NOT NULL,
                 PRIMARY KEY(silicon_uuid, account_uuid));",
         )?;
+        tx.execute_batch(crate::postgres_store::RUNNING)?;
         tx.execute(
             "INSERT OR IGNORE INTO public_id_allocator(singleton,cursor,seed) VALUES(1,?,?)",
             params![INITIAL_CURSOR, rand::random::<[u8; 32]>().as_slice()],
@@ -89,58 +89,21 @@ impl Store {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
         }
         Ok(Self {
-            db: Mutex::new(db),
+            db: Pool::new(vec![db]),
             cipher: Aes256Gcm::new(key.into()),
         })
     }
-    /// Connect to PostgreSQL. The database worker
-    /// retains a session advisory lock for this store's complete lifetime.
-    pub fn open_postgres(url: &str, key: &[u8; 32]) -> Result<Self> {
-        let mut db = Connection::postgres(url)?;
-        crate::postgres_store::initialize(&mut db)?;
-        let store = Self {
-            db: Mutex::new(db),
+    /// A store on PostgreSQL with at most `connections` connections. It connects when it
+    /// is first used; `postgres_store` checks and prepares the database.
+    pub fn postgres(url: &str, key: &[u8; 32], connections: usize) -> Result<Self> {
+        Ok(Self {
+            db: Pool::new(
+                (0..connections.max(1))
+                    .map(|_| Connection::postgres(url))
+                    .collect::<rusqlite::Result<_>>()?,
+            ),
             cipher: Aes256Gcm::new(key.into()),
-        };
-        {
-            let db = store.db.lock().map_err(|_| Error::internal())?;
-            let marker: Option<String> = db
-                .query_row(
-                    "SELECT value FROM metadata WHERE name='key_check'",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if let Some(marker) = marker {
-                let valid: bool = store.decrypt(&marker, KEY_CHECK.1)?;
-                if !valid {
-                    return Err(Error::internal());
-                }
-            }
-            // Validate every ciphertext before serving, including inactive/legacy
-            // records. A missing or wrong secret must never start a fresh store.
-            let mut rows =
-                db.prepare("SELECT kind,id,environment,org_id,owner_id,value FROM records")?;
-            for row in rows.query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?,
-                    r.get::<_, String>(5)?,
-                ))
-            })? {
-                let (kind, id, env, org, owner, value) = row?;
-                let _: serde_json::Value =
-                    store.decrypt(&value, &Self::aad(&kind, &id, &env, &org, &owner))?;
-            }
-            db.execute(
-                "INSERT OR IGNORE INTO metadata(name,value) VALUES('key_check',?)",
-                [store.encrypt(&true, KEY_CHECK.1)?],
-            )?;
-        }
-        Ok(store)
+        })
     }
     pub(crate) fn aad(kind: &str, id: &str, env: &str, org: &str, owner: &str) -> String {
         serde_json::json!([kind, id, env, org, owner]).to_string()
@@ -205,6 +168,21 @@ impl Store {
         replay_key: Option<&str>,
         make: impl FnOnce(String) -> T,
     ) -> Result<(T, bool)> {
+        self.create_public_and(kind, env, org, owner, name, replay_key, make, |_, _| Ok(()))
+    }
+    /// `create_public`, with more writes about a new record in the same transaction.
+    #[allow(clippy::too_many_arguments)] // As above.
+    pub(crate) fn create_public_and<T: Serialize + DeserializeOwned>(
+        &self,
+        kind: &str,
+        env: &str,
+        org: &str,
+        owner: &str,
+        name: Option<&str>,
+        replay_key: Option<&str>,
+        make: impl FnOnce(String) -> T,
+        and: impl FnOnce(&Transaction<'_>, &T) -> Result<()>,
+    ) -> Result<(T, bool)> {
         if !matches!(
             kind,
             "connection" | "host" | "call" | "report" | "directory" | "catalog"
@@ -263,6 +241,7 @@ impl Store {
             "UPDATE public_id_allocator SET cursor=? WHERE singleton=1",
             [cursor.encoded()],
         )?;
+        and(&tx, &value)?;
         tx.commit()?;
         Ok((value, true))
     }
@@ -307,7 +286,7 @@ impl Store {
     /// account epoch goes with it.
     fn delete_connection_records(
         &self,
-        tx: &crate::database::Transaction<'_>,
+        tx: &Transaction<'_>,
         connection_id: &str,
         kinds: &[&str],
     ) -> Result<()> {
@@ -399,6 +378,37 @@ impl Store {
             })
             .collect()
     }
+    /// Every record of `kind`, or of all kinds, newest first and only a few at a time in
+    /// memory. `f` answers whether to go on; it may use the store.
+    pub fn each<T: DeserializeOwned>(
+        &self,
+        kind: Option<&str>,
+        mut f: impl FnMut(T) -> Result<bool>,
+    ) -> Result<()> {
+        let mut before = i64::MAX;
+        loop {
+            let page: Vec<(i64, String, String)> = {
+                let db = self.db.lock()?;
+                let mut query = db.prepare("SELECT rowid,kind,id,environment,org_id,owner_id,value FROM records WHERE (CAST(? AS TEXT) IS NULL OR kind=?) AND rowid<? ORDER BY rowid DESC LIMIT 25")?;
+                query
+                    .query_map(params![kind, kind, before], |r| {
+                        let text = |i| r.get::<_, String>(i);
+                        let aad = Self::aad(&text(1)?, &text(2)?, &text(3)?, &text(4)?, &text(5)?);
+                        Ok((r.get(0)?, aad, text(6)?))
+                    })?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            for (rowid, aad, value) in page.iter() {
+                before = *rowid;
+                if !f(self.decrypt(value, aad)?)? {
+                    return Ok(());
+                }
+            }
+            if page.is_empty() {
+                return Ok(());
+            }
+        }
+    }
     /// Atomically change an existing encrypted record. The closure cannot access
     /// this store; use it to fence job completion, cancellation and progress.
     pub fn update<T: Serialize + DeserializeOwned>(
@@ -406,6 +416,16 @@ impl Store {
         kind: &str,
         id: &str,
         change: impl FnOnce(&mut T) -> bool,
+    ) -> Result<Option<T>> {
+        self.update_and(kind, id, change, |_, _| Ok(()))
+    }
+    /// `update`, with more writes about a changed record in the same transaction.
+    pub(crate) fn update_and<T: Serialize + DeserializeOwned>(
+        &self,
+        kind: &str,
+        id: &str,
+        change: impl FnOnce(&mut T) -> bool,
+        and: impl FnOnce(&Transaction<'_>, &T) -> Result<()>,
     ) -> Result<Option<T>> {
         let mut db = self.db.lock().map_err(|_| Error::internal())?;
         let tx = db.transaction()?;
@@ -427,6 +447,7 @@ impl Store {
                 "UPDATE records SET value=?,revision=revision+1 WHERE kind=? AND id=?",
                 params![encoded, kind, id],
             )?;
+            and(&tx, &value)?;
         }
         tx.commit()?;
         Ok(Some(value))
@@ -482,7 +503,7 @@ impl Store {
 
 /// Record writes inside one transaction (see `Store::transaction`).
 pub struct RawTx<'t, 'c> {
-    tx: &'t crate::database::Transaction<'c>,
+    tx: &'t Transaction<'c>,
     store: &'t Store,
 }
 impl RawTx<'_, '_> {

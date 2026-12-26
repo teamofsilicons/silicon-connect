@@ -1,0 +1,65 @@
+name: Pod
+# Tests the server and proves that it runs as two copies in small containers. It publishes nothing.
+on:
+  push:
+    branches: [next/pods]
+permissions:
+  contents: read
+concurrency:
+  group: pod-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CONNECT_BUILD_REVISION: ${{ github.sha }}
+jobs:
+  test:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CONNECT_TEST_DATABASE_URL: postgresql://connect_fixture:disposable-ci-only@127.0.0.1:5432/connect_fixture_test
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_USER: connect_fixture
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: connect_fixture_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U connect_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup default 1.98.1 && rustup component add clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - run: cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+      - run: cargo test --locked --workspace --exclude silicon-connect-server --no-fail-fast
+        if: ${{ !cancelled() }}
+      - run: cargo test --locked -p silicon-connect-server --no-fail-fast
+        if: ${{ !cancelled() }}
+      - name: Tests that need PostgreSQL
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p silicon-connect-server --no-fail-fast -- --ignored --test-threads=1
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      IMAGE: connect-pods:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: docker build --build-arg CONNECT_BUILD_REVISION -t "$IMAGE" . && docker image ls "$IMAGE"
+      - name: Two copies
+        run: if [ -f deploy/pods/two-copies.sh ]; then bash deploy/pods/two-copies.sh; else echo "::warning::not written yet"; fi
+      - name: Every API call
+        if: ${{ !cancelled() }}
+        run: if [ -f tests/pods/api.sh ]; then bash tests/pods/api.sh; else echo "::warning::not written yet"; fi

@@ -482,8 +482,7 @@ pub async fn request_release(
     Path(id): Path<String>,
     Json(input): Json<ReleaseInput>,
 ) -> Result<Json<Value>> {
-    let lock = app.lock(&format!("release:{id}"));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("release:{id}")).await?;
     let (entry, access) = resolve(&app, &a.account, &id, true).await?;
     let template = entry.template.as_ref().ok_or_else(|| {
         Error::bad("Add the MCP's URL or command first, so others can connect it from the catalog.")
@@ -564,8 +563,7 @@ pub async fn withdraw_release(
     Live(a): Live,
     Path(id): Path<String>,
 ) -> Result<Json<Value>> {
-    let lock = app.lock(&format!("release:{id}"));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("release:{id}")).await?;
     let (entry, access) = resolve(&app, &a.account, &id, true).await?;
     app.store.delete("release", &entry.id)?;
     Ok(Json(json!({"data": view(&app, entry, access)?})))
@@ -605,8 +603,7 @@ pub async fn review(
     Json(input): Json<ReviewInput>,
 ) -> Result<Json<Value>> {
     crate::services::admin(&app, &a)?;
-    let lock = app.lock(&format!("release:{id}"));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("release:{id}")).await?;
     let mut record = release(&app, &id)?.ok_or_else(Error::missing)?;
     if record.version != input.version || record.status == "rejected" {
         return Err(Error::new(
@@ -846,8 +843,7 @@ pub async fn create(
     a: Auth,
     Json(input): Json<DirectoryInput>,
 ) -> Result<Json<Value>> {
-    let lock = app.lock(&format!("directory-owner:{}", a.uuid()));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("directory-owner:{}", a.uuid())).await?;
     Ok(Json(
         json!({"data": create_entry(&app, &a.account, input)?}),
     ))
