@@ -910,10 +910,13 @@ pub fn validate(def: &Definition) -> Result<()> {
         ));
     }
     // An official address may carry an option (`?tools=all`); it is no secret of anybody.
-    let address = def.url.as_deref().map(without_options);
-    for address in address
+    if let Some(url) = def.url.as_deref() {
+        directory::url(&without_options(url).replace('*', "customer"))?;
+    }
+    for address in def
+        .source_url
+        .as_deref()
         .into_iter()
-        .chain(def.source_url.as_deref())
         .chain(def.setup.iter().map(|s| s.url.as_str()))
     {
         directory::url(address)?;
@@ -1685,6 +1688,7 @@ mod tests {
         assert_eq!(at(format!("{base}/platform/sobject-all")), None);
 
         let mut def = find(&f.app, "salesforce").unwrap().unwrap().def;
+        validate(&def).unwrap();
         for url in [
             "https://*/mcp",
             "https://a.example*/mcp",

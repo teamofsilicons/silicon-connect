@@ -205,7 +205,12 @@ pub async fn ask(app: &App, r: &CallRecord, a: &Auth, result: &Value) -> Result<
         )
     })?;
     let _guard = app.lock(&lock_name(&r.invocation.id)).await?;
-    let account = r.execution_account_uuid.as_ref().unwrap_or(&r.caller_uuid);
+    let account = r
+        .other
+        .get("work_group")
+        .and_then(Value::as_str)
+        .or_else(|| r.execution_account_uuid.as_deref())
+        .unwrap_or(&r.caller_uuid);
     let asked = if is_group(account) {
         requests::admins(app, a, account).await
     } else {
