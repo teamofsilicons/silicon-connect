@@ -424,17 +424,12 @@ pub fn account_status(
     }
     let key = credential_key(&c.id, &owner);
     let own_app = app.store.get::<Value>("own_app", &key)?.is_some();
-    // While a renewal runs, the saved sign-in looks like one that was refused. It can start
-    // or end during this read, so its lock is looked at before and after.
-    let lock = format!("credential:{key}");
-    let renewing = app.locked(&lock);
     let grant = app.store.get::<ProviderGrant>("credential", &key)?;
-    let renewing = renewing || app.locked(&lock);
     Ok(match grant {
         Some(g) => AccountStatus {
             connected: true,
             account: reference,
-            sign_in_again: !renewing && crate::oauth::stopped_working(&g).is_some(),
+            sign_in_again: crate::oauth::stopped_working(&g).is_some(),
             label: g.label,
             kind: g.kind,
             own_app,
@@ -1012,8 +1007,7 @@ pub async fn invite(
         created_by: Some(a.uuid().into()),
         other: Map::new(),
     };
-    let lock = app.lock(&format!("connection:{}", c.id));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("connection:{}", c.id)).await?;
     let existing = app
         .store
         .get::<GrantRecord>("grant", &grant_key(&c.id, &key))?;
@@ -1267,8 +1261,7 @@ pub async fn account_set(
     }
     let owner = execution_account(&c, a.uuid()).to_owned();
     let key = credential_key(&c.id, &owner);
-    let lock = app.lock(&format!("credential:{key}"));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("credential:{key}")).await?;
     let (c, _) = resolve(&app, &a.account, &c.id, c.auth_mode == "shared").await?;
     crate::oauth::bump_epoch(&app, &c, &owner)?;
     let g = ProviderGrant {
@@ -1315,8 +1308,7 @@ pub async fn account_remove(
     let subject = account_subject(&app, &a, &query).await?;
     let owner = execution_account(&c, &subject.uuid).to_owned();
     let key = credential_key(&c.id, &owner);
-    let lock = app.lock(&format!("credential:{key}"));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("credential:{key}")).await?;
     resolve(&app, &a.account, &c.id, false).await?;
     crate::oauth::bump_epoch(&app, &c, &owner)?;
     app.store.delete("credential", &key)?;

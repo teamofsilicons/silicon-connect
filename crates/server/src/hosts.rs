@@ -4,6 +4,7 @@
 use crate::{
     accounts::{self, AccountRow},
     auth::{self, Auth, Live},
+    calls,
     error::{Error, Result},
     execution::{self, CallRecord},
     state::{App, hash, now, secret},
@@ -183,9 +184,6 @@ pub async fn remove(
     Path(name): Path<String>,
 ) -> Result<Json<Value>> {
     let (h, _) = resolve(&app, &a.account, &name).await?;
-    let lock = app.lock(&format!("host:{}", h.host.id));
-    let _guard = lock.lock().await;
-    resolve(&app, &a.account, &h.host.id).await?;
     app.store.delete("host", &h.host.id)?;
     for c in app
         .store
@@ -258,21 +256,19 @@ fn available_slots(host: &HostRecord, calls: &[CallRecord]) -> usize {
 /// A terminal transition wins even if it raced an earlier authorization read.
 fn try_lease(app: &App, candidate: &CallRecord) -> Result<Option<CallRecord>> {
     let mut leased = false;
-    let result = app
-        .store
-        .update::<CallRecord>("call", &candidate.invocation.id, |current| {
-            if current.invocation.status != "queued"
-                || current.expires_at <= now()
-                || current.host_id != candidate.host_id
-                || current.caller_uuid != candidate.caller_uuid
-                || current.fingerprint != candidate.fingerprint
-            {
-                return false;
-            }
-            current.invocation.status = "running".into();
-            leased = true;
-            true
-        })?;
+    let result = calls::update(app, &candidate.invocation.id, |current| {
+        if current.invocation.status != "queued"
+            || current.expires_at <= now()
+            || current.host_id != candidate.host_id
+            || current.caller_uuid != candidate.caller_uuid
+            || current.fingerprint != candidate.fingerprint
+        {
+            return false;
+        }
+        current.invocation.status = "running".into();
+        leased = true;
+        true
+    })?;
     Ok(result.filter(|_| leased))
 }
 /// The job identity sent to the daemon.
@@ -307,9 +303,7 @@ pub async fn poll(
     {
         return Err(Error::bad("Host active job IDs are invalid."));
     }
-    let host_lock = app.lock(&format!("host:{id}"));
-    let guard = host_lock.lock().await;
-    let mut host = authenticate(&app, &headers, &id)?;
+    let host = authenticate(&app, &headers, &id)?;
     // A connector can only register its owner's explicitly configured connections.
     let mut registered = Vec::new();
     for cid in input.registered_connections {
@@ -324,40 +318,41 @@ pub async fn poll(
             registered.push(cid)
         }
     }
-    host.registered = registered;
-    host.capabilities = input.capabilities;
-    host.last_seen = now();
-    app.store.put(
-        "host",
-        &id,
-        ENV,
-        &host.host.owner_uuid,
-        &host.host.owner_uuid,
-        Some(&host.host.name),
-        &host,
-        None,
-    )?;
-    drop(guard);
+    // Only an existing host is changed: one deleted meanwhile stays deleted.
+    app.store
+        .update::<HostRecord>("host", &id, |h| {
+            h.registered = registered;
+            h.capabilities = input.capabilities;
+            h.last_seen = now();
+            true
+        })?
+        .ok_or_else(host_rejected)?;
+    if app.stopping.is_cancelled() {
+        // The next request may still land here. It must not turn into a busy loop.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let mut messages = app.copies.listen();
+    let topic = calls::host_topic(&id);
     loop {
-        let notified = app.jobs.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
         let current_host = authenticate(&app, &headers, &id)?;
         let active_ids = active_job_ids(&current_host);
         let mut jobs = Vec::new();
+        // Name only jobs the daemon still reports running; old cancellation history must
+        // not make every long poll return.
         let mut cancelled = Vec::new();
-        for r in app.store.list::<CallRecord>("call", None)? {
-            if r.host_id.as_deref() != Some(&id) {
-                continue;
+        for job in &active_ids {
+            if !calls::is_pending(&app, job)?
+                && let Some(r) = app.store.get::<CallRecord>("call", job)?
+                && r.host_id.as_deref() == Some(&id)
+                && !r.pending()
+            {
+                cancelled.push(job.clone());
             }
-            if !r.pending() {
-                // Acknowledge only jobs the daemon still reports running; old
-                // cancellation history must not make every long poll return.
-                if active_ids.contains(&r.invocation.id) {
-                    cancelled.push(r.invocation.id.clone());
-                }
-                continue;
+        }
+        for r in calls::pending(&app, Some(&id))? {
+            if app.stopping.is_cancelled() {
+                break;
             }
             if r.invocation.status == "running" && r.expires_at <= now() {
                 let mut error = Error::new(
@@ -374,8 +369,7 @@ pub async fn poll(
                         result: None,
                         error: Some(error.1),
                     },
-                )
-                .await?;
+                )?;
                 if active_ids.contains(&r.invocation.id) {
                     cancelled.push(r.invocation.id.clone());
                 }
@@ -400,8 +394,7 @@ pub async fn poll(
                             .1,
                         ),
                     },
-                )
-                .await?;
+                )?;
                 continue;
             }
             if !current_host
@@ -410,8 +403,7 @@ pub async fn poll(
             {
                 continue;
             }
-            let calls = app.store.list::<CallRecord>("call", None)?;
-            if available_slots(&current_host, &calls) == 0 {
+            if available_slots(&current_host, &calls::pending(&app, Some(&id))?) == 0 {
                 continue;
             }
             let (a, c) = match execution::revalidate(&app, &r).await {
@@ -424,14 +416,12 @@ pub async fn poll(
                             result: None,
                             error: Some(e.1),
                         },
-                    )
-                    .await?;
+                    )?;
                     continue;
                 }
             };
             // Concurrent pollers share the capacity check and lease boundary.
-            let lease_lock = app.lock(&format!("host-lease:{id}"));
-            let _lease_guard = lease_lock.lock().await;
+            let _lease_guard = app.lock(&format!("host-lease:{id}")).await?;
             // No await between the final local state checks and the durable lease.
             let fresh_host = authenticate(&app, &headers, &id)?;
             let Some(fresh_connection) = app
@@ -445,8 +435,7 @@ pub async fn poll(
             {
                 continue;
             }
-            let calls = app.store.list::<CallRecord>("call", None)?;
-            if available_slots(&fresh_host, &calls) == 0 {
+            if available_slots(&fresh_host, &calls::pending(&app, Some(&id))?) == 0 {
                 continue;
             }
             // Removing a grant cancels the pending call, so the lease below refuses it.
@@ -473,10 +462,19 @@ pub async fn poll(
             }
         }
         cancelled.truncate(2000);
-        if !jobs.is_empty() || !cancelled.is_empty() || tokio::time::Instant::now() >= deadline {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if !jobs.is_empty()
+            || !cancelled.is_empty()
+            || left.is_zero()
+            || app.stopping.is_cancelled()
+        {
             return Ok(Json(json!({"data":HostPollResult{jobs,cancelled}})));
         }
-        tokio::select! {_=&mut notified=>{},_=tokio::time::sleep_until(deadline)=>{}}
+        tokio::select! {
+            _ = app.copies.wait(&mut messages, &topic, left) => {}
+            // Empty, so that the daemon asks another copy.
+            _ = app.stopping.cancelled() => {}
+        }
     }
 }
 pub async fn complete(
@@ -518,7 +516,7 @@ pub async fn complete(
             }
         }
     }
-    execution::finish(&app, &job_id, result).await?;
+    execution::finish(&app, &job_id, result)?;
     Ok(Json(json!({"data":{"accepted":true}})))
 }
 #[derive(Deserialize)]
@@ -542,7 +540,7 @@ pub async fn progress(
     if r.host_id.as_deref() != Some(&host_id) {
         return Err(Error::denied());
     }
-    app.store.update::<CallRecord>("call", &job_id, |current| {
+    calls::update(&app, &job_id, |current| {
         if current.invocation.status != "running" {
             return false;
         }
@@ -670,7 +668,7 @@ mod tests {
         for terminal in ["cancelled", "completed"] {
             for index in 0..20 {
                 let record = call(&format!("{terminal}-{index}"), "queued");
-                execution::save(&f.app, &record).unwrap();
+                calls::save(&f.app, &record).unwrap();
                 let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
                 std::thread::scope(|scope| {
                     let other = f.app.clone();
@@ -704,7 +702,7 @@ mod tests {
     async fn cancelled_history_does_not_short_circuit_long_poll() {
         let f = fixture().await;
         stored(&f);
-        execution::save(&f.app, &call("old-cancelled", "cancelled")).unwrap();
+        calls::save(&f.app, &call("old-cancelled", "cancelled")).unwrap();
         let input = HostPoll {
             registered_connections: vec![],
             capabilities: BTreeMap::from([

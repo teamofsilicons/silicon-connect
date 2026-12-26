@@ -263,8 +263,7 @@ pub async fn create(
         });
     }
     let recipients = deciders(&app, &a, &c).await?;
-    let lock = app.lock(&format!("connection:{}", c.id));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("connection:{}", c.id)).await?;
     if let Some(open) = app
         .store
         .list::<RequestRecord>("request", None)?
@@ -406,8 +405,7 @@ async fn ask(
     if !input.permissions.is_empty() {
         permissions.retain(|p| input.permissions.contains(&p.id));
     }
-    let lock = app.lock(&format!("asks:{}", owner.uuid));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&format!("asks:{}", owner.uuid)).await?;
     // A service without permissions is asked for as a whole.
     let everything = permissions.is_empty();
     for c in services::connections_of(app, &owner.uuid, slug)? {
@@ -736,8 +734,7 @@ pub async fn decide(
     Json(input): Json<DecisionInput>,
 ) -> Result<Json<Value>> {
     let (r, _, _) = load(&app, &a.account, &id).await?;
-    let lock = app.lock(&lock_name(&r));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&lock_name(&r)).await?;
     let (mut r, c, manages) = load(&app, &a.account, &id).await?;
     if !manages {
         return Err(Error::new(
@@ -770,7 +767,7 @@ pub async fn decide(
         Some(c) => Some(c),
         None if approves => {
             let c = chosen(&app, &a.account, &r, input.connection.as_deref()).await?;
-            guard = Some(app.lock(&format!("connection:{}", c.id)).lock_owned().await);
+            guard = Some(app.lock(&format!("connection:{}", c.id)).await?);
             // It may have been deleted while we waited.
             let (c, access) = con::resolve(&app, &a.account, &c.id, true).await?;
             if !access.manages() {
@@ -889,8 +886,7 @@ pub async fn cancel(
     Path(id): Path<String>,
 ) -> Result<Json<Value>> {
     let (r, _, _) = load(&app, &a.account, &id).await?;
-    let lock = app.lock(&lock_name(&r));
-    let _guard = lock.lock().await;
+    let _guard = app.lock(&lock_name(&r)).await?;
     let (mut r, c, _) = load(&app, &a.account, &id).await?;
     if r.requester_uuid != a.uuid() {
         return Err(Error::new(

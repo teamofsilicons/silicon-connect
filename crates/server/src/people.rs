@@ -63,7 +63,7 @@ impl Person {
                         account["pfp_url"]
                             .as_str()
                             .filter(|s| !s.is_empty())
-                            .map(String::from)
+                            .map(silicon_connect_core::endpoints::photo)
                     }),
             },
             trust: Some(trust),
@@ -387,8 +387,9 @@ pub async fn save(State(app): State<App>, a: Auth, Json(input): Json<Save>) -> R
     if account.uuid == a.uuid() {
         return Err(Error::bad("Choose another account."));
     }
-    let lock = app.lock(&format!("contact:{}/{}", a.uuid(), account.uuid));
-    let _guard = lock.lock().await;
+    let _guard = app
+        .lock(&format!("contact:{}/{}", a.uuid(), account.uuid))
+        .await?;
     let mut body = json!({"id":account.uuid,"name":input.name.trim(),"trust":input.trust});
     match read(&app, &token, &["contacts", &account.uuid], &[]).await {
         Ok(old) => {

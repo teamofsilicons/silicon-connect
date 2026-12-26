@@ -1,18 +1,15 @@
 use crate::{
     accounts::Accounts,
+    copies::{Copies, Guard},
     error::{Error, Result},
+    postgres_store,
     store::Store,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use silicon_connect_core::endpoints;
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-    sync::{Arc, Mutex, Weak},
-};
-use tokio::sync::{Mutex as AsyncMutex, Notify};
-use tokio_util::sync::CancellationToken;
+use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 pub fn now() -> i64 {
     std::time::SystemTime::now()
@@ -38,7 +35,14 @@ pub fn id() -> String {
 #[derive(Clone)]
 pub struct Config {
     pub database_url: Option<String>,
+    /// How many connections to PostgreSQL this copy opens at most, one of them for locks
+    /// and messages.
+    pub database_connections: usize,
     pub master_key: Option<[u8; 32]>,
+    /// Threads that work on requests. Waiting for the database does not keep one busy.
+    pub threads: usize,
+    /// How long a copy that has to stop lets running requests finish.
+    pub stop: Duration,
     pub bind: String,
     pub app_id: String,
     pub app_secret: String,
@@ -73,7 +77,10 @@ impl std::fmt::Debug for Config {
         let redacted = |set: bool| if set { "<redacted>" } else { "<not set>" };
         f.debug_struct("Config")
             .field("database_url", &redacted(self.database_url.is_some()))
+            .field("database_connections", &self.database_connections)
             .field("master_key", &redacted(self.master_key.is_some()))
+            .field("threads", &self.threads)
+            .field("stop", &self.stop)
             .field("bind", &self.bind)
             .field("app_id", &self.app_id)
             .field("app_secret", &redacted(!self.app_secret.is_empty()))
@@ -147,6 +154,19 @@ impl Config {
                     })
             })
             .transpose()?;
+        let database_url = var("DATABASE_URL");
+        if database_url.is_some() && master_key.is_none() {
+            return Err("CONNECT_MASTER_KEY is required with DATABASE_URL: the key that encrypts the database, 64 hexadecimal characters.".into());
+        }
+        let number = |name: &str, default: u64, least: u64| match var(name) {
+            None => Ok(default),
+            Some(value) => value
+                .trim()
+                .parse()
+                .ok()
+                .filter(|number| *number >= least)
+                .ok_or_else(|| format!("{name} must be a number, at least {least}.")),
+        };
         let accounts_backend_url = address(
             "SILICON_ACCOUNTS_BACKEND_URL",
             endpoints::ACCOUNTS_BACKEND,
@@ -198,8 +218,11 @@ impl Config {
         }
         Ok((
             Self {
-                database_url: var("DATABASE_URL"),
+                database_url,
+                database_connections: number("CONNECT_DATABASE_CONNECTIONS", 5, 2)? as usize,
                 master_key,
+                threads: number("CONNECT_THREADS", 2, 1)? as usize,
+                stop: Duration::from_secs(number("CONNECT_STOP_SECONDS", 590, 1)?),
                 bind: env("CONNECT_BIND", "127.0.0.1:4380"),
                 app_id,
                 app_secret,
@@ -257,7 +280,10 @@ impl Config {
     pub fn local(data_dir: impl Into<PathBuf>, accounts_url: &str) -> Self {
         Self {
             database_url: None,
+            database_connections: 5,
             master_key: None,
+            threads: 2,
+            stop: Duration::from_secs(5),
             bind: "127.0.0.1:0".into(),
             app_id: "silicon-connect".into(),
             app_secret: "fixture-app-secret".into(),
@@ -287,45 +313,57 @@ pub struct App {
     pub store: Arc<Store>,
     pub accounts: Arc<Accounts>,
     pub http: reqwest::Client,
-    pub work_sessions: Arc<crate::organizations::Sessions>,
-    pub locks: Arc<Mutex<HashMap<String, Weak<AsyncMutex<()>>>>>,
-    pub active: Arc<Mutex<HashMap<String, CancellationToken>>>,
-    pub jobs: Arc<Notify>,
-    pub tickets: Arc<Mutex<HashMap<String, crate::assets::Ticket>>>,
+    pub copies: Arc<Copies>,
+    /// Work that must end properly even when nobody waits for it any more: running calls
+    /// and renewals of a sign-in. The program stops after them.
+    pub tasks: TaskTracker,
+    /// Set when this copy has to stop.
+    pub stopping: CancellationToken,
+}
+/// The key on disk, made at the first start. Only without PostgreSQL.
+fn key_file(config: &Config) -> Result<[u8; 32]> {
+    let path = config.data_dir.join("master.key");
+    if path.exists() {
+        return std::fs::read(&path)?
+            .try_into()
+            .map_err(|_| Error::internal());
+    }
+    let key = rand::random::<[u8; 32]>();
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    use std::io::Write;
+    opts.open(&path)?.write_all(&key)?;
+    Ok(key)
+}
+fn sqlite(config: &Config) -> Result<Store> {
+    std::fs::create_dir_all(&config.data_dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&config.data_dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let key = match config.master_key {
+        Some(key) => key,
+        None => key_file(config)?,
+    };
+    Store::open(&config.data_dir.join("connect.sqlite"), &key)
 }
 impl App {
     pub fn new(config: Config) -> Result<Self> {
-        std::fs::create_dir_all(&config.data_dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&config.data_dir, std::fs::Permissions::from_mode(0o700))?;
-        }
-        let key_path = config.data_dir.join("master.key");
-        let key = if let Some(key) = config.master_key {
-            key
-        } else if key_path.exists() {
-            std::fs::read(&key_path)?
-                .try_into()
-                .map_err(|_| Error::internal())?
-        } else {
-            let key = rand::random::<[u8; 32]>();
-            let mut opts = std::fs::OpenOptions::new();
-            opts.create_new(true).write(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600);
+        let store = match &config.database_url {
+            None => sqlite(&config)?,
+            Some(url) => {
+                let key = config.master_key.ok_or_else(Error::internal)?;
+                Store::postgres(url, &key, config.database_connections - 1)?
             }
-            use std::io::Write;
-            opts.open(&key_path)?.write_all(&key)?;
-            key
         };
-        let store = if let Some(database_url) = &config.database_url {
-            Store::open_postgres(database_url, &key)?
-        } else {
-            Store::open(&config.data_dir.join("connect.sqlite"), &key)?
-        };
+        let store = Arc::new(store);
+        let copies = Arc::new(Copies::new(config.database_url.as_deref())?);
         let client = silicon_accounts_client::AccountsClient::builder()
             .base_url(&config.accounts_backend_url)
             .user_agent(format!(
@@ -349,45 +387,43 @@ impl App {
             &config.app_id,
             &config.app_secret,
             config.accounts_issuer.clone(),
+            store.clone(),
+            copies.clone(),
         );
         Ok(Self {
             config: Arc::new(config),
-            store: Arc::new(store),
+            store,
             accounts: Arc::new(accounts),
-            work_sessions: Default::default(),
+            copies,
+            tasks: TaskTracker::new(),
+            stopping: CancellationToken::new(),
             http: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(std::time::Duration::from_secs(12))
                 .build()
                 .map_err(|_| Error::internal())?,
-            locks: Arc::new(Mutex::new(HashMap::new())),
-            active: Arc::new(Mutex::new(HashMap::new())),
-            jobs: Arc::new(Notify::new()),
-            tickets: Arc::new(Mutex::new(HashMap::new())),
         })
     }
-    pub fn lock(&self, key: &str) -> Arc<AsyncMutex<()>> {
-        let mut locks = self.locks.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(lock) = locks.get(key).and_then(Weak::upgrade) {
-            return lock;
+    /// Prepare the PostgreSQL database for this version. `serve` starts only after this.
+    pub fn migrate(config: Config) -> Result<()> {
+        let app = Self::new(config)?;
+        postgres_store::prepare(&app.store)?;
+        crate::directory::seed(&app)?;
+        if !postgres_store::served(&app.store)? {
+            crate::calls::find_pending(&app)?;
         }
-        if locks.len() > 1024 {
-            locks.retain(|_, lock| lock.strong_count() > 0);
-        }
-        let lock = Arc::new(AsyncMutex::new(()));
-        locks.insert(key.into(), Arc::downgrade(&lock));
-        lock
+        postgres_store::prepared(&app.store)
     }
-    /// Whether somebody holds this lock or waits for it. It never waits itself.
-    pub fn locked(&self, key: &str) -> bool {
-        let locks = self.locks.lock().unwrap_or_else(|e| e.into_inner());
-        locks.get(key).is_some_and(|lock| lock.strong_count() > 0)
+    /// Wait until nobody else, in any copy, holds the lock `key`, and hold it.
+    pub async fn lock(&self, key: &str) -> Result<Guard> {
+        self.copies.lock(key).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     #[test]
     fn debug_output_never_contains_the_secrets() {
