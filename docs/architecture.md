@@ -121,8 +121,8 @@ MCP already returned.
 ## Storage
 
 In production the service is one process on [its own server](../deploy/server/README.md) with one SQLite file, copied to
-S3 every hour. Run one process only, because part of the coordination is in memory. Calls with an unknown outcome are
-never repeated after a restart. With `DATABASE_URL` it uses PostgreSQL instead, where an advisory lock allows one writer.
+S3 every hour. A SQLite file has one process only. With `DATABASE_URL` the service uses PostgreSQL instead, keeps nothing
+on disk, and [runs as any number of copies](#several-copies).
 
 Records are encrypted with AES-256-GCM, bound to their id and owner. The database is useless without its master key: back
 up both together, and never use one key for two deployments. On disk the data directory is 0700 and its files 0600.
@@ -130,6 +130,37 @@ up both together, and never use one key for two deployments. On disk the data di
 Public IDs are allocated in the same transaction as the record they name. They walk through every three-character
 combination of letters and digits (62³ = 238,328) in a shuffled order, then four characters, and so on. A deleted ID is
 not used again.
+
+## Several copies
+
+With PostgreSQL, any copy can take any request. Nothing that matters is in one copy's memory:
+
+- **Writing.** Every transaction that writes first takes one lock in the database. So writes run one after the other, as
+  they do with SQLite, and what a transaction read is still true when it writes.
+- **Locks.** Work that takes longer than a transaction, such as answering a permission request, holds a named lock. All
+  locks of a copy are on one connection. If that connection is lost, PostgreSQL gives the locks away while their holders
+  go on. What must never happen twice is therefore also decided by one write: renewing a sign-in, handing out a job,
+  sending a Ting or a mail.
+- **Messages.** A copy tells the others which call or host changed, never what is in it (`NOTIFY`). Messages can get
+  lost, so everybody who waits also looks for themselves every five seconds.
+- **Calls.** `pending_calls` names every call that is not over and the copy that took it. A copy renews its entries every
+  ten seconds. When it has not done so for forty seconds, another copy ends its calls: outcome unknown, never repeated.
+- **Renewing a sign-in.** A refresh token works once. The copy that renews marks the record first; the others wait for
+  what it saves. The renewal is a task of its own, so it ends properly even when the call that needed it does not. If a
+  copy dies in the middle, the account has to sign in again.
+- **Short-lived values.** Download links, access tokens that running work needs, and counters of limits are in tables that
+  are swept every minute. Tokens there are encrypted and bound to their name and end.
+- **Timed work.** Tings, mails, and refreshing accounts: each piece is claimed by one write before it is done. If its copy
+  dies, it is due again after a minute.
+
+`silicon-connect-server migrate` prepares the database: tables, the check of the master key, the catalog. It can run any
+number of times, also while copies run. `serve` changes no tables. It refuses to start when `migrate` has not run for its
+version, or when the key is wrong.
+
+**Stopping.** After `SIGTERM`, `/readyz` answers 503, computers that wait for work get an empty answer, and no new timed
+work begins. Requests and calls that run may finish, and the program ends as soon as the last one has. A call can take ten
+minutes. What still runs shortly before `CONNECT_STOP_SECONDS` is over is recorded with an unknown outcome, and its caller
+hears that. Give the program a little longer than that before it is killed.
 
 ## Network edge
 
@@ -148,4 +179,4 @@ and save the new pair before using it.
 ## Limits
 
 Interactive MCP features such as elicitation and sampling answer with an explicit error. Proofs made for other apps are
-not accepted. The service runs as one instance.
+not accepted.

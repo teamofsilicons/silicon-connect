@@ -346,6 +346,11 @@ def service_env(cfg, secret):
     )
     if cfg.get("database_url"):
         env["DATABASE_URL"] = cfg["database_url"]
+        key = cfg["data"] / "test-master-key"
+        if not key.exists():
+            key.touch(mode=0o600)
+            key.write_text(os.urandom(32).hex())
+        env["CONNECT_MASTER_KEY"] = key.read_text()
     return env
 
 
@@ -368,7 +373,10 @@ def start_service(cfg, secret):
                       "or set CONNECT_SERVER_BIN.")
     cfg["data"].mkdir(parents=True, exist_ok=True)
     cfg["data"].chmod(0o700)
-    return spawn(cfg, "service", [str(cfg["server_bin"])], service_env(cfg, secret), cfg["service_port"], "/health"), True
+    server_env = service_env(cfg, secret)
+    if cfg.get("database_url"):
+        subprocess.run([str(cfg["server_bin"]), "migrate"], env=server_env, check=True, stdout=sys.stderr)
+    return spawn(cfg, "service", [str(cfg["server_bin"])], server_env, cfg["service_port"], "/health"), True
 
 
 def build():

@@ -416,7 +416,7 @@ mod tests {
             fingerprint: id.into(),
             ..Default::default()
         };
-        execution::save(app, &record).unwrap();
+        crate::calls::save(app, &record).unwrap();
     }
     #[tokio::test]
     async fn downloads_recheck_the_callers_access_grants_and_tool_policy() {

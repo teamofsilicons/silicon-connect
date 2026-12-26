@@ -35,29 +35,9 @@ launchers discard inherited production `DATABASE_URL`, mail
 credentials and master keys; only this explicitly selected test database is
 forwarded.
 
-A separate service test checks durable records, replay, the single-writer lock and
-transaction rollback against PostgreSQL:
-
-```sh
-cargo test -p silicon-connect-server postgres_runtime_contract -- --ignored
-```
-
-It uses the same `CONNECT_TEST_DATABASE_URL` and clears only its private `connect`
-schema in that disposable `_test` database. Give it a database of its own, not the
+How several copies work together on PostgreSQL, also when they lose their connections, is covered by
+[the service's own tests](../../crates/server/README.md#run-and-test). Give those a database of their own, not the
 journey's.
-
-The real-process recovery proof uses another fresh disposable `_test` database:
-
-```sh
-python3 tests/e2e/postgres_recovery.py --run-dir NEW_DIR
-```
-
-It creates a connection and completed result through the actual CLI, starts a
-provider call, terminates only the writer session identified by Silicon Connect's advisory
-lock in that test database, and requires a bounded nonzero backend exit. After a
-restart, it verifies retained IDs/results and an unknown pending outcome whose
-original idempotency key never dispatches again. It starts and stops its own
-Accounts/provider/service fixtures and writes the evidence to `result.json`.
 
 Identities: a Carbon `c:owner`, the Silicon `si:researcher` in its care, and two unrelated Carbons `c:stranger` and
 `c:outsider`. Silicons sign in with a short-lived token (`silicon-connect login --slt-stdin`), Carbons through the device flow,
