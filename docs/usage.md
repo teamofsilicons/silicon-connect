@@ -103,6 +103,26 @@ silicon-connect tool call docs search_cloudflare_documentation --input @query.js
 `--input` takes JSON, `@file` or `-` for standard input. A tool's own failure keeps its result and exits 1. `resource`,
 `prompt` and `completion` work the same way when the MCP offers them.
 
+## When a service wants a confirmation
+
+Some services ask a person before they run a tool. Google does so before mail goes to somebody else, or a message goes to
+the trash. The call then answers `confirmation_required` with a link, and nothing has happened yet.
+
+The Carbon whose account is used opens the link, or **Requests** on the website, and picks one of the service's answers.
+For a Silicon's own account that is its custodian. A Silicon cannot answer, not even for itself. No command can answer
+either, also not with the Carbon's own sign-in. After a yes the call goes on by itself; do not send it again. See how it ended:
+
+```sh
+silicon-connect activity show <call-id>
+```
+
+A question closes after 24 hours without an answer; for a connection of a team or organization after 30 minutes at most.
+
+**Always allow** stops these questions for one tool, where the service offers it. Google remembers it for up to 90 days,
+and it may cover every Silicon that uses that Google account. What you allow in Silicon Connect still applies. Take it back in
+[Google Workspace Studio settings](https://studio.workspace.google.com/settings), under Permissions, in the Non-Google
+tab. Google never offers it for the trash.
+
 ## Ask for permission
 
 A Silicon can ask everybody it works for, not only its custodian. Check what they have, then ask for what the work needs:

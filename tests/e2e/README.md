@@ -62,7 +62,8 @@ Accounts/provider/service fixtures and writes the evidence to `result.json`.
 Identities: a Carbon `c:owner`, the Silicon `si:researcher` in its care, and two unrelated Carbons `c:stranger` and
 `c:outsider`. Silicons sign in with a short-lived token (`silicon-connect login --slt-stdin`), Carbons through the device flow,
 approved at the fake. Coverage: the bundled catalog and personal entries shared by id; invite-only and circle
-visibility; sharing by id; a permission request with one tool approved and one rejected; pagination and schemas; inline, file and stdin inputs; mixed media, assets, one-time
+visibility; sharing by id; a permission request with one tool approved and one rejected; a provider that asks for a confirmation,
+answered once, with "always" and with no, and never by the custodian's command-line sign-in; pagination and schemas; inline, file and stdin inputs; mixed media, assets, one-time
 download links and no-clobber files; current-policy result reads and cancellation redaction; per-account tool
 policies; shared and personal provider accounts, the custodian inspecting and disconnecting its Silicon's; provider
 OAuth with PKCE and short-lived refresh rotation; connection deletion cleanup; local HTTP and stdio MCPs through a host

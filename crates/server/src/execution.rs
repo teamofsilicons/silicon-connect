@@ -1,6 +1,7 @@
 use crate::{
     accounts::{self, AccountRow},
     auth::{self, Auth, Live},
+    confirmations,
     connections::{self as con, ConnectionRecord},
     error::{Error, Result},
     state::{App, hash, id, now},
@@ -62,7 +63,7 @@ pub struct CallRecord {
 }
 impl CallRecord {
     pub fn pending(&self) -> bool {
-        matches!(self.invocation.status.as_str(), "queued" | "running")
+        matches!(self.invocation.status.as_str(), "queued" | "running") || self.awaits_answer()
     }
     /// There was a result, and it was erased (a failed call has only its error).
     pub fn result_expired(&self) -> bool {
@@ -286,7 +287,12 @@ fn result_response(r: &CallRecord) -> Result<Json<Value>> {
         ),
     ))
 }
-async fn remote(app: &App, r: &CallRecord, cancellation: CancellationToken) -> Result<Value> {
+async fn remote(
+    app: &App,
+    r: &CallRecord,
+    cancellation: CancellationToken,
+    answer: Map<String, Value>,
+) -> Result<Value> {
     let (a, c) = revalidate(app, r).await?;
     let url = c.url.clone().ok_or_else(Error::internal)?;
     let policy = network_policy(app, &url).await?;
@@ -345,6 +351,7 @@ async fn remote(app: &App, r: &CallRecord, cancellation: CancellationToken) -> R
             let schemas = session.tool_schemas(target, &options).await?;
             options.input_schema = Some(schemas.input_schema);
             options.output_schema = schemas.output_schema;
+            options.confirmation = Some(answer);
         }
         // Discovery may take time; re-check policy immediately before actual dispatch.
         let (current_actor, current_connection) = revalidate(app, r).await?;
@@ -503,6 +510,9 @@ pub async fn execute(
         ));
     }
     let fingerprint = hash(&json!([c.id, input.method, params]).to_string());
+    if let Some(waiting) = confirmations::already_asked(&app, a.uuid(), &fingerprint)? {
+        return Err(waiting);
+    }
     let replay_key = if let Some(k) = input.idempotency_key {
         if k.is_empty() || k.len() > 255 {
             return Err(Error::bad("Idempotency key must contain 1–255 characters."));
@@ -591,50 +601,7 @@ pub async fn execute(
     let call_id = r.invocation.id.clone();
     drop(guard);
     if c.host_id.is_none() {
-        let cancel = CancellationToken::new();
-        app.active
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(call_id.clone(), cancel.clone());
-        let task_app = app.clone();
-        let task = r.clone();
-        tokio::spawn(async move {
-            let output = tokio::time::timeout(
-                Duration::from_millis(task.timeout_ms),
-                remote(&task_app, &task, cancel.clone()),
-            )
-            .await;
-            let output = match output {
-                Ok(output) => output,
-                Err(_) => {
-                    cancel.cancel();
-                    let mut error = Error::new(
-                        504,
-                        "timeout",
-                        "The MCP request timed out; its outcome may be unknown.",
-                        "Inspect the provider before repeating an action.",
-                    );
-                    error.1.outcome_unknown = true;
-                    Err(error)
-                }
-            };
-            let result = match output {
-                Ok(v) => HostJobResult {
-                    result: Some(v),
-                    error: None,
-                },
-                Err(e) => HostJobResult {
-                    result: None,
-                    error: Some(e.1),
-                },
-            };
-            let _ = finish(&task_app, &task.invocation.id, result).await;
-            task_app
-                .active
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&task.invocation.id);
-        });
+        start(&app, r.clone(), a.clone(), Map::new());
     }
     app.jobs.notify_waiters();
     loop {
@@ -642,6 +609,9 @@ pub async fn execute(
             .store
             .get::<CallRecord>("call", &call_id)?
             .ok_or_else(Error::missing)?;
+        if current.awaits_answer() {
+            return Err(confirmations::required(&app, &current));
+        }
         if !current.pending() {
             revalidate(&app, &current).await?;
             return result_response(&current);
@@ -673,6 +643,58 @@ pub async fn execute(
         }
         tokio::select! {_=app.jobs.notified()=>{},_=tokio::time::sleep(Duration::from_millis(150))=>{}}
     }
+}
+/// Run a cloud call in the background. `answer` continues one that waited for a
+/// confirmation; `a` is whoever sends it this time.
+pub fn start(app: &App, task: CallRecord, a: Auth, answer: Map<String, Value>) {
+    let cancel = CancellationToken::new();
+    app.active
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(task.invocation.id.clone(), cancel.clone());
+    let app = app.clone();
+    tokio::spawn(async move {
+        let output = tokio::time::timeout(
+            Duration::from_millis(task.timeout_ms),
+            remote(&app, &task, cancel.clone(), answer),
+        )
+        .await;
+        let output = match output {
+            Ok(Ok(v)) if confirmations::asks(&v) => {
+                confirmations::ask(&app, &task, &a, &v).await.map(|()| None)
+            }
+            Ok(output) => output.map(Some),
+            Err(_) => {
+                cancel.cancel();
+                let mut error = Error::new(
+                    504,
+                    "timeout",
+                    "The MCP request timed out; its outcome may be unknown.",
+                    "Inspect the provider before repeating an action.",
+                );
+                error.1.outcome_unknown = true;
+                Err(error)
+            }
+        };
+        let result = match output {
+            Ok(None) => None,
+            Ok(result) => Some(HostJobResult {
+                result,
+                error: None,
+            }),
+            Err(e) => Some(HostJobResult {
+                result: None,
+                error: Some(e.1),
+            }),
+        };
+        if let Some(result) = result {
+            let _ = finish(&app, &task.invocation.id, result).await;
+        }
+        app.active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&task.invocation.id);
+    });
 }
 pub async fn finish(app: &App, id: &str, result: HostJobResult) -> Result<()> {
     let lock = app.lock(&format!("call:{id}"));
@@ -852,6 +874,11 @@ pub async fn cancel(
 }
 pub fn recover(app: &App) -> Result<()> {
     for mut r in app.store.list::<CallRecord>("call", None)? {
+        // A call that waits for a confirmation goes on waiting, unless it needs a sign-in
+        // that was only in memory.
+        if r.awaits_answer() && !r.other.contains_key("work_session") {
+            continue;
+        }
         if r.pending() {
             let unknown = r.invocation.status == "running";
             r.invocation.status = if unknown { "unknown" } else { "failed" }.into();

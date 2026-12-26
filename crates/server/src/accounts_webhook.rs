@@ -234,6 +234,7 @@ pub fn delete_account_data(app: &App, uuid: &str) -> Result<()> {
             "credential",
             "account_epoch",
             "call",
+            "confirmation",
             "contacts_connection",
             "ting_subscription",
             "ting_event",

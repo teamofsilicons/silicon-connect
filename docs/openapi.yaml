@@ -33,6 +33,7 @@ tags:
   - name: allow
   - name: provider-accounts
   - name: execution
+  - name: confirmations
   - name: hosts
   - name: operations
   - name: webhooks
@@ -514,13 +515,44 @@ components:
         execution_account: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
         method: {type: string}
         tool_name: {type: [string, 'null']}
-        status: {type: string, enum: [queued, running, completed, tool_error, failed, cancelled, unknown]}
+        status: {type: string, enum: [queued, running, awaiting_confirmation, completed, tool_error, failed, cancelled, unknown]}
         created_at: {type: integer}
         completed_at: {type: [integer, 'null']}
         result: {}
         result_expired: {type: boolean, description: 'The call finished with a result that was since erased: after 30 days, or with its connection or provider account.'}
         error: {oneOf: [{$ref: '#/components/schemas/ApiError'}, {type: 'null'}]}
         progress: {description: 'Latest provider progress (GET /calls/{call} only).'}
+    Confirmation:
+      type: object
+      description: A question the provider asks before it runs a tool. Its text, choices and arguments are empty once it is closed.
+      properties:
+        id: {type: string, description: The ID of the call that waits.}
+        url: {type: string, format: uri, description: The page to answer it on.}
+        open: {type: boolean}
+        status: {type: string, description: The call's status.}
+        error: {oneOf: [{$ref: '#/components/schemas/ApiError'}, {type: 'null'}]}
+        connection_id: {type: string}
+        connection_name: {type: string}
+        service: {type: [string, 'null']}
+        google: {type: boolean, description: The provider is Google.}
+        tool: {type: [string, 'null']}
+        caller: {$ref: '#/components/schemas/AccountRef'}
+        account: {$ref: '#/components/schemas/AccountRef', description: Whose provider account the call uses.}
+        arguments: {description: What the call sends.}
+        title: {type: string}
+        message: {type: string, description: The provider's text; it may contain Markdown.}
+        choices:
+          type: array
+          items:
+            type: object
+            properties:
+              value: {type: string}
+              label: {type: string}
+              effect: {type: string, enum: ['no', once, always], description: The provider remembers `always` and asks no more.}
+        answer: {type: [string, 'null'], description: The label of the choice.}
+        answered_by: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+        created_at: {type: integer}
+        expires_at: {type: integer}
     ResultAsset:
       type: object
       properties:
@@ -969,6 +1001,30 @@ paths:
       parameters: [{$ref: '#/components/parameters/Call'}]
       responses:
         '200': {description: Cancelled invocation, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Invocation'}}}}}}
+  /api/v1/confirmations:
+    get:
+      tags: [confirmations]
+      description: Open questions the caller can answer, oldest first. Carbons only.
+      responses:
+        '200': {description: Questions, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Confirmation'}}}}}}}
+  /api/v1/confirmations/{call}:
+    parameters: [{$ref: '#/components/parameters/Call'}]
+    get:
+      tags: [confirmations]
+      responses:
+        '200': {description: The question, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Confirmation'}}}}}}
+        '403': {description: '`carbon_required`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+    post:
+      tags: [confirmations]
+      description: Answer it. Only the website can; it signs its requests. A yes sends the waiting call once more; a no sends nothing.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, required: [choice], properties: {choice: {type: string, description: The `value` of one of its choices.}}}}}}
+      responses:
+        '200': {description: The answered question, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Confirmation'}}}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {description: '`carbon_required`, `website_required`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {description: '`confirmation_closed`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
   /api/v1/calls/{call}/assets:
     get:
       tags: [execution]

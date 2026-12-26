@@ -340,6 +340,9 @@ The answer is `{call_id, result}`. Methods: `tools/list`, `tools/call`, `resourc
 - `idempotency_key` belongs to the caller and connection. The same request returns the stored result; a different one
   gets 409 `idempotency_conflict`, and one whose result was erased 410 `result_expired`. Calls with an unknown outcome
   are never repeated automatically.
+- 409 `confirmation_required` means the provider wants a person to confirm first. The tool has not run. The message ends
+  with the page for the answer, whose last part is the call's ID. The same call sent again gives the same page. See
+  [Confirmations](#confirmations).
 
 | Method and path | Behaviour |
 |---|---|
@@ -357,6 +360,29 @@ connection or the tool also hides its old results.
 The input, progress and result of a call are erased 30 days after it finished, and at once when its connection is deleted
 or its provider account is disconnected. The call stays in the list. `result` is then null and `result_expired` true, and
 its files answer 410 `result_expired`. A call that failed keeps its `error`.
+
+## Confirmations
+
+A provider can ask before it runs a tool, as Google Workspace does. The call then has the status `awaiting_confirmation`
+until the Carbon behind the provider account answers, at most 24 hours. For a connection of a team or organization it is
+30 minutes at most. Only Carbons can use these routes; a Silicon gets 403 `carbon_required`, also for its own call.
+
+The answer has to be given on the website. Any other client, such as the CLI or a program with a Carbon's access token,
+can read the question but gets 403 `website_required` for an answer, and the call goes on waiting.
+
+| Method and path | Behaviour |
+|---|---|
+| GET `/confirmations` | Open questions the caller can answer, oldest first. |
+| GET `/confirmations/{call}` | One question. It can be read until a day after `expires_at`, without its text once it is closed. |
+| POST `/confirmations/{call}` | Website only. `{choice}`: the `value` of one of its `choices`. 409 `confirmation_closed` when it is not open any more. |
+
+A question has `title`, `message` (the provider's text; it may contain Markdown), `arguments` (what the call sends) and
+`choices` (`{value, label, effect}`). `effect` is `no`, `once` or `always`; the provider remembers `always` and asks no
+more. `google` says that the provider is Google.
+
+After a yes the call goes on by itself: `running`, then its result under GET `/calls/{call}`. After a no it is `failed`
+with `confirmation_declined`, and without an answer with `confirmation_expired`. In both cases nothing was done. A
+provider's question that cannot be shown gives 502 `unsupported_client_capability`, and the tool did not run.
 
 ## People, contacts and Tings
 
@@ -377,6 +403,8 @@ Silicon Connect sends its notices through [Silicon Ting](https://ting.teamofsili
 | `silicon-connect.directoryEntryShared` | The account | An entry was shared with it |
 | `silicon-connect.permissionRequested` | Whoever can answer | Somebody asks for a service or for tools |
 | `silicon-connect.permissionDecided` | The requester | Its request was answered |
+| `silicon-connect.confirmationRequested` | Whoever can answer | A provider asks for a confirmation before a call |
+| `silicon-connect.confirmationAnswered` | The caller | That call ended: done, declined, or not answered in time |
 | `silicon-connect.serviceAnswered` | Everybody who waited | A service they asked for was added, or will not be |
 | `silicon-connect.releaseRequested` | The admins | An entry waits for review |
 | `silicon-connect.releaseReviewed` | The creator | Its release was reviewed |

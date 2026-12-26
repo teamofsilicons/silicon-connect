@@ -18,6 +18,7 @@ import { createQueryClient } from "@/lib/client/query";
 import { startSessionKeeper, useSignOut } from "@/lib/client/session";
 import { kindNoun } from "@/lib/format";
 import { connectToasts, notifyError } from "@/lib/notify";
+import { useConfirmations } from "./confirmations";
 import styles from "./workspace.module.css";
 
 /** Addresses the server answers itself, and other sites, load whole. */
@@ -36,7 +37,8 @@ function Frame({ session, accountsUrl, children }: { session: SessionView; accou
   const { signOut } = useSignOut();
   const me = useQuery({ queryKey: ["me"], queryFn: connect.me });
   const requests = useQuery({ queryKey: ["requests"], queryFn: connect.requests, refetchInterval: 60_000 });
-  const waiting = requests.data?.filter(request => request.can_decide && request.status === "pending").length ?? 0;
+  const confirmations = useConfirmations();
+  const waiting = (requests.data?.filter(request => request.can_decide && request.status === "pending").length ?? 0) + (confirmations.data?.length ?? 0);
   const account = session.account!;
   const items = appConfig.nav.filter(item => !item.admin || me.data?.admin);
   const row = (item: (typeof items)[number]) => (

@@ -16,6 +16,7 @@ import { Select } from "@teamofsilicons/silicon-ui/select";
 import { Textarea } from "@teamofsilicons/silicon-ui/textarea";
 import { connect, titleOf, type PermissionRequest, type RequestedTool, type ToolSummary } from "@/lib/connect";
 import { plural } from "@/lib/format";
+import { ConfirmationRow, useConfirmations } from "./confirmations";
 import { PermissionSwitches, connectService, signInAgain, useSignIn } from "./services";
 import { Ago, Box, ConnectionTile, Failure, Loaded, Notice, Row, Screen, Section, Who, nameOf, styles, useChange } from "./ui";
 
@@ -29,6 +30,7 @@ const wants = (tools: RequestedTool[]) => (tools.some(tool => tool.tool === "*")
 
 export function Requests() {
   const query = useQuery({ queryKey: ["requests"], queryFn: connect.requests, refetchInterval: 60_000 });
+  const confirmations = useConfirmations();
   return (
     <Screen title="Requests" actions={<ButtonLink size="sm" variant="secondary" href="/requests/new">Ask for a permission</ButtonLink>}>
       <Loaded query={query}>
@@ -38,10 +40,12 @@ export function Requests() {
           );
           const waiting = items.filter(item => item.status === "pending" && item.can_decide);
           const rest = items.filter(item => !waiting.includes(item));
+          const confirm = confirmations.data ?? [];
           return (
             <>
+              {confirmations.error && <Failure error={confirmations.error} retry={() => void confirmations.refetch()} />}
               <Section title="Waiting for your answer">
-                {waiting.length > 0 ? <Box>{waiting.map(row)}</Box> : <EmptyState title="Nothing to answer" description="When a Silicon or Carbon asks to use one of your connections, it shows here and a Ting tells you." />}
+                {waiting.length + confirm.length > 0 ? <Box>{confirm.map(item => <ConfirmationRow key={item.id} item={item} />)}{waiting.map(row)}</Box> : <EmptyState title="Nothing to answer" description="When a Silicon or Carbon asks to use one of your connections, it shows here and a Ting tells you." />}
               </Section>
               {rest.length > 0 && <Section title="Everything else"><Box>{rest.map(row)}</Box></Section>}
             </>
