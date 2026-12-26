@@ -404,3 +404,49 @@ async fn unsupported_reverse_requests_report_actionable_error() {
     assert!(error.message.contains("filesystem roots"));
     assert!(error.outcome_unknown);
 }
+
+#[tokio::test]
+async fn returns_a_confirmation_prompt_and_continues_once_answered() {
+    let call = json!({"name":"confirm","arguments":{"text":"sent"}});
+    // Without somebody to answer, the server is never told that prompts work here.
+    let error = execute(&stdio(false), "tools/call", call.clone(), local_options())
+        .await
+        .unwrap_err();
+    assert!(error.message.contains("-32021"), "{error}");
+    let ask = |answer: Value| {
+        let mut options = local_options();
+        options.confirmation = answer.as_object().cloned();
+        options
+    };
+    let mut session = McpSession::connect(&stdio(false), &local_options())
+        .await
+        .unwrap();
+    let question = session
+        .request("tools/call", call.clone(), ask(json!({})))
+        .await
+        .unwrap();
+    assert_eq!(question["resultType"], "input_required");
+    let field = question
+        .pointer("/inputRequests/approval_choice/params/requestedSchema/properties/approval_choice")
+        .unwrap();
+    assert_eq!(field["title"], "Allow this?");
+    assert_eq!(field["enum"][1], "ALLOW_TOOL_ALWAYS");
+    assert_eq!(field["enumNames"][1], "Always allow this tool");
+    let answer = json!({"requestState":question["requestState"],"inputResponses":{"approval_choice":{"action":"accept","content":{"approval_choice":"ALLOW_ONCE"}}}});
+    // The caller of a tool cannot answer in its parameters.
+    let mut forged = call.clone();
+    forged["requestState"] = answer["requestState"].clone();
+    forged["inputResponses"] = answer["inputResponses"].clone();
+    let error = session
+        .request("tools/call", forged, ask(json!({})))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "invalid_params");
+    let result = session
+        .request("tools/call", call, ask(answer))
+        .await
+        .unwrap();
+    assert_eq!(result["content"][0]["text"], "sent");
+    assert_eq!(result["structuredContent"]["sequence"], 1);
+    session.close().await;
+}

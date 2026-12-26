@@ -665,7 +665,7 @@ pub async fn make(
             ));
         }
         if host.is_none() {
-            crate::execution::network_policy(app, u).await?;
+            crate::execution::check_address(app, u).await?;
         }
     }
     let owner = group_owner.unwrap_or(a.uuid()).to_owned();
@@ -760,6 +760,7 @@ pub async fn remove(
     }
     app.store.delete_connection(&c.id)?;
     crate::execution::invalidate_connection(&app, &c.id)?;
+    crate::execution::erase_content(&app, |r| r.invocation.connection_id == c.id)?;
     Ok(Json(json!({"data":{"deleted":true}})))
 }
 
@@ -1313,6 +1314,10 @@ pub async fn account_remove(
     crate::oauth::bump_epoch(&app, &c, &owner)?;
     app.store.delete("credential", &key)?;
     crate::execution::invalidate_connection(&app, &c.id)?;
+    crate::execution::erase_content(&app, |r| {
+        r.invocation.connection_id == c.id
+            && r.execution_account_uuid.as_deref() == Some(owner.as_str())
+    })?;
     Ok(Json(json!({"data":{"disconnected":true}})))
 }
 

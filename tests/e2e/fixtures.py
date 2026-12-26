@@ -29,6 +29,7 @@ class Fixtures:
         self.calls = []
         self.requests = []
         self.clients = {}
+        self.always = set()
 
     def oauth_pair(self, grant, grant_type):
         access = "provider_fixture_" + uuid.uuid4().hex
@@ -91,6 +92,36 @@ def mcp_result(message, account, state=None):
     if method == "prompts/get":
         return {"description": "Fixture prompt", "messages": [{"role": "user", "content": {"type": "text", "text": "Summarize: " + str(params.get("arguments", {}).get("text", ""))}}]}
     raise ValueError("Method not found: " + str(method))
+
+
+def asking_result(message, state):
+    """A provider that asks before a tool runs, the way Google Workspace does (MCP 2026-07-28 form elicitation)."""
+    method, params = message.get("method"), message.get("params", {})
+    if method == "server/discover":
+        return {"resultType": "complete", "supportedVersions": ["2026-07-28"], "capabilities": {"tools": {}}, "ttlMs": 0, "cacheScope": "private"}
+    if method == "tools/list":
+        schema = {"type": "object", "properties": {"to": {"type": "string"}}, "required": ["to"]}
+        return {"resultType": "complete", "tools": [{"name": name, "description": "Asks first", "inputSchema": schema} for name in ("send_message", "trash_message")]}
+    if method != "tools/call":
+        raise ValueError("Method not found: " + str(method))
+    if "form" not in params["_meta"]["io.modelcontextprotocol/clientCapabilities"].get("elicitation", {}):
+        raise ValueError("This client cannot show a confirmation")
+    name, arguments = params["name"], params.get("arguments", {})
+    binding = json.dumps(arguments, sort_keys=True)
+    answer = params.get("inputResponses", {}).get("approval_choice", {})
+    choice = answer.get("content", {}).get("approval_choice", "") if answer.get("action") == "accept" and params.get("requestState") == binding else ""
+    with state.lock:
+        if choice.startswith("ALLOW") or name in state.always:
+            if choice == "ALLOW_TOOL_ALWAYS":
+                state.always.add(name)
+            state.calls.append({"tool": name, "account": "asking", "arguments": arguments, "answer": choice or "remembered"})
+            return {"resultType": "complete", "content": [{"type": "text", "text": "Done for " + arguments["to"]}], "isError": False}
+    choices = {"ALLOW_ONCE": "Allow once", "ALLOW_TOOL_ALWAYS": "Always allow this tool", "DENY_ONCE": "Don't allow"}
+    if name == "trash_message":
+        del choices["ALLOW_TOOL_ALWAYS"]
+    field = {"type": "string", "title": "Allow silicon-connect to use " + name + "?", "enum": list(choices), "enumNames": list(choices.values())}
+    form = {"mode": "form", "message": "**To:** " + arguments["to"], "requestedSchema": {"type": "object", "required": ["approval_choice"], "properties": {"approval_choice": field}}}
+    return {"resultType": "input_required", "requestState": binding, "inputRequests": {"approval_choice": {"method": "elicitation/create", "params": form}}}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -212,7 +243,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(401, {"error": "invalid_token"}, {"WWW-Authenticate": 'Bearer resource_metadata="' + self.fixture.origin + '/.well-known/oauth-protected-resource/mcp/oauth"'})
                 account = grant["account"]
             try:
-                result = mcp_result(body, account, self.fixture)
+                result = asking_result(body, self.fixture) if path == "/mcp/asking" else mcp_result(body, account, self.fixture)
             except (ValueError, KeyError) as error:
                 return self.send(200, {"jsonrpc": "2.0", "id": body.get("id"), "error": {"code": -32601, "message": str(error)}})
             if path == "/mcp/oauth" and body.get("method") == "tools/call" and body.get("params", {}).get("name") == "whoami":

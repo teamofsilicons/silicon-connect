@@ -9,7 +9,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Path, Query, State, rejection::QueryRejection},
     http::{HeaderMap, header},
     response::{Html, IntoResponse, Response},
 };
@@ -856,6 +856,12 @@ pub struct OAuthQuery {
     pub error: Option<String>,
     pub iss: Option<String>,
 }
+type Asked = std::result::Result<Query<OAuthQuery>, QueryRejection>;
+fn complete(asked: Asked) -> Result<OAuthQuery> {
+    asked
+        .map(|Query(q)| q)
+        .map_err(|_| Error::bad("This sign-in address is not complete."))
+}
 fn escape(v: &str) -> String {
     v.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -882,7 +888,8 @@ fn attempt_expired() -> Error {
     )
 }
 const PAGE: &str = "font:18px system-ui;max-width:480px;margin:10vh auto;padding:24px";
-pub async fn start(State(app): State<App>, Query(q): Query<OAuthQuery>) -> Result<Response> {
+pub async fn start(State(app): State<App>, asked: Asked) -> Result<Response> {
+    let q = complete(asked)?;
     let attempt = app
         .store
         .get::<Attempt>("oauth_attempt", &hash(&q.state))?
@@ -933,8 +940,9 @@ pub async fn start(State(app): State<App>, Query(q): Query<OAuthQuery>) -> Resul
 pub async fn callback(
     State(app): State<App>,
     headers: HeaderMap,
-    Query(q): Query<OAuthQuery>,
+    asked: Asked,
 ) -> Result<Response> {
+    let q = complete(asked)?;
     let key = hash(&q.state);
     let _guard = app.lock(&format!("oauth:{key}")).await?;
     let attempt = app
@@ -1548,7 +1556,7 @@ mod tests {
 
         // The refused one stays that way until somebody signs in again.
         let (headers, query) = attempt(&f.app, &a, &c, &origin, "again", true);
-        callback(State(f.app.clone()), headers, Query(query))
+        callback(State(f.app.clone()), headers, Ok(Query(query)))
             .await
             .unwrap();
         sees(&f, false).await;
@@ -1758,7 +1766,7 @@ mod tests {
             q.iss = iss.map(str::to_owned);
             q.error = error.map(str::to_owned);
             assert_eq!(
-                callback(State(app.clone()), headers, Query(q))
+                callback(State(app.clone()), headers, Ok(Query(q)))
                     .await
                     .unwrap_err()
                     .1
@@ -1776,7 +1784,7 @@ mod tests {
         // Older issuers which do not advertise response-iss support remain usable.
         let (headers, mut q) = attempt(&app, &a, &c, &origin, "legacy", false);
         q.iss = None;
-        callback(State(app.clone()), headers, Query(q))
+        callback(State(app.clone()), headers, Ok(Query(q)))
             .await
             .unwrap();
         assert_eq!(provider.exchanges.load(Ordering::SeqCst), 1);
@@ -1809,7 +1817,7 @@ mod tests {
             ..Default::default()
         };
         crate::calls::save(&app, &call).unwrap();
-        callback(State(app.clone()), new_headers, Query(new))
+        callback(State(app.clone()), new_headers, Ok(Query(new)))
             .await
             .unwrap();
         assert_eq!(epoch(&app, &c, a.uuid()).unwrap(), 1);
@@ -1826,7 +1834,7 @@ mod tests {
         assert_eq!(cancelled.invocation.status, "cancelled");
         assert!(cancelled.invocation.error.unwrap().outcome_unknown);
         assert_eq!(
-            callback(State(app.clone()), old_headers, Query(old))
+            callback(State(app.clone()), old_headers, Ok(Query(old)))
                 .await
                 .unwrap_err()
                 .1

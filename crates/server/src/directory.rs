@@ -499,7 +499,7 @@ pub async fn request_release(
     ) {
         // Everyone will connect to it, so it must be reachable by everyone.
         ("http", Some(url), _) => {
-            crate::execution::network_policy(&app, url).await?;
+            crate::execution::check_address(&app, url).await?;
         }
         ("stdio", _, Some(_)) => {}
         _ => {
@@ -726,7 +726,8 @@ pub fn seed(app: &App) -> Result<()> {
             description: def.description.clone(),
             category: def.category.clone(),
             source_url: def.source_url.clone(),
-            template: Some(DirectoryTemplate {
+            // Where every customer has their own server, there is no address to fill in.
+            template: (!def.own_server()).then(|| DirectoryTemplate {
                 transport: "http".into(),
                 url: def
                     .url
@@ -1138,7 +1139,8 @@ mod tests {
             builtin
                 .iter()
                 .filter(|entry| entry.featured)
-                .all(|entry| entry.template.is_some())
+                // Every Salesforce customer has their own address.
+                .all(|entry| entry.template.is_some() != (entry.name == "Salesforce"))
         );
         let github_matches = list_entries(&f.app, &ada.account, "github").await.unwrap();
         assert!(github_matches.len() < builtin.len() / 2);

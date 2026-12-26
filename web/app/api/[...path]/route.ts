@@ -4,7 +4,8 @@
  * loads refresh well before that), and forwards the request to the app's service with `Authorization: Bearer`:
  *
  *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{SILICON_CONNECT_BACKEND_URL}/v1/items?q=x`), the body streamed,
- *   and only the headers in lib/server/forward.ts (cookies and the browser's own Authorization never leave this site).
+ *   and only the headers in lib/server/forward.ts (cookies and the browser's own Authorization never leave this site),
+ *   with a signature that tells the service that this website sent it.
  *
  * The answer comes back streamed with its status and an allowlist of headers, marked private and no-store. A 401 from
  * the service means the sign-in is no longer accepted: the session cookie is cleared and the browser hears 401, so the
@@ -12,7 +13,7 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { EnvError, serverEnv } from "@/lib/server/env";
-import { forwardRequestHeaders, relayResponseHeaders, upstreamPath } from "@/lib/server/forward";
+import { forwardRequestHeaders, relayResponseHeaders, upstreamPath, websiteProof } from "@/lib/server/forward";
 import { freshSession } from "@/lib/server/fresh";
 import { json, misconfigured } from "@/lib/server/responses";
 import { clearSession, clientHeaders, errorBody, readSession, sameOriginProblem, writeSession } from "@/lib/server/session";
@@ -49,7 +50,7 @@ async function handle(request: NextRequest): Promise<NextResponse> {
   try {
     upstream = await fetch(`${env.appApiUrl}/${path}${request.nextUrl.search}`, {
       method,
-      headers: forwardRequestHeaders(request.headers, session.at, clientHeaders(request)),
+      headers: forwardRequestHeaders(request.headers, session.at, { ...clientHeaders(request), ...websiteProof(session.at, env.appSecret) }),
       body: hasBody ? request.body : undefined,
       // Streams the body through instead of buffering it (Node's fetch needs this for a stream body).
       ...(hasBody ? { duplex: "half" } : {}),

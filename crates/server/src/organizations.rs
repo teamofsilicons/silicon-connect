@@ -213,6 +213,10 @@ pub fn retain(app: &App, a: &Auth) -> Result<String> {
         .keep(&session(&digest), &a.token(), a.expires_at)?;
     Ok(digest)
 }
+/// When the sign-in kept under `digest` ends; 0 when it already did.
+pub fn session_ends(app: &App, digest: &str) -> Result<i64> {
+    app.store.kept_until(&session(digest))
+}
 pub async fn restore(app: &App, a: &mut AccountRow, key: Option<&str>) -> Result<()> {
     if let Some(key) = key {
         let token: String = app.store.kept(&session(key))?.ok_or_else(Error::expired)?;

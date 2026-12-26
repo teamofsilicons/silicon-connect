@@ -32,7 +32,7 @@ wildcard is ever registered). Mark `APP_SECRET` and `SESSION_SECRET` sensitive.
 | Variable | Production value |
 |---|---|
 | `APP_ID` | `silicon-connect` |
-| `APP_SECRET` | the `silicon-connect` app secret from Silicon Accounts: the same secret the service holds as `CONNECT_APP_SECRET`; never in the repository |
+| `APP_SECRET` | the `silicon-connect` app secret from Silicon Accounts: the same secret the service holds as `CONNECT_APP_SECRET`; never in the repository. If the two differ, answers to confirmations are refused with `website_required` |
 | `SILICON_CONNECT_URL` | `https://connect.teamofsilicons.com` |
 | `SILICON_CONNECT_BACKEND_URL` | leave unset: `https://backend.connect.teamofsilicons.com` |
 | `SILICON_ACCOUNTS_BACKEND_URL` | leave unset: `https://backend.accounts.teamofsilicons.com` |

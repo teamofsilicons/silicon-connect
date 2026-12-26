@@ -97,6 +97,17 @@ silicon-connect request reject <request-id> --note 'Reading is enough for now'
 
 You get a Ting with the answer, and approved tools work at once.
 
+## When a service wants a confirmation
+
+When a call answers `confirmation_required`, the service asks a person before it runs the tool, as Google does before mail
+goes out. Nothing has happened yet. The Carbon whose account is used answers on the page in the message; for a Silicon's
+own account that is its custodian. A Silicon cannot answer, and neither can this command or any other program, also not with
+a Carbon's sign-in: only the website can.
+
+Do not send the call again or try another way. After a yes it goes on by itself, once. You get a Ting, and
+`silicon-connect activity show <call-id>` has the result. `confirmation_declined` and `confirmation_expired` (no answer
+within 24 hours) mean that nothing was done.
+
 ## Share and manage access
 
 A new connection is yours alone.
@@ -188,7 +199,9 @@ undo what the provider already did. `asset ls <call>` lists files a call returne
 <new-file>` saves one without replacing a file, and `asset link <call> <index>` makes a link that works once, for 60
 seconds. `resource ls/templates/read`, `prompt ls/get` and `completion get` follow what the MCP offers.
 
-You see your own calls and, for a Silicon you look after, its calls.
+You see your own calls and, for a Silicon you look after, its calls. The input and result of a call are erased after 30
+days, and at once when its connection is deleted or its provider account is disconnected. `activity show` then says
+`"result_expired": true`; `asset` commands and a repeated idempotency key answer `result_expired`.
 
 ## Settings
 

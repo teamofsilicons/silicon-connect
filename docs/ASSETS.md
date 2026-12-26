@@ -12,7 +12,7 @@ Asset lists include a name, media type, byte length, source URI where present, a
 
 `GET /api/v1/calls/{id}/assets` returns `ResultAsset[]` in the usual JSON envelope. `GET /api/v1/calls/{id}/assets/{index}` returns raw bytes with attachment disposition, `nosniff`, a sandbox CSP, and no-store caching. Active or unrecognized media types, including SVG and HTML, are served as `application/octet-stream`. The SDK returns bytes; the CLI writes an explicit output file without overwriting an existing path.
 
-Downloadable content includes MCP text, image and audio blocks, embedded resource text/blob content, `resources/read` contents, structured JSON output, and materialized host assets. Credential values are never added to asset metadata. The original provider result remains intact in encrypted result storage.
+Downloadable content includes MCP text, image and audio blocks, embedded resource text/blob content, `resources/read` contents, structured JSON output, and materialized host assets. Credential values are never added to asset metadata. The original provider result stays intact in encrypted storage until it is erased: 30 days after the call finished, or when its connection is deleted or its provider account disconnected. After that every asset request, also with an unused one-time link, answers 410 `result_expired`.
 
 ## Desktop assets
 

@@ -47,7 +47,7 @@ for (const mobile of [false, true]) {
   test(`public pages pass WCAG 2.2 AA (${where})`, async ({ browser }) => {
     const context = await contextFor(browser, mobile);
     const page = await context.newPage();
-    for (const path of ["/", "/catalog", "/docs", "/sign-in", "/sign-in?error=access_denied", "/no/such/page"]) {
+    for (const path of ["/", "/catalog", "/docs", "/privacy", "/terms", "/sign-in", "/sign-in?error=access_denied", "/no/such/page"]) {
       await page.goto(path);
       await audit(page, `${path} (${where})`);
     }

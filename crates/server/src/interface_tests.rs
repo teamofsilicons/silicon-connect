@@ -1045,3 +1045,26 @@ async fn a_zero_byte_is_refused_in_ids_and_names() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {path} {body}");
     }
 }
+#[tokio::test]
+async fn an_address_that_is_not_allowed_is_the_callers_mistake() {
+    let f = fixture().await;
+    f.carbon("Ada", "c:ada");
+    for url in [
+        "https://10.0.0.8/mcp",
+        "https://127.0.0.1/mcp",
+        "http://mcp.example/mcp",
+    ] {
+        let mut body = crate::test_support::connection("private", "none", "circle");
+        body["url"] = json!(url);
+        let (status, body) = f
+            .as_("Ada", "POST", "/api/v1/connections", Some(body))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{url} {body}");
+        assert_eq!(body["error"]["code"], "unsafe_endpoint");
+    }
+    for path in ["/oauth/start", "/oauth/callback?code=a"] {
+        let (status, body) = f.as_("Ada", "GET", path, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+        assert_eq!(body["error"]["code"], "invalid_input");
+    }
+}

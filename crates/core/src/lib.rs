@@ -151,6 +151,13 @@ pub struct Service {
     /// Its official server exists, so it can be connected with an OAuth app of your own.
     #[serde(default)]
     pub own_app: bool,
+    /// Every customer has their own server: what its address looks like, with `*` for
+    /// their part. Connect it with that `url` and an OAuth app of your own there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// How to get that address and OAuth app.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
     #[serde(default)]
     pub permissions: Vec<Permission>,
     /// The caller waits for it.
@@ -169,6 +176,9 @@ pub struct ServiceConnectInput {
     /// administer. Only its members can use it. Default: you.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// Your own server, for a service with an `address`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     /// Your own OAuth app at the provider, instead of Silicon Connect's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_id: Option<String>,
@@ -516,6 +526,9 @@ pub struct Invocation {
     pub created_at: i64,
     pub completed_at: Option<i64>,
     pub result: Option<Value>,
+    /// The call finished with a result that has since been erased.
+    #[serde(default)]
+    pub result_expired: bool,
     pub error: Option<ApiError>,
 }
 

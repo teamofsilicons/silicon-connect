@@ -18,7 +18,7 @@ test("the sitemap lists the public pages with their date", () => {
   const xml = sitemapXml(ORIGIN, "2026-10-10", ["a B/1"]);
   assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
   assert.ok(xml.includes(`<url><loc>${ORIGIN}/</loc><lastmod>2026-10-10</lastmod></url>`));
-  for (const path of ["/catalog", "/docs", "/llms.txt", "/catalog/a%20B%2F1"]) assert.ok(xml.includes(`<loc>${ORIGIN}${path}</loc>`), path);
+  for (const path of ["/catalog", "/docs", "/privacy", "/terms", "/llms.txt", "/catalog/a%20B%2F1"]) assert.ok(xml.includes(`<loc>${ORIGIN}${path}</loc>`), path);
 });
 
 test("llms.txt says what the app is, how a Silicon installs it and signs in, and where the docs are", () => {
