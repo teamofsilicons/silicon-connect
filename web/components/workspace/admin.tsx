@@ -127,7 +127,7 @@ function AppCard({ app, services }: { app: ProviderApp; services: AdminService[]
         {save.error && <Failure error={save.error} />}
         <div className={styles.actions}>
           <Button type="submit" size="sm" variant={off.length > 0 ? "secondary" : "primary"} loading={save.isPending}>Save</Button>
-          {off.length > 0 && <Button size="sm" loading={add.isPending} onClick={() => add.mutate()}>Add {off.length === 1 ? off[0]!.name : `all ${off.length} services`}</Button>}
+          {off.length > 0 && <Button size="sm" loading={add.isPending} onClick={() => add.mutate()}>{`Add ${off.length === 1 ? off[0]!.name : `all ${off.length} services`}`}</Button>}
           {app.client_id && <ConfirmMorph label="Remove" confirmLabel="Remove" prompt="Nobody can sign in through it any more." onConfirm={() => remove.mutateAsync()} />}
         </div>
       </form>

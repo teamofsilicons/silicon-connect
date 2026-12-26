@@ -215,7 +215,7 @@ function ServiceView({ service }: { service: Service }) {
       <div className={styles.actions}>
         {service.ready || me.data?.admin && service.own_app ? (
           <Button variant={mine.length > 0 ? "secondary" : "primary"} loading={signIn.busy === "connect"} onClick={() => signIn.run("connect", connectService(service.slug, { another: mine.length > 0 }), !service.own_app)}>{mine.length > 0 ? "Connect another account" : `Connect ${service.name}`}</Button>
-        ) : service.requested ? <><Badge>You asked for it</Badge><Button size="sm" variant="ghost" loading={unwant.isPending} onClick={() => unwant.mutate()}>Never mind</Button></> : <Button loading={want.isPending} onClick={() => want.mutate()}>Ask for {service.name}</Button>}
+        ) : service.requested ? <><Badge>You asked for it</Badge><Button size="sm" variant="ghost" loading={unwant.isPending} onClick={() => unwant.mutate()}>Never mind</Button></> : <Button loading={want.isPending} onClick={() => want.mutate()}>{`Ask for ${service.name}`}</Button>}
       </div>
       {!service.ready && <p className={styles.quiet}>{service.requested ? "You get a Ting as soon as you can connect it." : "It is not ready yet. Ask for it, and you get a Ting as soon as you can connect it."}</p>}
       {service.permissions.length > 0 && (
