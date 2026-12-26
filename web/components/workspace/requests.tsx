@@ -106,7 +106,7 @@ function Answer({ request }: { request: PermissionRequest }) {
       {deciding && (
         <div className={styles.form}>
           {missing && (
-            <Notice title={`Connect ${request.connection_name} first`} action={<Button size="sm" loading={signIn.busy !== null} onClick={() => signIn.run("connect", own[0] ? signInAgain(own[0]) : connectService(request.service!))}>Connect {request.connection_name}</Button>}>
+            <Notice title={`Connect ${request.connection_name} first`} action={<Button size="sm" loading={signIn.busy !== null} onClick={() => signIn.run("connect", own[0] ? signInAgain(own[0]) : connectService(request.service!))}>{`Connect ${request.connection_name}`}</Button>}>
               Sign in once. After that, {who} gets only what is switched on here.
             </Notice>
           )}
