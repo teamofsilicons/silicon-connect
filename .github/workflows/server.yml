@@ -42,10 +42,10 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: rustup default 1.98.1
+      - run: rustup default 1.101.0
       - name: Test
         env:
           CONNECT_TEST_DATABASE_URL: postgresql://connect_fixture:disposable-ci-only@127.0.0.1:5432/connect_fixture_test

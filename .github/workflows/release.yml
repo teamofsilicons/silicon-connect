@@ -22,7 +22,7 @@ jobs:
     outputs:
       version: ${{ steps.read.outputs.version }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - id: read
@@ -70,13 +70,13 @@ jobs:
       USE_ZIG: ${{ matrix.zig }}
       PYTHON: python
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.rust_target }}
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13'
       - name: Point the stdio transport tests at this Python
@@ -109,7 +109,7 @@ jobs:
           cp "target/$RUST_TARGET/release/$BINARY" "native/$APPS_TARGET/$BINARY"
           bash scripts/package-apps.sh --check-only --record "native/$APPS_TARGET/silicon-connect-$APPS_TARGET.json" \
             "$VERSION" "$APPS_TARGET" "native/$APPS_TARGET/$BINARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: silicon-connect-native-${{ matrix.target }}
           path: native/${{ matrix.target }}/
@@ -123,20 +123,20 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13'
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Install the official Silicon Apps packer
         run: cargo install --locked silicon-apps-cli --version 0.2.0
       - name: Install emulators for the ARM Linux checks
         run: sudo apt-get update && sudo apt-get install -y qemu-user
       - name: Test the packaging rules with the real packer
         run: python -m unittest discover -s scripts/tests -p 'test_package_apps.py'
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: silicon-connect-native-*
           path: native
@@ -160,7 +160,7 @@ jobs:
           mkdir -p dist/apps/checks
           cp native/silicon-connect-native-*/silicon-connect-*.json dist/apps/checks/
           (cd dist/apps && sha256sum silicon-connect-*.tar.gz > SHA256SUMS && cat SHA256SUMS)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: silicon-connect-silicon-apps-release
           path: dist/apps/

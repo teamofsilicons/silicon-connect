@@ -1,17 +1,36 @@
 name: Pod
-# Tests the server and proves that it runs as two copies in small containers. It publishes nothing.
+# For every change of the backend: builds the image once, runs all backend tests with it as two copies in small
+# containers, and the tests that need PostgreSQL. It publishes nothing. A change of text runs nothing.
 on:
+  pull_request:
+    paths: &backend
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'deploy/pods/**'
+      - 'tests/pods/**'
+      - 'tests/e2e/**'
+      - '.github/workflows/pod.yml'
+      - '!**/*.md'
+      - 'docs/API.md'
+      - 'docs/openapi.yaml'
   push:
-    branches: [next/pods]
+    branches: [main, next/pods]
+    paths: *backend
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: pod-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 env:
   CONNECT_BUILD_REVISION: ${{ github.sha }}
 jobs:
   test:
+    # Each push to next/pods runs this already.
+    if: github.head_ref != 'next/pods'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     env:
@@ -33,10 +52,10 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: rustup default 1.98.1 && rustup component add clippy
+      - run: rustup default 1.101.0 && rustup component add clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
@@ -50,24 +69,25 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo test --locked -p silicon-connect-server --no-fail-fast -- --ignored --test-threads=1
   image:
+    if: github.head_ref != 'next/pods'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     env:
       IMAGE: connect-pods:${{ github.sha }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - run: docker build --build-arg CONNECT_BUILD_REVISION -t "$IMAGE" . && docker image ls "$IMAGE"
       - name: Every backend test, with the finished image
         run: bash deploy/pods/test.sh "$IMAGE"
-      # These measure. No deploy needs them.
+      # These measure. No deploy needs them, so they run only on next/pods and when somebody starts this by hand.
       - name: Size, memory and speed
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
         run: bash deploy/pods/measure.sh "$IMAGE"
       - name: Two copies with 128 MB
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
         run: MEMORY=128m bash deploy/pods/two-copies.sh "$IMAGE"
       - name: Move a large database
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next/pods') }}
         run: bash deploy/pods/large-move.sh "$IMAGE"
