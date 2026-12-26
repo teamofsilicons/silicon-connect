@@ -18,7 +18,6 @@ env:
   SILICON_TING_BACKEND_URL: Where Ting answers
   SILICON_TING_URL: Ting's website, for links
   SILICON_APPS_URL: The Apps website, for links
-  DATABASE_CA_FILE: A PEM file with the database's own certificate authority. AWS RDS needs it, so put that file into the pod
   CONNECT_ADMINS: Account uuids that run Connect, separated by commas
   CONNECT_APP_ID: Connect's app in Accounts, silicon-connect
   CONNECT_BIND: Where it listens. The image sets 0.0.0.0:8080
@@ -46,6 +45,7 @@ optional:                    # it starts without these; the addresses default to
   - CONNECT_REPORT_TO
   - RUST_LOG
   - POSTMARK_SERVER_TOKEN
+practice_stand_ins: [POSTMARK_SERVER_TOKEN]
 calls: [accounts, organizations, contacts, ting]   # and every MCP server on the internet that people add
 size: { cpu: 100m, memory: 128Mi, memory_limit: 256Mi }
 scale: { min: 1, max: 6, cpu_percent: 70 }

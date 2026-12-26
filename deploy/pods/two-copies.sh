@@ -1,7 +1,7 @@
 #!/bin/bash
 # The proof that Connect runs as two copies that keep nothing for themselves, and that old data moves without a loss.
 #   deploy/pods/two-copies.sh               builds the image first
-#   IMAGE=name MEMORY=128m deploy/pods/two-copies.sh
+#   MEMORY=128m deploy/pods/two-copies.sh IMAGE
 # One line for each point, with pass or fail. It needs Docker, openssl and nothing else.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -30,7 +30,7 @@ practice() { # while the old server runs
 move() {
   docker stop -t 30 $N-old >/dev/null
   local before; before=$(files)
-  if tool "${PG[@]}" -e DATABASE_CA_FILE= $IMAGE move-data --from /data; then echo "it trusted an unknown certificate"; return 1; fi
+  if tool "${PG[@]}" -e DATABASE_URL="${DATABASE%&*}" $IMAGE move-data --from /data; then echo "it trusted an unknown certificate"; return 1; fi
   tool "${PG[@]}" $IMAGE move-data --from /data | tee "$WORK/moved"
   tool "${PG[@]}" $IMAGE move-data --from /data | grep "Nothing was changed"
   [ "$(files)" = "$before" ] || { echo "the old folder changed"; return 1; }

@@ -76,7 +76,7 @@ fn move_data(
         }
         Some(url) => {
             let mut client = postgres_client(url).map_err(|_| {
-                anyhow!("PostgreSQL did not accept the connection. Check DATABASE_URL, the network and DATABASE_CA_FILE.")
+                anyhow!("PostgreSQL did not accept the connection. Check DATABASE_URL, the network and the file that sslrootcert names.")
             })?;
             if old.copy_to(&mut client, &key, &sums)? {
                 "PostgreSQL now holds exactly the same, and every record opens with this key."
