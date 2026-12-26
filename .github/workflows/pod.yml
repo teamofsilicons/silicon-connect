@@ -46,6 +46,7 @@ jobs:
       - run: cargo test --locked -p silicon-connect-server --no-fail-fast
         if: ${{ !cancelled() }}
       - name: Tests that need PostgreSQL
+        timeout-minutes: 12
         if: ${{ !cancelled() }}
         run: cargo test --locked -p silicon-connect-server --no-fail-fast -- --ignored --test-threads=1
   image:
