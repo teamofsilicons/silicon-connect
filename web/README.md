@@ -19,7 +19,8 @@ token. Tokens stay in sealed HTTP-only cookies; sign-in is Silicon Accounts' hos
 
 ## Pages
 
-- Public: the landing page (`components/site/`), the catalog and its entries, the docs, sign-in.
+- Public: the landing page (`components/site/`), the catalog and its entries, the docs, the privacy policy, the terms,
+  sign-in.
 - Signed in (`components/workspace/`, one file per area): connections with their tools, access, account and resources;
   permission requests; the catalog and your own MCPs with their public release; permissions; organizations; activity;
   hosts; settings; and the release review for accounts in `CONNECT_ADMINS`.

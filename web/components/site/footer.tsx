@@ -4,7 +4,7 @@ import styles from "./footer.module.css";
 
 const { links } = appConfig;
 const columns = [
-  { title: "Product", links: [["Services", "/catalog"], ["Organizations", "/#organizations"], ["Publish an MCP", "/docs#publish"], ["Log in", "/auth/sign-in"]] },
+  { title: "Product", links: [["Services", "/catalog"], ["Organizations", "/#organizations"], ["Publish an MCP", "/docs#publish"], ["Log in", "/auth/sign-in"], ["Privacy", "/privacy"], ["Terms", "/terms"]] },
   { title: "Developers", links: [["Docs", "/docs"], ["API reference", links.api], ["GitHub", links.source], ["llms.txt", "/llms.txt"]] },
   { title: "Team of Silicons", links: [["Accounts", "https://accounts.teamofsilicons.com"], ["Organizations", links.organizations], ["Ting", links.ting], ["All apps", "https://apps.teamofsilicons.com"]] },
 ];
