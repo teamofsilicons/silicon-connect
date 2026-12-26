@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """The steps of two-copies.sh and measure.sh that talk to the copies. It runs beside them, in the container of world.py:
 
-    check.py old | moved | shared | live | once | stopping | again | load SECONDS
+    check.py old | moved [COPIES] | shared | live | once | stopping | again | load SECONDS
 
 Copy 1 answers on port 8080 and copy 2 on 8081. A step prints what went wrong and ends with an error, or prints nothing.
 """
 import concurrent.futures
+import hashlib
+import hmac
 import html
 from http.cookiejar import CookieJar
 import json
@@ -17,16 +19,20 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from world import ACCOUNTS, MCP, TING
+from world import ACCOUNTS, MCP, TING, accounts_fake
 
 COPY = {1: "http://127.0.0.1:8080", 2: "http://127.0.0.1:8081"}
 STATE = Path("/tmp/state.json")  # what one step leaves for the next
 OPENER = build_opener(ProxyHandler({}))
 
 
-def http(url, body=None, token=None, method=None, timeout=90):
+def http(url, body=None, token=None, method=None, timeout=90, website=False):
     """Status and answer. Only a connection that breaks is an exception."""
     headers = {"Content-Type": "application/json"} | ({"Authorization": f"Bearer {token}"} if token else {})
+    if website:  # as the website's server signs what somebody does there
+        at = str(int(time.time()))
+        signature = hmac.new(accounts_fake.DEFAULT_SECRET.encode(), f"{at}.{token}".encode(), hashlib.sha256).hexdigest()
+        headers |= {"X-Connect-Timestamp": at, "X-Connect-Signature": f"v1={signature}"}
     data = None if body is None else json.dumps(body).encode()
     try:
         with OPENER.open(Request(url, data, headers, method=method), timeout=timeout) as answer:
@@ -39,9 +45,9 @@ def http(url, body=None, token=None, method=None, timeout=90):
         return status, raw
 
 
-def api(copy, path, body=None, who="ada", method=None):
+def api(copy, path, body=None, who="ada", method=None, website=False):
     """The data of a call that must work."""
-    status, answer = http(f"{COPY[copy]}/api/v1{path}", body, state["tokens"].get(who, who), method)
+    status, answer = http(f"{COPY[copy]}/api/v1{path}", body, state["tokens"].get(who, who), method, website=website)
     assert status == 200, f"{method or ('GET' if body is None else 'POST')} {path} on copy {copy}: {status} {str(answer)[:300]}"
     return answer["data"]
 
@@ -49,6 +55,19 @@ def api(copy, path, body=None, who="ada", method=None):
 def call(copy, connection, tool, arguments, who="ada"):
     params = {"name": tool, "arguments": arguments}
     return api(copy, f"/connections/{connection}/mcp", {"method": "tools/call", "params": params}, who)
+
+
+def ask(copy, tool, to):
+    """A call of bo that the service wants ada to confirm first. Its id."""
+    asked = {"method": "tools/call", "params": {"name": tool, "arguments": {"to": to}}}
+    status, answer = http(f"{COPY[copy]}/api/v1/connections/asking/mcp", asked, state["tokens"]["bo"])
+    assert status == 409 and answer["error"]["code"] == "confirmation_required", f"{status} {str(answer)[:300]}"
+    return answer["error"]["message"].rsplit("/", 1)[1]
+
+
+def ran():
+    """With which answers the asking service ran something."""
+    return [c["answer"] for c in http(f"{MCP}/fixture/stats")[1]["calls"] if c["account"] == "asking"]
 
 
 def person(kind, handle, custodian=None):
@@ -75,14 +94,14 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def sign_in_at_provider(name, start, finish):
+def sign_in_at_provider(name, start, finish, more=""):
     """A browser that begins on one copy and comes back to another."""
     page = api(start, f"/connections/{name}/account/authorize", {})["authorization_url"]
     browser = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()), NoRedirect())
     page = page.replace(COPY[1], COPY[start])
     provider = html.unescape(re.search(r"href=['\"]([^'\"]+)", browser.open(page).read().decode()).group(1))
     try:
-        browser.open(provider)
+        browser.open(provider + more)
         raise AssertionError("the provider did not send the browser back")
     except HTTPError as error:
         back = error.headers["Location"]
@@ -92,12 +111,17 @@ def sign_in_at_provider(name, start, finish):
 def picture(copy):
     """Everything somebody sees, in its order. Whether a host is online changes by itself."""
     connections = api(copy, "/connections")
-    calls = api(copy, "/calls")
+    calls = [api(copy, f"/calls/{c['id']}") for c in api(copy, "/calls")]
+    pictures = [http(f"{COPY[copy]}/api/v1/calls/{c['id']}/assets/0", token=state["tokens"]["ada"])
+                for c in calls if c["tool_name"] == "nested"]
     return {
         "me": {k: v for k, v in api(copy, "/me").items() if k != "expires_at"},
         "connections": connections,
         "access": [api(copy, f"/connections/{c['id']}/access") for c in connections],
-        "calls": [api(copy, f"/calls/{c['id']}") for c in calls],
+        "calls": calls,
+        "calls of bo": [api(copy, f"/calls/{c['id']}", who="bo") for c in api(copy, "/calls", who="bo")],
+        "files": [[status, hashlib.sha256(raw).hexdigest()] for status, raw in pictures],
+        "questions": api(copy, "/confirmations"),
         "hosts": [[h["id"], h["name"]] for h in api(copy, "/hosts")],
     }
 
@@ -112,32 +136,74 @@ def old():
     connection(1, "docs", "/mcp/public", "none")
     connection(1, "mail", "/mcp/bearer", "shared")
     connection(1, "drive", "/mcp/oauth", "shared")
+    connection(1, "asking", "/mcp/asking", "none")
     gone = connection(1, "gone", "/mcp/public", "none")
     api(1, "/connections/mail/account", {"kind": "bearer", "secret": "fixture-owner-token", "label": "Ada 🦊"})
-    sign_in_at_provider("drive", 1, 1)
+    sign_in_at_provider("drive", 1, 1, "&fixture_token_lifetime=20")  # so every later call has to renew it first
     api(1, "/connections/mail/access", {"account": "si:bo", "tools": ["whoami"]})
+    api(1, "/connections/asking/access", {"account": "si:bo", "tools": ["send_message", "trash_message"]})
     api(1, "/hosts", {"name": "desk"})
     for message in ("", "it's \"quoted\" 🦊", "x" * 6_000_000):
         call(1, "docs", "echo", {"message": message})
+    call(1, "docs", "nested", {"options": {"deep": [1, None]}})
     call(1, "mail", "whoami", {}, "bo")
+    call(1, "gone", "echo", {"message": "erased with its connection"})
     api(1, f"/connections/{gone}", method="DELETE")
+    for tool, choice, end in (("trash_message", "DENY_ONCE", "failed"), ("send_message", "ALLOW_ONCE", "completed")):
+        asked = ask(1, tool, "eve@example.com")
+        api(1, f"/confirmations/{asked}", {"choice": choice}, website=True)
+        eventually("the answered call ends", lambda: api(1, f"/calls/{asked}", who="bo")["status"] == end)
+    state["question"] = ask(1, "send_message", "dana@example.com")
+    state["ran"] = ran()
+    time.sleep(3)  # for the Tings about all this
     state["picture"] = picture(1)
-    state["ids"] = [gone] + [c["id"] for kind in ("connections", "calls") for c in state["picture"][kind]]
+    assert [q["id"] for q in state["picture"]["questions"]] == [state["question"]]
+    assert [c["result_expired"] for c in state["picture"]["calls"]].count(True) == 1
+    assert [status for status, _ in state["picture"]["files"]] == [200]
+    kinds = ("connections", "calls", "calls of bo")
+    state["ids"] = [gone] + [c["id"] for kind in kinds for c in state["picture"][kind]]
 
 
-def moved():
-    """The same after the move, and the saved sign-ins still work."""
-    for copy in COPY:
+def moved(copies=2):
+    """The same after the move. Saved sign-ins still work, and the open question can be answered."""
+    copies = list(COPY)[:int(copies)]
+    for copy in copies:
         same(picture(copy), copy)
+    for copy in copies:
         assert call(copy, "mail", "whoami", {}, "bo")["result"]["structuredContent"]["account"] == "provider-owner"
-        assert call(copy, "drive", "whoami", {})["result"]["structuredContent"]["account"] == "oauth-owner"
+        renewed = call(copy, "drive", "whoami", {})["result"]["structuredContent"]
+        assert renewed["account"] == "oauth-owner" and renewed["token_generation"] > 0, "the saved sign-in was not renewed"
     new = connection(1, "new", "/mcp/public", "none")
     assert new not in state["ids"], "an id was given out twice"
+    question, yes = state["question"], {"choice": "ALLOW_ONCE"}
+    assert ran() == state["ran"], "something ran that nobody confirmed"
+    api(copies[-1], f"/confirmations/{question}", yes, website=True)
+    done = eventually("the confirmed call ends", lambda: next(
+        (c for c in [api(1, f"/calls/{question}", who="bo")] if c["status"] == "completed"), None))
+    assert done["result"]["content"][0]["text"] == "Done for dana@example.com"
+    again = http(f"{COPY[1]}/api/v1/confirmations/{question}", yes, state["tokens"]["ada"], website=True)[0]
+    assert again == 409, "the question could be answered twice"
+    assert ran() == state["ran"] + ["ALLOW_ONCE"], "the confirmed call did not run exactly once"
 
 
 def same(now, copy):
+    """What the program before said is still there. A newer one may say more."""
+    def within(before, after):
+        if isinstance(before, dict) and isinstance(after, dict):
+            return all(key in after and within(value, after[key]) for key, value in before.items())
+        if isinstance(before, list) and isinstance(after, list):
+            return len(before) == len(after) and all(map(within, before, after))
+        return before == after
+
     for part, before in state["picture"].items():
-        assert now[part] == before, f"{part} on copy {copy} is not what it was"
+        assert within(before, now[part]), f"{part} on copy {copy} is not what it was: {difference(before, now[part])}"
+
+
+def difference(before, after):
+    """Where two answers begin to differ. Everything here is made up, so it may be printed."""
+    before, after = (json.dumps(value, sort_keys=True) for value in (before, after))
+    at = next((n for n, (a, b) in enumerate(zip(before, after)) if a != b), min(len(before), len(after)))
+    return f"{before[max(0, at - 80):at + 80]} | {after[max(0, at - 80):at + 80]}"
 
 
 def shared():
@@ -202,13 +268,13 @@ def live():
 def once():
     """3: both copies send waiting Tings on a timer. Each must arrive exactly once."""
     people = [person("carbon", f"friend-{n}") for n in range(20)]
+    count = lambda: http(TING)[1]["arrived"]  # noqa: E731
+    before = len(count())
     for n, uuid in enumerate(people):
         api(1 + n % 2, "/connections/docs/access", {"account": uuid})
-    count = lambda: http(TING)[1]["arrived"]  # noqa: E731
-    eventually("every Ting arrives", lambda: len(count()) >= state.get("tings", 0) + len(people), 60)
+    eventually("every Ting arrives", lambda: len(count()) >= before + len(people), 60)
     time.sleep(7)
     assert set(count().values()) == {1}, f"{sum(n > 1 for n in count().values())} of {len(count())} Tings arrived more than once"
-    state["tings"] = len(count())
 
 
 def stopping():
@@ -258,6 +324,7 @@ def again():
     """5: both copies started again with nothing kept."""
     for copy in COPY:
         same(picture(copy), copy)
+    for copy in COPY:
         assert call(copy, "drive", "whoami", {})["result"]["structuredContent"]["account"] == "oauth-owner"
 
 
