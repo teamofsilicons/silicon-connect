@@ -75,18 +75,20 @@ async fn app_proof(app: &App, scope: &str) -> Result<String> {
     Ok(proof.proof_token.expose().into())
 }
 async fn post(app: &App, path: &str, proof: &str, body: &Value) -> Result<Value> {
-    let reply = app
-        .http
+    let reply = send(app, path, proof, body).await?;
+    if !reply.status().is_success() {
+        return Err(unavailable());
+    }
+    reply.json().await.map_err(|_| unavailable())
+}
+async fn send(app: &App, path: &str, proof: &str, body: &Value) -> Result<reqwest::Response> {
+    app.http
         .post(format!("{}{path}", app.config.ting_backend_url))
         .bearer_auth(proof)
         .json(body)
         .send()
         .await
-        .map_err(|_| unavailable())?;
-    if !reply.status().is_success() {
-        return Err(unavailable());
-    }
-    reply.json().await.map_err(|_| unavailable())
+        .map_err(|_| unavailable())
 }
 fn enrollment(app: &App, subscribed: bool) -> Json<Value> {
     Json(json!({"data":{"subscribed":subscribed,"manage_url":app.config.ting_url}}))
@@ -337,7 +339,25 @@ async fn register(app: &App) -> Result<()> {
     let proof = app_proof(app, "types.manage").await?;
     for (name, description) in TYPES {
         let schema = json!({"type":"object","additionalProperties":false,"properties":{"resource_id":{"type":"string"},"name":{"type":"string"},"url":{"type":"string"},"account":{"type":"string"},"tools":{"type":"array","items":{"type":"string"}},"message":{"type":"string"},"status":{"type":"string"}},"required":["resource_id","name","url"]});
-        post(app,&format!("/v1/apps/{}/types",app.config.app_id),&proof,&json!({"type":format!("{}.{}",app.config.app_id,name),"description":description,"schema":schema})).await?;
+        let body = json!({"type":format!("{}.{}",app.config.app_id,name),"description":description,"schema":schema});
+        let path = format!("/v1/apps/{}/types", app.config.app_id);
+        let reply = send(app, &path, &proof, &body).await?;
+        let status = reply.status().as_u16();
+        if reply.status().is_success() {
+            continue;
+        }
+        let answer: Value = reply.json().await.unwrap_or_default();
+        // Ting keeps the definition it knows until an author of the app changes it there.
+        // Tings of that kind still arrive, so this must not stop all of them.
+        if answer["error"]["code"] == "type_exists" {
+            tracing::warn!(
+                kind = name,
+                "Ting keeps an older definition of this kind of Ting"
+            );
+            continue;
+        }
+        tracing::warn!(kind = name, status, "Ting refused a kind of Ting");
+        return Err(unavailable());
     }
     app.store.keep(&done, &true, now() + 86400)
 }
@@ -404,7 +424,11 @@ pub async fn worker(app: App) {
             tracing::warn!(code=%e.1.code,"Closing old confirmations will retry");
         }
         if !ready {
-            ready = register(&app).await.is_ok();
+            let registered = register(&app).await;
+            ready = registered.is_ok();
+            if let Err(e) = registered {
+                tracing::warn!(code=%e.1.code,"Telling Ting our kinds of Tings will retry");
+            }
         }
         if ready && let Err(e) = deliver_due(&app).await {
             tracing::warn!(code=%e.1.code,"Ting delivery will retry");

@@ -200,6 +200,9 @@ class Handler(accounts_fake.Handler):
                 return {"active": False}
             if path == f"/v1/apps/{APP_ID}/types":
                 self.proof("ting", "types.manage")
+                new = (body["description"], body["schema"])
+                if server.types.setdefault(body["type"], new) != new:  # like Ting: a kind that it knows keeps its definition
+                    raise ApiError(409, "type_exists", "This type already has a different definition. Use PATCH to update it.")
                 return {"type": body["type"]}
             if path == "/v1/tings":
                 self.proof("ting", "tings.send")
@@ -255,6 +258,7 @@ def start(listen="127.0.0.1", base=4253):
     last = servers[2]
     last.lock, last.state = threading.RLock(), state
     last.roles, last.contacts, last.subscribers, last.tings, last.down = {}, {}, set(), [], set()
+    last.types = {f"{APP_ID}.permissionRequested": ("Words from an earlier version.", {"type": "object"})}
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     return state
