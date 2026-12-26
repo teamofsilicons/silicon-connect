@@ -158,9 +158,10 @@ async fn postgres_copies_lose_no_write() {
     assert_eq!((ids.len(), different.len()), (400, 400));
 
     // Limits and timed work count for both together.
+    // The names are the test's own: requests above already count as "lookups".
     let turns = |f: &dyn Fn(&App) -> bool| (0..30).filter(|i| f([one, two][i % 2])).count();
     assert_eq!(
-        turns(&|app| app.store.within_limit("lookups", 10).unwrap()),
+        turns(&|app| app.store.within_limit("ours", 10).unwrap()),
         10
     );
     assert_eq!(turns(&|app| app.store.claim("sweep", 60).unwrap()), 1);
