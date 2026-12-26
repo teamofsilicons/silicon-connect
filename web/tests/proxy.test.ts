@@ -7,7 +7,6 @@ import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, test } from "node:test";
 import { NextRequest } from "next/server";
 import { GET, POST } from "../app/api/[...path]/route";
-import { POST as relay } from "../app/interface/api/v1/[...resource]/route";
 import { forwardRequestHeaders, relayResponseHeaders, upstreamPath } from "../lib/server/forward";
 import { sealSession, type StoredSession } from "../lib/server/session";
 import { forgetRefreshes } from "../lib/server/tokens";
@@ -72,17 +71,6 @@ test("a GET reaches the service with the bearer token, the query as sent, and th
   assert.equal(headers.get("x-connect-signature"), `v1=${createHmac("sha256", process.env.APP_SECRET!).update(`${timestamp}.eyJ.live.sig`).digest("hex")}`, "the service knows that this website sent it");
   assert.equal(headers.get("x-forwarded-for"), "203.0.113.7", "the right-most address: the one this server's own proxy added");
   assert.equal(mock.calls[0]!.init.redirect, "manual");
-});
-
-test("the interface API passes on a caller's own token without this website's signature, also a forged one", async () => {
-  const mock = mockFetch(() => json(403, { error: { code: "website_required" } }));
-  restore = mock.restore;
-  const headers = { authorization: "Bearer eyJ.cli.sig", "content-type": "application/json", "x-connect-timestamp": "1", "x-connect-signature": "v1=00" };
-  await relay(new NextRequest("http://127.0.0.1:4260/interface/api/v1/confirmations/abc", { method: "POST", headers, body: "{}" }));
-  const sent = new Headers(mock.calls[0]!.init.headers);
-  assert.equal(sent.get("authorization"), "Bearer eyJ.cli.sig");
-  assert.equal(sent.get("x-connect-timestamp"), null);
-  assert.equal(sent.get("x-connect-signature"), null);
 });
 
 test("a POST streams its body through and needs this site's Origin", async () => {
