@@ -15,6 +15,9 @@ use std::{path::Path, sync::Mutex};
 /// The only environment new records use. Rows of removed testing environments keep
 /// their own value and are never read again (they are not deleted).
 pub const ENV: &str = "production";
+/// Where PostgreSQL keeps a value encrypted with the master key: its name in `metadata`
+/// and what binds it. A wrong key shows here before anything else is read.
+pub const KEY_CHECK: (&str, &str) = ("key_check", "connect.postgres.key-check.v1");
 /// All record bodies, including provider grants, jobs and results, are encrypted.
 /// AAD binds ciphertext to its record and owner; indexes never contain secrets.
 /// `org_id` and `owner_id` both hold the owner: an account's uuid, or an organization
@@ -109,7 +112,7 @@ impl Store {
                 )
                 .optional()?;
             if let Some(marker) = marker {
-                let valid: bool = store.decrypt(&marker, "connect.postgres.key-check.v1")?;
+                let valid: bool = store.decrypt(&marker, KEY_CHECK.1)?;
                 if !valid {
                     return Err(Error::internal());
                 }
@@ -134,7 +137,7 @@ impl Store {
             }
             db.execute(
                 "INSERT OR IGNORE INTO metadata(name,value) VALUES('key_check',?)",
-                [store.encrypt(&true, "connect.postgres.key-check.v1")?],
+                [store.encrypt(&true, KEY_CHECK.1)?],
             )?;
         }
         Ok(store)
@@ -161,6 +164,11 @@ impl Store {
     }
     pub(crate) fn decrypt<T: DeserializeOwned>(&self, value: &str, aad: &str) -> Result<T> {
         Self::decrypt_cipher(&self.cipher, value, aad)
+    }
+    /// Whether `value` was encrypted with `key` for exactly the record `aad` names.
+    pub fn opens(key: &[u8; 32], value: &str, aad: &str) -> bool {
+        Self::decrypt_cipher::<serde::de::IgnoredAny>(&Aes256Gcm::new(key.into()), value, aad)
+            .is_ok()
     }
     fn decrypt_cipher<T: DeserializeOwned>(
         cipher: &Aes256Gcm,

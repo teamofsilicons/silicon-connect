@@ -89,6 +89,35 @@ impl Parameters for Vec<Value> {
 macro_rules! parameter_array { ($($n:literal),*) => { $(impl<T: ToSql> Parameters for [T; $n] { fn values(self) -> Result<Vec<Value>> { self.iter().map(|v| owned(v)).collect() } })* }; }
 parameter_array!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16);
 
+/// Opens one PostgreSQL connection by this service's rules: plain text only to this
+/// machine, and everywhere else TLS with the server's certificate and name checked,
+/// even when the address asks for less. The error never repeats the address.
+pub fn postgres_client(url: &str) -> Result<postgres::Client> {
+    let invalid = || rusqlite::Error::InvalidQuery;
+    let mut config: postgres::Config = url.parse().map_err(|_| invalid())?;
+    config.connect_timeout(std::time::Duration::from_secs(10));
+    let mut loopback = !config.get_hosts().is_empty();
+    for host in config.get_hosts() {
+        let postgres::config::Host::Tcp(host) = host else {
+            return Err(invalid());
+        };
+        loopback &= host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|a| a.is_loopback());
+    }
+    if config.get_hosts().is_empty() {
+        return Err(invalid());
+    }
+    if loopback {
+        return config.connect(postgres::NoTls).map_err(pg_error);
+    }
+    config.ssl_mode(postgres::config::SslMode::Require);
+    let connector = native_tls::TlsConnector::new().map_err(|_| invalid())?;
+    config
+        .connect(postgres_native_tls::MakeTlsConnector::new(connector))
+        .map_err(pg_error)
+}
+
 impl Connection {
     pub fn open(path: &Path) -> Result<Self> {
         Ok(Self {
@@ -97,43 +126,13 @@ impl Connection {
         })
     }
     pub fn postgres(url: &str) -> Result<Self> {
-        let mut config: postgres::Config =
-            url.parse().map_err(|_| rusqlite::Error::InvalidQuery)?;
-        config.connect_timeout(std::time::Duration::from_secs(10));
-        // Only a loopback address may use plaintext. Remote
-        // SQL gateways always require TLS with certificate/hostname verification,
-        // even when a caller's URL asks for prefer or disable.
-        if config.get_hosts().is_empty()
-            || config
-                .get_hosts()
-                .iter()
-                .any(|h| !matches!(h, postgres::config::Host::Tcp(_)))
-        {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
-        let loopback = config.get_hosts().iter().all(|h| match h {
-            postgres::config::Host::Tcp(h) => {
-                h.parse::<std::net::IpAddr>().is_ok_and(|a| a.is_loopback())
-            }
-            _ => false,
-        });
+        let url = url.to_owned();
         let (sender, receiver) = mpsc::channel::<Request>();
         let (ready_tx, ready_rx) = mpsc::channel();
         let thread = std::thread::Builder::new().name("connect-postgres".into()).spawn(move || {
-            let connected = if loopback {
-                config.connect(postgres::NoTls)
-            } else {
-                let mut config = config;
-                config.ssl_mode(postgres::config::SslMode::Require);
-                let connector = match native_tls::TlsConnector::new() {
-                    Ok(c) => postgres_native_tls::MakeTlsConnector::new(c),
-                    Err(_) => { let _ = ready_tx.send(Err(rusqlite::Error::InvalidQuery)); return; }
-                };
-                config.connect(connector)
-            };
-            let mut client = match connected {
+            let mut client = match postgres_client(&url) {
                 Ok(c) => c,
-                Err(_) => { let _ = ready_tx.send(Err(rusqlite::Error::InvalidQuery)); return; }
+                Err(e) => { let _ = ready_tx.send(Err(e)); return; }
             };
             let ready = (|| {
                 // Silicon Connect coordinates dispatch and families in one process. A

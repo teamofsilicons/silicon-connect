@@ -1,10 +1,8 @@
 //! PostgreSQL schema, in the private `connect` schema.
 use crate::{database::Connection, error::Result};
 
-pub(crate) fn initialize(db: &mut Connection) -> Result<()> {
-    let tx = db.transaction()?;
-    tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS metadata(name TEXT PRIMARY KEY,value TEXT NOT NULL);
+/// Every table. Each statement may run again: an update only ever adds to it.
+pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS metadata(name TEXT PRIMARY KEY,value TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS records(rowid BIGSERIAL UNIQUE NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,environment TEXT NOT NULL,org_id TEXT NOT NULL,owner_id TEXT NOT NULL,name TEXT,revision BIGINT NOT NULL DEFAULT 1,value TEXT NOT NULL,PRIMARY KEY(kind,id),UNIQUE(kind,environment,org_id,name));
          CREATE INDEX IF NOT EXISTS tenant_records ON records(kind,environment,org_id,owner_id);
          CREATE INDEX IF NOT EXISTS owner_records ON records(owner_id,kind);
@@ -16,8 +14,14 @@ pub(crate) fn initialize(db: &mut Connection) -> Result<()> {
          CREATE TABLE IF NOT EXISTS accounts_webhook_events(event_id TEXT PRIMARY KEY,event_type TEXT NOT NULL,occurred_at_ms BIGINT,received_at BIGINT NOT NULL);
          CREATE TABLE IF NOT EXISTS silicon_allowances(silicon_uuid TEXT NOT NULL,account_uuid TEXT NOT NULL,created_by TEXT NOT NULL,created_at BIGINT NOT NULL,PRIMARY KEY(silicon_uuid,account_uuid));
          REVOKE ALL ON ALL TABLES IN SCHEMA connect FROM PUBLIC;
-         REVOKE ALL ON ALL SEQUENCES IN SCHEMA connect FROM PUBLIC;",
-    )?;
+         REVOKE ALL ON ALL SEQUENCES IN SCHEMA connect FROM PUBLIC;";
+/// The name in `metadata` of when a server first worked on this database. From then on
+/// it holds newer data than the SQLite file, so `move-data` leaves it alone.
+pub const SERVED: &str = "served_at";
+
+pub(crate) fn initialize(db: &mut Connection) -> Result<()> {
+    let tx = db.transaction()?;
+    tx.execute_batch(SCHEMA)?;
     tx.execute(
         "INSERT OR IGNORE INTO metadata(name,value) VALUES('schema_version','1')",
         [],

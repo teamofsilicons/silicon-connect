@@ -12,6 +12,7 @@ mod hosts;
 mod identity_store;
 #[cfg(test)]
 mod interface_tests;
+mod move_data;
 mod oauth;
 mod operations;
 mod organizations;
@@ -49,6 +50,8 @@ struct Cli {
 enum Command {
     /// Serve the API (the default when no command is given).
     Serve,
+    /// Copy this service's SQLite database into the PostgreSQL database in DATABASE_URL.
+    MoveData(move_data::Options),
 }
 
 async fn discovery(State(app): State<App>) -> Json<Value> {
@@ -441,11 +444,15 @@ async fn main() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let cli = Cli::parse();
+    if let Some(Command::MoveData(options)) = cli.command {
+        return tokio::task::spawn_blocking(move || move_data::run(options)).await?;
+    }
     let (config, warnings) = Config::from_env().map_err(|message| anyhow::anyhow!(message))?;
     for warning in warnings {
         tracing::warn!("{warning}");
     }
     match cli.command.unwrap_or(Command::Serve) {
         Command::Serve => serve(config).await,
+        Command::MoveData(_) => unreachable!("handled before the settings are read"),
     }
 }
