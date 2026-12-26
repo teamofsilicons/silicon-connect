@@ -399,8 +399,8 @@ async fn postgres_copies_hand_out_a_host_job_and_a_download_once() {
     };
     let [first, second] = &mut polls;
     let ((_, reply), left) = tokio::select! {
-        reply = first => (reply.unwrap(), second),
-        reply = second => (reply.unwrap(), first),
+        reply = &mut *first => (reply.unwrap(), second),
+        reply = &mut *second => (reply.unwrap(), first),
     };
     let job = reply["data"]["jobs"][0]["id"].as_str().unwrap().to_owned();
     assert!(
