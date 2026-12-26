@@ -665,7 +665,7 @@ pub async fn make(
             ));
         }
         if host.is_none() {
-            crate::execution::network_policy(app, u).await?;
+            crate::execution::check_address(app, u).await?;
         }
     }
     let owner = group_owner.unwrap_or(a.uuid()).to_owned();

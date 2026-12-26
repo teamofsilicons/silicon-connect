@@ -245,7 +245,9 @@ async fn slow_mcp() -> (Arc<Slow>, String) {
                     state.started.notify_one();
                     std::future::pending().await
                 }
-                _ => StatusCode::ACCEPTED.into_response(),
+                _ if method.starts_with("notifications/") => StatusCode::ACCEPTED.into_response(),
+                // An MCP that does not know `server/discover`: the client goes on with `initialize`.
+                _ => StatusCode::BAD_REQUEST.into_response(),
             }
         }),
     );

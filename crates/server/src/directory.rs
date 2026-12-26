@@ -499,7 +499,7 @@ pub async fn request_release(
     ) {
         // Everyone will connect to it, so it must be reachable by everyone.
         ("http", Some(url), _) => {
-            crate::execution::network_policy(&app, url).await?;
+            crate::execution::check_address(&app, url).await?;
         }
         ("stdio", _, Some(_)) => {}
         _ => {

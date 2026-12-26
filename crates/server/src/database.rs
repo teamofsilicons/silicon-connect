@@ -567,13 +567,16 @@ fn failure(error: postgres::Error, phase: &str, sql: Option<&str>) -> Failure {
     use sha2::Digest;
     let fingerprint = sql.map(|s| hex::encode(sha2::Sha256::digest(s.as_bytes())));
     let code = error.code().map(|c| c.code());
-    tracing::error!(
-        phase,
-        sqlstate = code.unwrap_or("none"),
-        connection_closed = error.is_closed(),
-        sql_sha256 = fingerprint.as_deref().unwrap_or("none"),
-        "PostgreSQL operation failed"
-    );
+    // Two requests that want the same name are no failure: the second hears so.
+    if code != Some("23505") {
+        tracing::error!(
+            phase,
+            sqlstate = code.unwrap_or("none"),
+            connection_closed = error.is_closed(),
+            sql_sha256 = fingerprint.as_deref().unwrap_or("none"),
+            "PostgreSQL operation failed"
+        );
+    }
     // PostgreSQL detail may contain a conflicting record or private query value.
     // Do not propagate its text into the application's storage error log.
     Failure {

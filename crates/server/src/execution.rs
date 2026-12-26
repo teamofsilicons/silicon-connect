@@ -91,6 +91,16 @@ pub async fn network_policy(app: &App, url: &str) -> Result<NetworkPolicy> {
     silicon_connect_mcp::validate_public_url(url).await?;
     Ok(NetworkPolicy::PublicInternet)
 }
+/// Check an address that somebody entered. One that is not allowed is their mistake, and
+/// not a failure of the service behind it.
+pub async fn check_address(app: &App, url: &str) -> Result<()> {
+    match network_policy(app, url).await {
+        Err(error) if error.1.code == "unsafe_endpoint" => {
+            Err(Error(StatusCode::BAD_REQUEST, error.1))
+        }
+        checked => checked.map(|_| ()),
+    }
+}
 pub fn invalidated_error(unknown: bool) -> ApiError {
     ApiError{code:"access_changed".into(),message:"Access, account configuration or connection state changed while this request was pending.".into(),recovery:Some("Refresh access and inspect activity before repeating an action.".into()),outcome_unknown:unknown}
 }
