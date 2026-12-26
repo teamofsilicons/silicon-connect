@@ -1032,3 +1032,16 @@ async fn a_public_release_shows_exactly_what_was_reviewed() {
         StatusCode::NOT_FOUND
     );
 }
+#[tokio::test]
+async fn a_zero_byte_is_refused_in_ids_and_names() {
+    let f = fixture().await;
+    f.carbon("Ada", "c:ada");
+    for (method, path, body) in [
+        ("GET", "/api/v1/connections/a%00b", None),
+        ("DELETE", "/api/v1/hosts/a%00b", None),
+        ("POST", "/api/v1/hosts", Some(json!({"name":"desk\u{0}"}))),
+    ] {
+        let (status, body) = f.as_("Ada", method, path, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {path} {body}");
+    }
+}

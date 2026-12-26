@@ -1109,9 +1109,10 @@ async fn replace_existing_grant(
     }
     Ok(())
 }
-/// Whether the access token is too old for another call.
-fn expired(oauth: &Value) -> bool {
-    oauth.get("expires_at").and_then(Value::as_i64).unwrap_or(0) <= now() + 30
+/// An access token that ends this soon, in seconds, is too old for another call.
+const TOO_SOON: i64 = 30;
+fn ends_within(oauth: &Value, seconds: i64) -> bool {
+    oauth.get("expires_at").and_then(Value::as_i64).unwrap_or(0) <= now() + seconds
 }
 /// A renewal that began longer ago than this did not end properly. Every step of one has a
 /// limit, and together they stay below it.
@@ -1134,7 +1135,7 @@ pub fn stopped_working(grant: &ProviderGrant) -> Option<&'static str> {
             "A previous provider refresh had an uncertain outcome. Reconnect the account.",
         );
     }
-    (expired(oauth) && required(oauth, "refresh_token").is_err())
+    (ends_within(oauth, TOO_SOON) && required(oauth, "refresh_token").is_err())
         .then_some("The provider account expired and did not supply a refresh token.")
 }
 fn grant(app: &App, key: &str) -> Result<ProviderGrant> {
@@ -1145,8 +1146,9 @@ fn grant(app: &App, key: &str) -> Result<ProviderGrant> {
         )
     })
 }
-/// Whether this sign-in can be used as it is. An error when somebody has to sign in again.
-fn usable(grant: &ProviderGrant) -> Result<bool> {
+/// Whether this sign-in can be used as it is, for the next `seconds`. An error when
+/// somebody has to sign in again.
+fn usable(grant: &ProviderGrant, seconds: i64) -> Result<bool> {
     if grant.kind != "oauth" {
         return Ok(true);
     }
@@ -1154,13 +1156,13 @@ fn usable(grant: &ProviderGrant) -> Result<bool> {
         return Err(failure("provider_reconnect_required", reason));
     }
     let oauth = grant.oauth.as_ref().ok_or_else(Error::internal)?;
-    Ok(!expired(oauth) && !renewing(oauth))
+    Ok(!ends_within(oauth, seconds) && !renewing(oauth))
 }
 /// The provider account a call of `a` runs with, renewed when its access token is too old.
 pub async fn execution_grant(app: &App, c: &ConnectionRecord, a: &Auth) -> Result<ProviderGrant> {
     let key = connections::credential_key(&c.id, connections::execution_account(c, a.uuid()));
     let saved = grant(app, &key)?;
-    if usable(&saved)? {
+    if usable(&saved, TOO_SOON)? {
         return Ok(saved);
     }
     // On its own: a refresh token works once, so a renewal must not stop between asking the
@@ -1168,17 +1170,26 @@ pub async fn execution_grant(app: &App, c: &ConnectionRecord, a: &Auth) -> Resul
     let (app, c, a) = (app.clone(), c.clone(), a.clone());
     app.tasks
         .clone()
-        .spawn(async move { renew(&app, &c, &a, &key).await })
+        .spawn(async move { renew(&app, &c, &a, &key, &saved.secret).await })
         .await
         .map_err(|_| Error::internal())?
 }
-/// Renew a sign-in, once in all copies together. Two things see to that: the lock, and the
+/// Renew the sign-in whose access token is `old`, once in all copies together. Two things see to that: the lock, and the
 /// mark on the record, which only one copy can set and which outlives the lock.
-async fn renew(app: &App, c: &ConnectionRecord, a: &Auth, key: &str) -> Result<ProviderGrant> {
+async fn renew(
+    app: &App,
+    c: &ConnectionRecord,
+    a: &Auth,
+    key: &str,
+    old: &str,
+) -> Result<ProviderGrant> {
     let _guard = app.lock(&format!("credential:{key}")).await?;
     let previous = loop {
         let saved = grant(app, key)?;
-        if usable(&saved)? {
+        // Somebody renewed it meanwhile. However short their token lives, take it: with
+        // some providers another renewal would end it while they use it.
+        let enough = if saved.secret == old { TOO_SOON } else { 0 };
+        if usable(&saved, enough)? {
             return Ok(saved);
         }
         if !saved.oauth.as_ref().is_some_and(renewing) {
@@ -1320,7 +1331,7 @@ mod tests {
                         return (axum::http::StatusCode::BAD_REQUEST, refusal).into_response();
                     }
                     return Json(
-                        json!({"access_token":"renewed","token_type":"Bearer","expires_in":3600}),
+                        json!({"access_token":format!("renewed-{}",provider.exchanges.load(Ordering::SeqCst)),"token_type":"Bearer","expires_in":20}),
                     )
                     .into_response();
                 }
@@ -1601,7 +1612,7 @@ mod tests {
         for call in both {
             assert_eq!(
                 soon("the call", call).await.unwrap().unwrap().secret,
-                "renewed"
+                "renewed-1"
             );
         }
         assert_eq!(asked(), 1);
@@ -1619,7 +1630,7 @@ mod tests {
         );
         provider.answer.notify_one();
         soon("the renewal ends", f.app.tasks.wait()).await;
-        assert_eq!(grant(&other, &key).unwrap().secret, "renewed");
+        assert_eq!(grant(&other, &key).unwrap().secret, "renewed-2");
         assert_eq!(asked(), 2);
 
         // Its copy loses every database connection, and with them the lock, meanwhile.
@@ -1634,7 +1645,7 @@ mod tests {
         for call in [first, second] {
             assert_eq!(
                 soon("the call", call).await.unwrap().unwrap().secret,
-                "renewed"
+                "renewed-3"
             );
         }
         assert_eq!(asked(), 3);
@@ -1654,7 +1665,7 @@ mod tests {
             )
         };
         assert!(stopped_working(&mark(json!(now()))).is_none());
-        assert!(!usable(&mark(json!(now()))).unwrap());
+        assert!(!usable(&mark(json!(now())), 0).unwrap());
         assert!(stopped_working(&mark(json!(now() - RENEWAL_SECONDS))).is_some());
         assert!(stopped_working(&mark(Value::Null)).is_some());
     }

@@ -104,6 +104,7 @@ fn waiting<T>(f: impl FnOnce() -> T) -> T {
     }
 }
 
+pub const ZERO_BYTE: &str = "A name or an id cannot contain a zero byte.";
 pub struct Connection {
     backend: Backend,
     transaction: Cell<bool>,
@@ -407,6 +408,13 @@ impl Connection {
         }
     }
     fn query(&self, sql: &str, values: Vec<Value>) -> Result<Reply> {
+        // PostgreSQL cannot store it in a text, and nothing is ever found by it.
+        if values
+            .iter()
+            .any(|value| matches!(value, Value::Text(text) if text.contains('\0')))
+        {
+            return Err(rusqlite::Error::InvalidParameterName(ZERO_BYTE.into()));
+        }
         match &self.backend {
             Backend::Sqlite(db) => {
                 let mut statement = db.prepare(sql)?;
