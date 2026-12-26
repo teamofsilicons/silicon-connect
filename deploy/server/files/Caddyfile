@@ -1,4 +1,4 @@
-backend.connect.teamofsilicons.com {
+api.connect.teamofsilicons.com {
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:4380 {
 		# Calls to an MCP can take ten minutes, and answers may be streams.
