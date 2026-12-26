@@ -27,7 +27,7 @@ STATE = Path("/tmp/state.json")  # what one step leaves for the next
 OPENER = build_opener(ProxyHandler({}))
 
 
-def http(url, body=None, token=None, method=None, timeout=90, website=False):
+def http(url, body=None, token=None, method=None, timeout=90, website=False, raw=False):
     """Status and answer. Only a connection that breaks is an exception."""
     headers = {"Content-Type": "application/json"} | ({"Authorization": f"Bearer {token}"} if token else {})
     if website:  # as the website's server signs what somebody does there
@@ -37,13 +37,15 @@ def http(url, body=None, token=None, method=None, timeout=90, website=False):
     data = None if body is None else json.dumps(body).encode()
     try:
         with OPENER.open(Request(url, data, headers, method=method), timeout=timeout) as answer:
-            status, raw = answer.status, answer.read()
+            status, body = answer.status, answer.read()
     except HTTPError as error:
-        status, raw = error.code, error.read()
+        status, body = error.code, error.read()
+    if raw:
+        return status, body
     try:
-        return status, json.loads(raw)
+        return status, json.loads(body)
     except ValueError:
-        return status, raw
+        return status, body
 
 
 def api(copy, path, body=None, who="ada", method=None, website=False):
@@ -113,7 +115,7 @@ def picture(copy):
     """Everything somebody sees, in its order. Whether a host is online changes by itself."""
     connections = api(copy, "/connections")
     calls = [api(copy, f"/calls/{c['id']}") for c in api(copy, "/calls")]
-    pictures = [http(f"{COPY[copy]}/api/v1/calls/{c['id']}/assets/0", token=state["tokens"]["ada"])
+    pictures = [http(f"{COPY[copy]}/api/v1/calls/{c['id']}/assets/0", token=state["tokens"]["ada"], raw=True)
                 for c in calls if c["tool_name"] == "nested"]
     return {
         "me": {k: v for k, v in api(copy, "/me").items() if k != "expires_at"},
