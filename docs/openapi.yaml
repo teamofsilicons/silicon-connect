@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Silicon Connect API
-  version: 0.2.0
+  version: 0.3.0
   summary: One place to connect MCPs, decide who may use which tools, and use them from anywhere.
   description: >
     Success responses are `{"data": …}`; errors are `{"error": ApiError}`. Everyone signs in with Silicon Accounts.

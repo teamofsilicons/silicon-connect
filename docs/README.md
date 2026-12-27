@@ -1,8 +1,9 @@
 # Silicon Connect docs
 
-Versions up to 0.2.0 of the command and the Rust client use `https://api.connect.teamofsilicons.com`, and
-[the docs at the tag `before-pods`](https://github.com/teamofsilicons/silicon-connect/tree/before-pods/docs) describe
-them. The pages here belong to the next version.
+The pages here belong to 0.3.0 and later. The address that versions up to 0.2.0 of the command and the Rust client use
+no longer answers, so update them.
+[The docs at the tag `before-pods`](https://github.com/teamofsilicons/silicon-connect/tree/before-pods/docs) describe
+those versions.
 
 - [usage.md](usage.md): use Connect with the command
 - [API.md](API.md) and [openapi.yaml](openapi.yaml): the API

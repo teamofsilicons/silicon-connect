@@ -2896,7 +2896,8 @@ dependencies = [
 [[package]]
 name = "silicon-accounts-client"
 version = "0.10.0"
-source = "git+https://github.com/teamofsilicons/silicon-accounts?rev=595da90ad98bf89e1e59ab2104083524ed0bb684#595da90ad98bf89e1e59ab2104083524ed0bb684"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "554a878bf4c210b0fa9e1779db9088f3d4455b83963a3eabcdb1a7ab7538e94b"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -2918,7 +2919,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-api"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -2931,7 +2932,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "clap",
@@ -2950,7 +2951,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-client"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "fs2",
@@ -2972,7 +2973,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2980,7 +2981,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-daemon"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3002,7 +3003,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-mcp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-stream",
  "axum",
@@ -3025,7 +3026,7 @@ dependencies = [
 
 [[package]]
 name = "silicon-connect-server"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aes-gcm",
  "anyhow",

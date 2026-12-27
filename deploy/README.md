@@ -1,52 +1,40 @@
 # How Silicon Connect goes live
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 Silicon Connect runs in two places. A merge to `main` updates neither of them.
 
 | Part | Runs on | How a new version goes live | Guide |
 |---|---|---|---|
-| Website, `web` | Vercel | By hand, until the data has moved (`web/vercel.json`) | [vercel.md](vercel.md) |
-| Backend, `crates/server` | Its own small AWS server | By hand, with `server/apply.sh` | [server/README.md](server/README.md) |
+| Website, `web` | Vercel | By hand, because `web/vercel.json` switches builds of `main` off | [vercel.md](vercel.md) |
+| Backend, `crates/server` | Pods in our cluster on AWS, with PostgreSQL | By hand, with the image that `main` built | [silicon-infrastructure](https://github.com/teamofsilicons/silicon-infrastructure/blob/main/DEPLOYS.md) |
 
 People get the `silicon-connect` command from Silicon Apps; [scripts](../scripts/README.md) explains its releases.
 
 ## How it works
 
-**Until the data has moved, `main` is the version for the pods** ([pods/README.md](pods/README.md)), and the server still
-runs the version at the tag `before-pods`. An urgent fix for the server starts from that tag. Never put a program from
-`main` on it.
+- **Build:** every push to `main` runs `.github/workflows/backend.yml`, which tests the backend, builds its image and
+  uploads it. Nothing is live yet.
+- **Go live:** somebody names that image in silicon-infrastructure. `migrate` prepares the database, then new pods replace
+  the old ones without a gap.
+- [pod.yaml](pod.yaml) says what the infrastructure must provide, and [pods/README.md](pods/README.md) how the pods behave
+  and how to try them on your own computer.
+- `dns.py` changes one record of Silicon Connect and keeps the rest of the zone. Without `--apply` it only shows the plan.
 
-- **Backend:** somebody starts `.github/workflows/server.yml`, which tests it and publishes the program as a GitHub
-  release. Nothing is live yet. Somebody puts the build and its SHA-256 in `server/files/release` and runs
-  `server/apply.sh`. That sends the `server/files` folder to the server through AWS SSM, and `install.sh` there downloads
-  the program, checks it and restarts the service.
-- **On the server:** Caddy answers HTTPS and passes requests to the service, which systemd keeps running. A timer copies
-  the database to S3 every hour (`backup.py`).
-- **DNS:** `dns.py` changes one record of Silicon Connect and keeps the rest of the zone. Without `--apply` it only shows
-  the plan.
-- `server/stack.json` is the CloudFormation stack with the server, its fixed address and the backup bucket.
+## Settings and data
 
-## Check a change
+[pod.yaml](pod.yaml) lists the backend's settings and secrets by name. The settings' values are in silicon-infrastructure,
+the website's in Vercel, and secrets only in the secret stores of both, never here. All data is in PostgreSQL.
 
-```sh
-python3 -m json.tool deploy/server/stack.json > /dev/null
-caddy validate --adapter caddyfile --config deploy/server/files/Caddyfile
-```
+## The old server
 
-There is no copy of production to try a change on. Try the service itself with `python3 tests/e2e/serve.py`.
-
-## Settings, addresses and data
-
-Public settings are in `server/files/service.env`, the address it answers on in `server/files/Caddyfile`, and the
-website's settings in Vercel. Secrets are in AWS SSM and Vercel, never here. All data is on the server; its guide
-explains backup and restore.
+Until 26 December 2026 the backend ran on a server of its own, with SQLite. That server is gone. `server/` still has its
+files, because `pods/from-live.sh` uses them to test the move of old data. Nothing there goes live any more.
 
 ## Things that surprise people
 
-- Database changes run when the service starts. Never go back to an older program after one: fix forward, or restore a
-  backup.
-- The service refuses to start without a database, so a lost disk cannot turn into an empty Connect.
+- `migrate` changes the database before a new version starts. Before going back to an older one, check that it can work
+  with the changed tables.
 - `dns.py` needs a `silicon-write` checkout next to this one, and the DNS company replaces the whole zone on every write:
   never run two such changes at once.
 - A change of the backend and the website that belong together: put the backend live first.
