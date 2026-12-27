@@ -304,7 +304,7 @@ impl Accounts {
         };
         self.store.within_limit("lookups", limit)
     }
-    /// `GET /v1/accounts/{uuid}`. `None` when the optional-lookup budget is spent.
+    /// `GET /accounts/{uuid}`. `None` when the optional-lookup budget is spent.
     pub async fn lookup(&self, uuid: &str, required: bool) -> Result<Option<AccountSummary>> {
         if !self.take_lookup_budget(required)? {
             return Ok(None);
@@ -329,7 +329,7 @@ impl Accounts {
             )),
         }
     }
-    /// `GET /v1/apps/{app_id}/users/{uuid}`: the display name and photo an account
+    /// `GET /apps/{app_id}/users/{uuid}`: the display name and photo an account
     /// shares by signing in to Silicon Connect (an app's lookup carries neither). `None` for
     /// an account that never signed in here, or when Accounts does not answer in
     /// time: names are cosmetic, so this never fails a request.
@@ -690,7 +690,7 @@ mod reconciliation_tests {
                 f.as_(
                     uuid,
                     "POST",
-                    "/api/v1/connections",
+                    "/api/connections",
                     Some(connection(uuid, "none", "circle"))
                 )
                 .await

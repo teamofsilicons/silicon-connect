@@ -5,7 +5,7 @@ import { serverEnv } from "./env";
 
 async function read<T>(path: string): Promise<{ status: number; data: T | null }> {
   try {
-    const response = await fetch(`${serverEnv().appApiUrl}/api/v1${path}`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(8_000) });
+    const response = await fetch(`${serverEnv().appApiUrl}/api${path}`, { next: { revalidate: 300 }, signal: AbortSignal.timeout(8_000) });
     return { status: response.status, data: response.ok ? ((await response.json()) as { data: T }).data : null };
   } catch {
     return { status: 0, data: null };

@@ -103,7 +103,7 @@ async fn active_subscription(app: &App, a: &Auth) -> Result<Option<String>> {
     let token = app_proof(app, "subscriptions.read").await?;
     let result = post(
         app,
-        "/v1/subscriptions/query",
+        "/subscriptions/query",
         &token,
         &json!({
             "app_id":app.config.app_id,"for":a.uuid(),"limit":100
@@ -134,7 +134,7 @@ pub async fn unsubscribe(State(app): State<App>, a: Auth) -> Result<Json<Value>>
         let token = app_proof(&app, "subscriptions.revoke").await?;
         post(
             &app,
-            "/v1/subscriptions/revoke",
+            "/subscriptions/revoke",
             &token,
             &json!({"app_id":app.config.app_id,"id":id}),
         )
@@ -177,7 +177,7 @@ async fn subscribe(app: &App, a: &Auth) -> Result<()> {
     let token = user_proof(app, a, TING, &["subscriptions.register"]).await?;
     let result = post(
         app,
-        "/v1/subscriptions",
+        "/subscriptions",
         &token,
         &json!({"app_id":app.config.app_id,"for":a.uuid()}),
     )
@@ -340,7 +340,7 @@ async fn register(app: &App) -> Result<()> {
     for (name, description) in TYPES {
         let schema = json!({"type":"object","additionalProperties":false,"properties":{"resource_id":{"type":"string"},"name":{"type":"string"},"url":{"type":"string"},"account":{"type":"string"},"tools":{"type":"array","items":{"type":"string"}},"message":{"type":"string"},"status":{"type":"string"}},"required":["resource_id","name","url"]});
         let body = json!({"type":format!("{}.{}",app.config.app_id,name),"description":description,"schema":schema});
-        let path = format!("/v1/apps/{}/types", app.config.app_id);
+        let path = format!("/apps/{}/types", app.config.app_id);
         let reply = send(app, &path, &proof, &body).await?;
         let status = reply.status().as_u16();
         if reply.status().is_success() {
@@ -397,7 +397,7 @@ pub(crate) async fn deliver_due(app: &App) -> Result<()> {
             app.store.delete("ting_event", &event.id)?;
             continue;
         }
-        if post(app, "/v1/tings", &proof, &event.body).await.is_ok() {
+        if post(app, "/tings", &proof, &event.body).await.is_ok() {
             app.store.delete("ting_event", &event.id)?;
         } else {
             event.attempts = event.attempts.saturating_add(1);

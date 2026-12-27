@@ -66,7 +66,7 @@ test("the Silicon can use what was approved and nothing else", async () => {
   await silicon.getByRole("button", { name: "Run" }).click();
   await expect(silicon.getByRole("dialog").getByText(/provider-owner.*hello from the browser/).first()).toBeVisible();
   const id = connection.split("/").pop();
-  const refused = await silicon.evaluate(async path => (await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method: "tools/call", params: { name: "write", arguments: {} } }) })).status, `/api/api/v1/connections/${id}/mcp`);
+  const refused = await silicon.evaluate(async path => (await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method: "tools/call", params: { name: "write", arguments: {} } }) })).status, `/api/api/connections/${id}/mcp`);
   expect(refused).toBe(403);
 });
 
@@ -106,7 +106,7 @@ test("an MCP of your own works at once and waits for review before everybody see
   await owner.getByRole("button", { name: "Add", exact: true }).click();
   await expect(owner.getByRole("heading", { level: 1, name: "Weather notes" })).toBeVisible();
   await expect(owner.getByText("Only shared by you")).toBeVisible();
-  const { data } = await (await owner.request.get("/api/api/v1/catalog")).json();
+  const { data } = await (await owner.request.get("/api/api/catalog")).json();
   expect(data.some((entry: { name: string }) => entry.name === "Weather notes")).toBe(false);
 });
 

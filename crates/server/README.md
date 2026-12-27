@@ -9,7 +9,7 @@ this page explains the code.
 
 ## How a call runs
 
-`POST /api/v1/connections/{connection}/mcp` is the main request. From start to end:
+`POST /api/connections/{connection}/mcp` is the main request. From start to end:
 
 1. `main.rs` has every route. `auth.rs` takes the bearer, checks its signature, app, issuer and expiry
    (`accounts.rs`), and asks Silicon Accounts whether the sign-in is still live. Every request does this.
@@ -49,7 +49,7 @@ this page explains the code.
 ## API
 
 [OpenAPI](../../docs/openapi.yaml) and [the guide](../../docs/API.md). The service also serves them, at `/openapi.yaml`
-and `/interface-api`. Outside `/api/v1` there are only `/health`, `/healthz`, `/readyz`, `/webhooks/accounts` and the three
+and `/interface-api`. Outside `/api` there are only `/health`, `/healthz`, `/readyz`, `/webhooks/accounts` and the three
 `/oauth/` addresses that providers use.
 
 ## Run and test

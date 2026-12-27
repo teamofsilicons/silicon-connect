@@ -26,7 +26,7 @@ pub struct AccountRef {
     pub pfp_url: Option<String>,
 }
 
-/// The signed-in Carbon or Silicon (`GET /api/v1/me`).
+/// The signed-in Carbon or Silicon (`GET /api/me`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Me {
     #[serde(flatten)]
@@ -42,7 +42,7 @@ pub struct Me {
     pub admin: bool,
 }
 
-/// Public service discovery (`GET /api/v1/discovery`). Needs no sign-in.
+/// Public service discovery (`GET /api/discovery`). Needs no sign-in.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Discovery {
     pub app_id: String,
@@ -137,7 +137,7 @@ pub struct Permission {
     pub scopes: Vec<String>,
 }
 
-/// A service people connect by name (`GET /api/v1/services`).
+/// A service people connect by name (`GET /api/services`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Service {
     pub slug: String,
@@ -165,7 +165,7 @@ pub struct Service {
     pub requested: bool,
 }
 
-/// `POST /api/v1/services/{service}/connect`.
+/// `POST /api/services/{service}/connect`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServiceConnectInput {
@@ -195,7 +195,7 @@ pub struct ServiceConnected {
     pub authorization_url: Option<String>,
 }
 
-/// `GET /api/v1/services/{service}/status?from=c:ada`: what a Silicon may do with
+/// `GET /api/services/{service}/status?from=c:ada`: what a Silicon may do with
 /// somebody's service.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ServiceStatus {
@@ -214,7 +214,7 @@ pub struct ServiceStatus {
     pub request_id: Option<String>,
 }
 
-/// `POST /api/v1/service-requests`: ask for a service that is not ready yet, by its
+/// `POST /api/service-requests`: ask for a service that is not ready yet, by its
 /// `service` slug, or by `name` when Silicon Connect does not list it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -319,7 +319,7 @@ pub struct ToolSummary {
     pub read_only: Option<bool>,
 }
 
-/// A connection the caller can ask permission for (`GET /api/v1/requestable`).
+/// A connection the caller can ask permission for (`GET /api/requestable`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Requestable {
     pub id: String,
@@ -332,7 +332,7 @@ pub struct Requestable {
     pub allowed_tools: Option<Vec<String>>,
 }
 
-/// `POST /api/v1/requests`: ask somebody for their `service`, or for tools of a
+/// `POST /api/requests`: ask somebody for their `service`, or for tools of a
 /// `connection` you can find. The tool `*` asks for all.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -396,7 +396,7 @@ pub struct PermissionRequest {
     pub can_decide: bool,
 }
 
-/// `POST /api/v1/requests/{id}/decision`: approve (`true`) or reject (`false`) each
+/// `POST /api/requests/{id}/decision`: approve (`true`) or reject (`false`) each
 /// named tool. Tools left out stay pending.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -413,7 +413,7 @@ pub struct DecisionInput {
     pub block: bool,
 }
 
-/// Who may use one connection the caller manages (`GET /api/v1/access`).
+/// Who may use one connection the caller manages (`GET /api/access`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ConnectionAccess {
     pub connection_id: String,
@@ -588,7 +588,7 @@ pub struct Allowance {
     pub created_by: Option<AccountRef>,
 }
 
-/// `POST /api/v1/allow`: allow `account` (`c:`/`si:` id or uuid) to share with
+/// `POST /api/allow`: allow `account` (`c:`/`si:` id or uuid) to share with
 /// `silicon` (default: the caller, which must be a Silicon).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -678,7 +678,7 @@ pub struct Release {
     pub live: bool,
 }
 
-/// `POST /api/v1/directory/{entry}/release`: ask for a public release.
+/// `POST /api/directory/{entry}/release`: ask for a public release.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseInput {
@@ -686,7 +686,7 @@ pub struct ReleaseInput {
     pub message: String,
 }
 
-/// `POST /api/v1/directory/{entry}/review`: a reviewer's answer for the exact
+/// `POST /api/directory/{entry}/review`: a reviewer's answer for the exact
 /// `version` it looked at.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

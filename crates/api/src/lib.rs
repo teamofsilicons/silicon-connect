@@ -1005,7 +1005,7 @@ impl Client {
 }
 
 /// The canonical form of a backend URL (`https://backend.connect.teamofsilicons.com`,
-/// no trailing slash or `/api/v1`), checked the way [`Client::new`] checks it: HTTPS,
+/// no trailing slash or `/api`), checked the way [`Client::new`] checks it: HTTPS,
 /// or HTTP on this machine only, without credentials, query or fragment. Pure: it
 /// builds no HTTP client and touches no network, so it suits offline commands.
 pub fn canonical_backend_url(backend_url: &str) -> Result<String, Error> {
@@ -1041,10 +1041,10 @@ fn api_base(backend_url: &str) -> Result<Url, Error> {
         });
     }
     let path = base.path().trim_end_matches('/');
-    let api_path = if path.ends_with("/api/v1") {
+    let api_path = if path.ends_with("/api") {
         format!("{path}/")
     } else {
-        format!("{path}/api/v1/")
+        format!("{path}/api/")
     };
     base.set_path(&api_path);
     Ok(base)
@@ -1052,7 +1052,7 @@ fn api_base(backend_url: &str) -> Result<Url, Error> {
 
 fn backend_of(base: &Url) -> String {
     base.as_str()
-        .trim_end_matches("api/v1/")
+        .trim_end_matches("api/")
         .trim_end_matches('/')
         .to_owned()
 }
@@ -1140,7 +1140,7 @@ mod tests {
                 "https://Backend.Connect.teamofsilicons.com/",
                 "https://backend.connect.teamofsilicons.com",
             ),
-            ("http://127.0.0.1:4241/api/v1", "http://127.0.0.1:4241"),
+            ("http://127.0.0.1:4241/api", "http://127.0.0.1:4241"),
             ("https://example.test/proxy/", "https://example.test/proxy"),
         ] {
             assert_eq!(canonical_backend_url(input).unwrap(), expected, "{input}");
@@ -1187,7 +1187,7 @@ mod tests {
         let client = Client::new("https://example.test/proxy").unwrap();
         assert_eq!(
             client.endpoint(&["connections", "a/b?token=bad"]).as_str(),
-            "https://example.test/proxy/api/v1/connections/a%2Fb%3Ftoken=bad"
+            "https://example.test/proxy/api/connections/a%2Fb%3Ftoken=bad"
         );
         assert!(Client::new("https://secret@example.test").is_err());
         assert!(Client::new("https://example.test?token=bad").is_err());
@@ -1259,11 +1259,11 @@ mod tests {
         );
         let requests = server.await.unwrap();
         for (request, expected) in requests.iter().zip([
-            "GET /api/v1/directory?q=docs+%26+tools HTTP/1.1",
-            "GET /api/v1/directory/dir%2Fone HTTP/1.1",
-            "POST /api/v1/directory HTTP/1.1",
-            "PUT /api/v1/directory/dir%2Fone HTTP/1.1",
-            "DELETE /api/v1/directory/dir%2Fone HTTP/1.1",
+            "GET /api/directory?q=docs+%26+tools HTTP/1.1",
+            "GET /api/directory/dir%2Fone HTTP/1.1",
+            "POST /api/directory HTTP/1.1",
+            "PUT /api/directory/dir%2Fone HTTP/1.1",
+            "DELETE /api/directory/dir%2Fone HTTP/1.1",
         ]) {
             assert!(request.starts_with(expected), "{request}");
             assert!(request.contains("authorization: Bearer directory-fixture"));
@@ -1330,7 +1330,7 @@ mod tests {
             }
             requests
         });
-        let client = Client::new(&format!("http://{address}/api/v1")).unwrap();
+        let client = Client::new(&format!("http://{address}/api")).unwrap();
         let context = HostContext {
             host_id: "host/fixture".into(),
             host_token: "fixture-host-token".into(),
@@ -1367,7 +1367,7 @@ mod tests {
         {
             let lowered = request.to_ascii_lowercase();
             assert!(lowered.starts_with(&format!(
-                "post /api/v1/hosts/host%2ffixture/{path} http/1.1"
+                "post /api/hosts/host%2ffixture/{path} http/1.1"
             )));
             assert!(lowered.contains("authorization: bearer fixture-host-token"));
             assert!(!lowered.contains("x-connect-test"));
@@ -1467,7 +1467,7 @@ mod tests {
                 .iter()
                 .zip([Some(600_000), Some(u64::MAX), Some(0), None])
         {
-            assert!(request.starts_with("POST /api/v1/connections/connection/mcp HTTP/1.1"));
+            assert!(request.starts_with("POST /api/connections/connection/mcp HTTP/1.1"));
             let input: Value =
                 serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
             assert_eq!(input["timeout_ms"], json!(expected));
@@ -1582,7 +1582,7 @@ mod tests {
             json!({"deleted":true}),
             json!({"connected":false,"account":null,"label":"Not connected","kind":"per-user"}),
             json!({"disconnected":true}),
-            json!({"url":"https://b.example/api/v1/downloads/mpd_x","expires_at":2}),
+            json!({"url":"https://b.example/api/downloads/mpd_x","expires_at":2}),
             request.clone(),
             request,
             json!([]),
@@ -1668,20 +1668,20 @@ mod tests {
         assert!(client.access_overview(&ctx).await.unwrap().is_empty());
         let requests = server.await.unwrap();
         let expected = [
-            "GET /api/v1/discovery HTTP/1.1",
-            "GET /api/v1/me HTTP/1.1",
-            "GET /api/v1/allow?silicon=si%3Ascout HTTP/1.1",
-            "POST /api/v1/allow HTTP/1.1",
-            "DELETE /api/v1/allow/c:cy?silicon=si%3Ascout HTTP/1.1",
-            "POST /api/v1/directory/d1/access HTTP/1.1",
-            "GET /api/v1/directory/d1/access HTTP/1.1",
-            "DELETE /api/v1/directory/d1/access/si:scout HTTP/1.1",
-            "GET /api/v1/connections/notes/account?account=si%3Ascout HTTP/1.1",
-            "DELETE /api/v1/connections/notes/account?account=si%3Ascout HTTP/1.1",
-            "POST /api/v1/calls/call1/assets/0/ticket HTTP/1.1",
-            "POST /api/v1/requests HTTP/1.1",
-            "POST /api/v1/requests/r1/decision HTTP/1.1",
-            "GET /api/v1/access HTTP/1.1",
+            "GET /api/discovery HTTP/1.1",
+            "GET /api/me HTTP/1.1",
+            "GET /api/allow?silicon=si%3Ascout HTTP/1.1",
+            "POST /api/allow HTTP/1.1",
+            "DELETE /api/allow/c:cy?silicon=si%3Ascout HTTP/1.1",
+            "POST /api/directory/d1/access HTTP/1.1",
+            "GET /api/directory/d1/access HTTP/1.1",
+            "DELETE /api/directory/d1/access/si:scout HTTP/1.1",
+            "GET /api/connections/notes/account?account=si%3Ascout HTTP/1.1",
+            "DELETE /api/connections/notes/account?account=si%3Ascout HTTP/1.1",
+            "POST /api/calls/call1/assets/0/ticket HTTP/1.1",
+            "POST /api/requests HTTP/1.1",
+            "POST /api/requests/r1/decision HTTP/1.1",
+            "GET /api/access HTTP/1.1",
         ];
         for (index, (request, line)) in requests.iter().zip(expected).enumerate() {
             assert!(request.starts_with(line), "{request}");

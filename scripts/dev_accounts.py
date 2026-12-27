@@ -10,7 +10,7 @@
   - the MCP fixture providers (tests/e2e/fixtures.py) on 127.0.0.1:<base+2>;
   - silicon-connect-server on 127.0.0.1:<base+1>, data in <dir>/server, trusting the stack's access tokens;
 and points Silicon Connect's webhook at Silicon Accounts to http://127.0.0.1:<base+1>/webhooks/accounts with Silicon Connect's own
-app credentials (PUT /v1/apps/silicon-connect/webhook). The webhook's signing secret is kept in <dir>/webhook-secret (mode
+app credentials (PUT /apps/silicon-connect/webhook). The webhook's signing secret is kept in <dir>/webhook-secret (mode
 0600, never in git) and reaches the service only through its environment. A test ping then proves that deliveries
 arrive and verify; a stale secret is replaced and the service restarted.
 
@@ -288,7 +288,7 @@ def write_secret(cfg, secret):
 
 def new_secret(cfg):
     """Make Silicon Accounts sign with a fresh secret (it works before a URL is set) and keep it here."""
-    secret = app_call(cfg, "POST", f"/v1/apps/{APP_ID}/webhook/generate-secret")["secret"]
+    secret = app_call(cfg, "POST", f"/apps/{APP_ID}/webhook/generate-secret")["secret"]
     write_secret(cfg, secret)
     return secret
 
@@ -296,9 +296,9 @@ def new_secret(cfg):
 def ensure_webhook(cfg):
     """Point Silicon Connect's webhook at this service. PUT keeps the stored signing secret, so the local copy stays valid."""
     secret = read_secret(cfg) or new_secret(cfg)
-    current = app_call(cfg, "GET", f"/v1/apps/{APP_ID}/webhook")
+    current = app_call(cfg, "GET", f"/apps/{APP_ID}/webhook")
     if (current or {}).get("url") != cfg["webhook_url"] or not current.get("secret_set"):
-        saved = app_call(cfg, "PUT", f"/v1/apps/{APP_ID}/webhook", {"url": cfg["webhook_url"]})
+        saved = app_call(cfg, "PUT", f"/apps/{APP_ID}/webhook", {"url": cfg["webhook_url"]})
         if saved.get("secret"):  # Accounts had no secret and made one: that one signs from now on.
             secret = saved["secret"]
             write_secret(cfg, secret)
@@ -307,12 +307,12 @@ def ensure_webhook(cfg):
 
 def test_delivery(cfg, timeout=25):
     """Queue a ping and wait for its outcome: 'delivered', or the receiver's last HTTP status as text."""
-    queued = app_call(cfg, "POST", f"/v1/apps/{APP_ID}/webhook/test", expected=(200, 202))
+    queued = app_call(cfg, "POST", f"/apps/{APP_ID}/webhook/test", expected=(200, 202))
     delivery = queued["delivery_id"]
     deadline = time.time() + timeout
     last = None
     while time.time() < deadline:
-        detail = app_call(cfg, "GET", f"/v1/apps/{APP_ID}/webhook/deliveries/{delivery}")
+        detail = app_call(cfg, "GET", f"/apps/{APP_ID}/webhook/deliveries/{delivery}")
         if detail.get("status") == "delivered":
             return "delivered", queued["event_id"]
         attempts = detail.get("attempts") or []

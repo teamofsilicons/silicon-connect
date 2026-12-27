@@ -8,7 +8,7 @@ test.describe.configure({ mode: "serial" });
 let owner: Page, silicon: BrowserContext, connection = "";
 const contexts: BrowserContext[] = [];
 let errors: string[];
-const API = `${BASE}/api/api/v1`;
+const API = `${BASE}/api/api`;
 
 /** What the service answers the Silicon's call. */
 async function call(tool: string, to: string) {
@@ -47,7 +47,7 @@ test("the Carbon finds the question under Requests, reads it and allows it once"
   expect(forged.status()).toBe(403);
   // Nor can a program with the Carbon's own token.
   const { session } = await storedSession(contexts[0]!);
-  const answer = await fetch(`${process.env.SILICON_CONNECT_BACKEND_URL}/api/v1/confirmations/${question}`, { method: "POST", headers: { Authorization: `Bearer ${session.at}`, "Content-Type": "application/json" }, body: JSON.stringify({ choice: "ALLOW_ONCE" }) });
+  const answer = await fetch(`${process.env.SILICON_CONNECT_BACKEND_URL}/api/confirmations/${question}`, { method: "POST", headers: { Authorization: `Bearer ${session.at}`, "Content-Type": "application/json" }, body: JSON.stringify({ choice: "ALLOW_ONCE" }) });
   expect([answer.status, (await answer.json()).error.code]).toEqual([403, "website_required"]);
   await owner.goto("/requests");
   await expect(owner.getByLabel("1 waiting")).toBeVisible();
@@ -77,7 +77,7 @@ test("trashing offers one-time choices only, and a no does nothing", async () =>
 test("Always allow says what it means before it is chosen, on a phone too", async () => {
   const { question } = await call("send_message", "sam@example.com");
   // The fixture is not a Google address, so the page is told that it is.
-  await owner.route(`**/api/api/v1/confirmations/${question}`, async route => {
+  await owner.route(`**/api/api/confirmations/${question}`, async route => {
     const response = await route.fetch();
     const body = await response.json();
     if (body.data) body.data.google = true;

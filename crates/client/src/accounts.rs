@@ -547,7 +547,7 @@ impl SignIn {
         &self.app_id
     }
 
-    /// `POST /v1/device/authorize` with `client_id` = the app id: start a Carbon's sign-in.
+    /// `POST /device/authorize` with `client_id` = the app id: start a Carbon's sign-in.
     /// `label` names this machine on the approval page (e.g. `silicon-connect CLI on build-box`).
     pub async fn start_device(&self, label: Option<&str>) -> Result<DeviceStart, SignInError> {
         let authorization = self
@@ -685,7 +685,7 @@ impl SignIn {
         // method. Keep this narrow adapter until that method is published.
         let response = self
             .http
-            .post(self.endpoint("v1/oauth/token"))
+            .post(self.endpoint("oauth/token"))
             .header("Idempotency-Key", key)
             .form(&[
                 ("grant_type", "refresh_token"),
@@ -715,7 +715,7 @@ impl SignIn {
     pub async fn revoke(&self, refresh_token: &str) -> Result<(), SignInError> {
         let response = self
             .http
-            .post(self.endpoint("v1/oauth/revoke"))
+            .post(self.endpoint("oauth/revoke"))
             .form(&[
                 ("token", refresh_token.trim()),
                 ("token_type_hint", "refresh_token"),

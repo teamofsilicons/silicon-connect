@@ -31,7 +31,7 @@ from urllib.parse import quote, unquote, urlparse
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
-API = "/api/v1"
+API = "/api"
 CASES = ("works", "unsigned", "stranger", "wrong")
 JSON_ERRORS = (400, 415, 422)
 NOTHING = object()
@@ -371,7 +371,7 @@ class Test(Client):
         asked = self.want(None, "a browser asks first (CORS)", "OPTIONS", f"{API}/me", 204)
         self.ok("Authorization" in asked.headers.get("Access-Control-Allow-Headers", ""), "it may send the bearer")
         for method in ("GET", "POST"):
-            self.want("works", "an unknown path answers 404", method, "/api/v1/nothing/here", 404, "not_found")
+            self.want("works", "an unknown path answers 404", method, "/api/nothing/here", 404, "not_found")
         self.want(None, "an unknown path outside the API answers 404", "GET", "/nothing", 404, "not_found")
         self.want(None, "a wrong method is refused", "PUT", f"{API}/me", 405, who=self.ada, body={})
 
@@ -1195,7 +1195,7 @@ class Test(Client):
         self.ok(sum("duplicate" not in (r.json or {"duplicate": 1}) for r in replies) == 1, "one counts", f"{sum('duplicate' not in (r.json or {}) for r in replies)} counted")
         self.deliver(self.event("account.something_new", {"uuid": "x"}), name="an unknown kind of event is taken")
         # From here on Accounts itself sends the events, always to the last copy; the first one must know.
-        self.standin("PUT", self.accounts + "/v1/apps/silicon-connect/webhook", {"url": self.copies[-1] + "/webhooks/accounts"}, basic="silicon-connect:" + self.app_secret)
+        self.standin("PUT", self.accounts + "/apps/silicon-connect/webhook", {"url": self.copies[-1] + "/webhooks/accounts"}, basic="silicon-connect:" + self.app_secret)
 
         def change(who, action, body=None):
             answer = self.standin("POST", f"{self.accounts}/fixture/accounts/{who.uuid}/{action}", body or {})

@@ -63,7 +63,7 @@ The fake Accounts has no hosted pages, so signing in by hand needs the real one.
 
 Default addresses are in `lib/endpoints.ts`.
 
-Values are validated at server startup and read at request time. External production origins require HTTPS. Cookies use Secure and the __Host prefix on HTTPS. The proxy forwards only allowlisted headers and refreshes access tokens on the server; state-changing requests require the site's Origin. Browser paths `/api/api/v1/...` forward to the backend's `/api/v1/...`.
+Values are validated at server startup and read at request time. External production origins require HTTPS. Cookies use Secure and the __Host prefix on HTTPS. The proxy forwards only allowlisted headers and refreshes access tokens on the server; state-changing requests require the site's Origin. Browser paths `/api/api/...` forward to the backend's `/api/...`.
 
 ## Verification
 

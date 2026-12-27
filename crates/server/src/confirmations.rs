@@ -704,14 +704,14 @@ pub(crate) mod tests {
             }
             let input = json!({"name":"mail","transport":"http","url":format!("{}/workspace-tools", f.url),"auth_mode":"none","visibility":"circle"});
             let (status, body) = f
-                .as_("Ada", "POST", "/api/v1/connections", Some(input))
+                .as_("Ada", "POST", "/api/connections", Some(input))
                 .await;
             assert_eq!(status, StatusCode::OK, "{body}");
             let connection = body["data"]["id"].as_str().unwrap().into();
             Self { f, connection }
         }
         async fn send(&self, params: Value) -> (StatusCode, Value) {
-            let path = format!("/api/v1/connections/{}/mcp", self.connection);
+            let path = format!("/api/connections/{}/mcp", self.connection);
             let input = json!({"method":"tools/call","params":params});
             self.f.as_("Scout", "POST", &path, Some(input)).await
         }
@@ -730,7 +730,7 @@ pub(crate) mod tests {
             message.rsplit('/').next().unwrap().into()
         }
         async fn page(&self, who: &str, id: &str) -> (StatusCode, Value) {
-            let path = format!("/api/v1/confirmations/{id}");
+            let path = format!("/api/confirmations/{id}");
             let (status, body) = self.f.as_(who, "GET", &path, None).await;
             assert!(!body.to_string().contains("request_state"));
             (status, body["data"].clone())
@@ -764,7 +764,7 @@ pub(crate) mod tests {
             token: &str,
             [timestamp, signature]: [String; 2],
         ) -> Request<Body> {
-            Request::post(format!("/api/v1/confirmations/{id}"))
+            Request::post(format!("/api/confirmations/{id}"))
                 .header("content-type", "application/json")
                 .header("authorization", format!("Bearer {token}"))
                 .header(WEBSITE_TIMESTAMP, timestamp)
@@ -820,7 +820,7 @@ pub(crate) mod tests {
         assert_eq!(desk.waits("send_message", "hello").await, id);
 
         // The Silicon sees that its call waits, and has no way to answer.
-        let path = format!("/api/v1/calls/{id}");
+        let path = format!("/api/calls/{id}");
         let (_, call) = desk.f.as_("Scout", "GET", &path, None).await;
         assert_eq!(call["data"]["status"], AWAITING);
         assert_eq!(desk.page("Scout", &id).await.0, StatusCode::FORBIDDEN);
@@ -837,7 +837,7 @@ pub(crate) mod tests {
             StatusCode::NOT_FOUND
         );
         for (who, count) in [("Ada", 1), ("Bob", 0), ("Scout", 0)] {
-            let (_, body) = desk.f.as_(who, "GET", "/api/v1/confirmations", None).await;
+            let (_, body) = desk.f.as_(who, "GET", "/api/confirmations", None).await;
             assert_eq!(body["data"].as_array().unwrap().len(), count, "{who}");
         }
         assert!(desk.ran().is_empty());
@@ -900,7 +900,7 @@ pub(crate) mod tests {
         let id = desk.waits("send_message", "hello").await;
         // Ada's own valid token, as her CLI holds it, plain and with everything it could forge.
         let token = desk.f.token("Ada");
-        let path = format!("/api/v1/confirmations/{id}");
+        let path = format!("/api/confirmations/{id}");
         let input = Some(json!({"choice":"ALLOW_ONCE"}));
         let (status, body) = desk.f.call("POST", &path, Some(&token), input).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
@@ -946,7 +946,7 @@ pub(crate) mod tests {
             ["send_message:ALLOW_TOOL_ALWAYS", "send_message:remembered"]
         );
         // Silicon Connect's own permissions still decide first.
-        let path = format!("/api/v1/connections/{}/policies", desk.connection);
+        let path = format!("/api/connections/{}/policies", desk.connection);
         let off = json!({"tool":"send_message","enabled":false,"account":null});
         let (status, body) = desk.f.as_("Ada", "PUT", &path, Some(off)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -1006,7 +1006,7 @@ pub(crate) mod tests {
 
         // A cancelled call cannot be answered, and a prompt that wants typing is refused.
         let id = desk.waits("send_message", "never mind").await;
-        let path = format!("/api/v1/calls/{id}/cancel");
+        let path = format!("/api/calls/{id}/cancel");
         let (_, body) = desk.f.as_("Scout", "POST", &path, None).await;
         assert_eq!(body["data"]["error"]["outcome_unknown"], false, "{body}");
         let closed = desk.answer("Ada", &id, "ALLOW_ONCE").await;
@@ -1042,7 +1042,7 @@ pub(crate) mod tests {
         );
         // Access that ended while the call waited ends the call.
         let id = desk.waits("send_message", "x").await;
-        let path = format!("/api/v1/connections/{}", desk.connection);
+        let path = format!("/api/connections/{}", desk.connection);
         assert_eq!(
             desk.f.as_("Ada", "DELETE", &path, None).await.0,
             StatusCode::OK
@@ -1119,11 +1119,11 @@ pub(crate) mod tests {
         }
         let input = json!({"name":"team-mail","transport":"http","url":format!("{}/workspace-tools", f.url),"auth_mode":"shared","owner":"organization:studio","visibility":"organization:studio"});
         let (status, body) = f
-            .as_("Alice", "POST", "/api/v1/connections", Some(input))
+            .as_("Alice", "POST", "/api/connections", Some(input))
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         desk.connection = body["data"]["id"].as_str().unwrap().into();
-        let path = format!("/api/v1/connections/{}", desk.connection);
+        let path = format!("/api/connections/{}", desk.connection);
         let account = json!({"kind":"bearer","secret":"provider-token","label":"Team"});
         let saved = desk
             .f
@@ -1184,11 +1184,11 @@ pub(crate) mod tests {
             }
             let input = json!({"name":"own-mail","transport":"http","url":format!("{}/workspace-tools", f.url),"auth_mode":"per-user","owner":owner,"visibility":owner});
             let (status, body) = f
-                .as_("Alice", "POST", "/api/v1/connections", Some(input))
+                .as_("Alice", "POST", "/api/connections", Some(input))
                 .await;
             assert_eq!(status, StatusCode::OK, "{body}");
             let path = format!(
-                "/api/v1/connections/{}",
+                "/api/connections/{}",
                 body["data"]["id"].as_str().unwrap()
             );
             // Bert's own call, and the call of Bert's Silicon, each with its own account.
@@ -1215,11 +1215,11 @@ pub(crate) mod tests {
                         "{owner}: {who} and the call of {caller}: {page}"
                     );
                     for list in ["confirmations", "calls"] {
-                        let list = format!("/api/v1/{list}");
+                        let list = format!("/api/{list}");
                         let (status, body) = f.as_(who, "GET", &list, None).await;
                         assert_eq!((status, &body["data"]), (StatusCode::OK, &json!([])));
                     }
-                    let call = format!("/api/v1/calls/{id}");
+                    let call = format!("/api/calls/{id}");
                     let (status, _) = f.as_(who, "GET", &call, None).await;
                     assert_eq!(status, StatusCode::NOT_FOUND);
                 }

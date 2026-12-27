@@ -52,9 +52,9 @@ test("an admin sees who waits, describes the service and adds it", async () => {
 test("a Silicon of somebody else asks for it", async () => {
   await silicon.goto("/connections");
   link = await silicon.evaluate(async ([name, from]) => {
-    const services = (await (await fetch("/api/api/v1/services")).json()).data as { name: string; slug: string }[];
+    const services = (await (await fetch("/api/api/services")).json()).data as { name: string; slug: string }[];
     const service = services.find(item => item.name === name)!.slug;
-    const answer = await fetch("/api/api/v1/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ service, from, reason: "I keep your lists" }) });
+    const answer = await fetch("/api/api/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ service, from, reason: "I keep your lists" }) });
     return (await answer.json()).data.url as string;
   }, [NAME, owner]);
   expect(link).toMatch(/\/requests\/[^/]+$/);

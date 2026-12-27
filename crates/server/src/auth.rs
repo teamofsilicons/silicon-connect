@@ -277,7 +277,7 @@ mod tests {
         let child = "3ab13a61-b343-40c1-ad13-54b1a071a10a";
         f.carbon(owner, "c:uuid-owner");
         f.silicon(child, "si:uuid-child", owner);
-        let (status, body) = f.as_(child, "GET", "/api/v1/me", None).await;
+        let (status, body) = f.as_(child, "GET", "/api/me", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["uuid"], child);
         assert_eq!(body["data"]["custodian"]["uuid"], owner);
@@ -285,7 +285,7 @@ mod tests {
             .as_(
                 owner,
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(crate::test_support::connection(
                     "uuid-connection",
                     "none",
@@ -295,7 +295,7 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["owner"]["uuid"], owner);
-        let (status, body) = f.as_(child, "GET", "/api/v1/connections", None).await;
+        let (status, body) = f.as_(child, "GET", "/api/connections", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert!(body.to_string().contains("uuid-connection"));
         let (status, body) = f
@@ -307,7 +307,7 @@ mod tests {
             ))
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let (_, body) = f.as_(child, "GET", "/api/v1/connections", None).await;
+        let (_, body) = f.as_(child, "GET", "/api/connections", None).await;
         assert!(!body.to_string().contains("uuid-connection"));
     }
 
@@ -316,14 +316,14 @@ mod tests {
         let f = fixture().await;
         f.carbon("Ca1", "c:ada");
         f.silicon("Si1", "si:scout", "Ca1");
-        let (status, body) = f.as_("Ca1", "GET", "/api/v1/me", None).await;
+        let (status, body) = f.as_("Ca1", "GET", "/api/me", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["uuid"], "Ca1");
         assert_eq!(body["data"]["id"], "c:ada");
         assert_eq!(body["data"]["kind"], "carbon");
         assert_eq!(body["data"]["display_name"], "ada");
         assert!(body["data"]["custodian"].is_null());
-        let (status, body) = f.as_("Si1", "GET", "/api/v1/me", None).await;
+        let (status, body) = f.as_("Si1", "GET", "/api/me", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["kind"], "silicon");
         assert_eq!(body["data"]["custodian"]["uuid"], "Ca1");
@@ -346,18 +346,18 @@ mod tests {
         f.carbon("Ca2", "c:grace");
         f.stub.users.lock().unwrap().remove("Ca2");
         // A sign-in reads the user base once: an app's lookup carries no name or photo.
-        let (_, body) = f.as_("Ca1", "GET", "/api/v1/me", None).await;
+        let (_, body) = f.as_("Ca1", "GET", "/api/me", None).await;
         assert_eq!(body["data"]["display_name"], "Ada Lovelace", "{body}");
         assert_eq!(body["data"]["pfp_url"], "https://accounts.example/ada.png");
         assert_eq!(f.stub.user_reads.load(Ordering::SeqCst), 1);
-        f.as_("Ca1", "GET", "/api/v1/me", None).await;
+        f.as_("Ca1", "GET", "/api/me", None).await;
         assert_eq!(
             f.stub.user_reads.load(Ordering::SeqCst),
             1,
             "same sign-in: no new read"
         );
         // An account outside the user base keeps its id as its only name.
-        let (status, body) = f.as_("Ca2", "GET", "/api/v1/me", None).await;
+        let (status, body) = f.as_("Ca2", "GET", "/api/me", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["display_name"], "");
         assert!(
@@ -434,7 +434,7 @@ mod tests {
         ];
         for (token, code) in cases {
             let (status, body) = f
-                .call("GET", "/api/v1/connections", Some(&token), None)
+                .call("GET", "/api/connections", Some(&token), None)
                 .await;
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{code}: {body}");
             assert_eq!(body["error"]["code"], code, "{body}");
@@ -455,24 +455,24 @@ mod tests {
         let named = f.token_with("Ca1", |c| c["iss"] = json!("https://accounts.own.example"));
         // Until Accounts says who it is no token passes, and discovery still answers.
         let (status, _) = f
-            .call("GET", "/api/v1/connections", Some(&named), None)
+            .call("GET", "/api/connections", Some(&named), None)
             .await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        let (status, body) = f.call("GET", "/api/v1/discovery", None, None).await;
+        let (status, body) = f.call("GET", "/api/discovery", None, None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["data"]["accounts_url"], "");
 
         let refused = f.stub.issuer_reads.load(Ordering::SeqCst);
         *f.stub.issuer.lock().unwrap() = Some("https://accounts.own.example".into());
         let (status, body) = f
-            .call("GET", "/api/v1/connections", Some(&named), None)
+            .call("GET", "/api/connections", Some(&named), None)
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         // The address it is called at is not its name.
-        let (status, body) = f.as_("Ca1", "GET", "/api/v1/connections", None).await;
+        let (status, body) = f.as_("Ca1", "GET", "/api/connections", None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["error"]["code"], "wrong_issuer");
-        let (_, body) = f.call("GET", "/api/v1/discovery", None, None).await;
+        let (_, body) = f.call("GET", "/api/discovery", None, None).await;
         assert_eq!(body["data"]["accounts_url"], "https://accounts.own.example");
         assert_eq!(
             f.stub.issuer_reads.load(Ordering::SeqCst),
@@ -486,20 +486,20 @@ mod tests {
         let f = fixture().await;
         f.carbon("Ca1", "c:ada");
         assert_eq!(
-            f.as_("Ca1", "GET", "/api/v1/me", None).await.0,
+            f.as_("Ca1", "GET", "/api/me", None).await.0,
             StatusCode::OK
         );
         // Accounts rotates to a new key: the first token signed with it refetches.
         let rotated = TestKey::new("k2", 11);
         f.stub.keys.lock().unwrap().push(rotated.jwk());
         let token = rotated.sign(&f.claims("Ca1"));
-        let (status, body) = f.call("GET", "/api/v1/me", Some(&token), None).await;
+        let (status, body) = f.call("GET", "/api/me", Some(&token), None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(f.stub.jwks_requests.load(Ordering::SeqCst), 2);
         // A flood of unknown kids within the interval does not reach Accounts.
         for seed in 20..25 {
             let token = TestKey::new(&format!("forged-{seed}"), seed).sign(&f.claims("Ca1"));
-            let (status, body) = f.call("GET", "/api/v1/me", Some(&token), None).await;
+            let (status, body) = f.call("GET", "/api/me", Some(&token), None).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED);
             assert_eq!(body["error"]["code"], "unknown_signing_key");
         }
@@ -518,7 +518,7 @@ mod tests {
             ),
             (Some("Bearer "), "authentication_required"),
         ] {
-            let mut request = axum::http::Request::get("/api/v1/connections");
+            let mut request = axum::http::Request::get("/api/connections");
             if let Some(header) = header {
                 request = request.header("authorization", header);
             }
@@ -544,17 +544,17 @@ mod tests {
         f.carbon("Ca1", "c:ada");
         let old = f.token_with("Ca1", |c| c["iat"] = json!(now() - 120));
         assert_eq!(
-            f.call("GET", "/api/v1/me", Some(&old), None).await.0,
+            f.call("GET", "/api/me", Some(&old), None).await.0,
             StatusCode::OK
         );
         crate::accounts_webhook::revoke(&f.app, "Ca1", (now() - 60) * 1000, Some("access_removed"))
             .unwrap();
-        let (status, body) = f.call("GET", "/api/v1/me", Some(&old), None).await;
+        let (status, body) = f.call("GET", "/api/me", Some(&old), None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["error"]["code"], "signed_out");
         // A token issued after the revocation is a new sign-in: access returns.
         assert_eq!(
-            f.as_("Ca1", "GET", "/api/v1/me", None).await.0,
+            f.as_("Ca1", "GET", "/api/me", None).await.0,
             StatusCode::OK
         );
         assert_eq!(
@@ -569,7 +569,7 @@ mod tests {
         // Deleted accounts never authenticate again.
         crate::accounts_webhook::revoke(&f.app, "Ca1", now() * 1000, Some("deleted")).unwrap();
         let fresh = f.token_with("Ca1", |c| c["iat"] = json!(now() + 5));
-        let (status, body) = f.call("GET", "/api/v1/me", Some(&fresh), None).await;
+        let (status, body) = f.call("GET", "/api/me", Some(&fresh), None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["error"]["code"], "account_deleted");
     }
@@ -582,7 +582,7 @@ mod tests {
         let before = f.token_with("Ca1", |c| c["iat"] = json!(second));
         let after = f.token_with("Ca1", |c| c["iat"] = json!(second));
         assert_eq!(
-            f.call("GET", "/api/v1/me", Some(&before), None).await.0,
+            f.call("GET", "/api/me", Some(&before), None).await.0,
             StatusCode::OK
         );
         // An STK rotation half a second after `before` was issued, in the same second.
@@ -590,13 +590,13 @@ mod tests {
         f.stub.inactive.lock().unwrap().insert(before.clone());
         let introspections = f.stub.introspections.load(Ordering::SeqCst);
         let (status, body) = f
-            .call("GET", "/api/v1/connections", Some(&before), None)
+            .call("GET", "/api/connections", Some(&before), None)
             .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
         assert_eq!(body["error"]["code"], "signed_out");
         // A new sign-in in that same second is confirmed active and accepted.
         let (status, body) = f
-            .call("GET", "/api/v1/connections", Some(&after), None)
+            .call("GET", "/api/connections", Some(&after), None)
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
@@ -606,11 +606,11 @@ mod tests {
         // Older tokens are rejected locally, and a new token receives a live check.
         let older = f.token_with("Ca1", |c| c["iat"] = json!(second - 1));
         assert_eq!(
-            f.call("GET", "/api/v1/me", Some(&older), None).await.0,
+            f.call("GET", "/api/me", Some(&older), None).await.0,
             StatusCode::UNAUTHORIZED
         );
         assert_eq!(
-            f.as_("Ca1", "GET", "/api/v1/me", None).await.0,
+            f.as_("Ca1", "GET", "/api/me", None).await.0,
             StatusCode::OK
         );
         assert_eq!(
@@ -633,7 +633,7 @@ mod tests {
         let (status, body) = f
             .call(
                 "POST",
-                "/api/v1/hosts",
+                "/api/hosts",
                 Some(&token),
                 Some(json!({"name":"mac"})),
             )
@@ -643,7 +643,7 @@ mod tests {
         let (status, _) = f
             .call(
                 "POST",
-                "/api/v1/hosts",
+                "/api/hosts",
                 Some(&token),
                 Some(json!({"name":"mac-2"})),
             )
@@ -656,14 +656,14 @@ mod tests {
         );
         // Reads share the same verification boundary.
         assert_eq!(
-            f.call("GET", "/api/v1/hosts", Some(&token), None).await.0,
+            f.call("GET", "/api/hosts", Some(&token), None).await.0,
             StatusCode::OK
         );
         assert_eq!(f.stub.introspections.load(Ordering::SeqCst), 3);
         // Accounts says the sign-in ended: sensitive routes refuse at once.
         f.stub.inactive.lock().unwrap().insert(token.clone());
         assert_eq!(
-            f.call("GET", "/api/v1/connections", Some(&token), None)
+            f.call("GET", "/api/connections", Some(&token), None)
                 .await
                 .0,
             StatusCode::UNAUTHORIZED
@@ -671,7 +671,7 @@ mod tests {
         let (status, body) = f
             .call(
                 "POST",
-                "/api/v1/hosts",
+                "/api/hosts",
                 Some(&token),
                 Some(json!({"name":"mac-3"})),
             )

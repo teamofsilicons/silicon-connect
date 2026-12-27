@@ -42,7 +42,13 @@ use axum::{
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use state::{App, Config};
-use std::time::Duration;
+use std::{
+    collections::BTreeMap,
+    process::Command,
+    sync::atomic::{AtomicU64, Ordering},
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
+};
 
 const REPOSITORY: &str = "https://github.com/teamofsilicons/silicon-connect";
 
@@ -78,10 +84,97 @@ async fn discovery(State(app): State<App>) -> Json<Value> {
         version: env!("CARGO_PKG_VERSION").into(),
     }}))
 }
+struct HealthMetrics {
+    started: Instant,
+    requests_total: AtomicU64,
+    requests_by_endpoint: Mutex<BTreeMap<String, u64>>,
+}
+
+static HEALTH_METRICS: OnceLock<HealthMetrics> = OnceLock::new();
+
+fn metrics() -> &'static HealthMetrics {
+    HEALTH_METRICS.get_or_init(|| HealthMetrics {
+        started: Instant::now(),
+        requests_total: AtomicU64::new(0),
+        requests_by_endpoint: Mutex::new(BTreeMap::new()),
+    })
+}
+
+async fn count_requests(request: axum::extract::Request, next: middleware::Next) -> axum::response::Response {
+    let path = request.uri().path().to_owned();
+    let method = request.method().to_string();
+    let endpoint = request
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|matched| matched.as_str().to_owned())
+        .unwrap_or_else(|| path.clone());
+    let response = next.run(request).await;
+    if !matches!(path.as_str(), "/health" | "/healthz" | "/readyz") {
+        let current = metrics();
+        current.requests_total.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut counts) = current.requests_by_endpoint.lock() {
+            *counts.entry(format!("{method} {endpoint}")).or_default() += 1;
+        }
+    }
+    response
+}
+
+fn proc_bytes(file: &str, key: &str) -> Option<u64> {
+    std::fs::read_to_string(file)
+        .ok()?
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            (name.trim() == key)
+                .then(|| value.split_whitespace().next()?.parse::<u64>().ok())
+                .flatten()
+        })
+        .map(|value| value * 1024)
+}
+
+fn storage() -> (Option<u64>, Option<u64>) {
+    let Ok(output) = Command::new("df").args(["-kP", "/"]).output() else {
+        return (None, None);
+    };
+    let Some(line) = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .nth(1)
+        .map(str::to_owned)
+    else {
+        return (None, None);
+    };
+    let fields: Vec<_> = line.split_whitespace().collect();
+    if fields.len() < 3 {
+        return (None, None);
+    }
+    (
+        fields[2].parse::<u64>().ok().map(|value| value * 1024),
+        fields[1].parse::<u64>().ok().map(|value| value * 1024),
+    )
+}
+
 async fn health(State(app): State<App>) -> error::Result<Json<Value>> {
     app.store.health()?;
+    let current = metrics();
+    let (storage_used, storage_total) = storage();
+    let requests_by_endpoint = current
+        .requests_by_endpoint
+        .lock()
+        .map(|counts| counts.clone())
+        .unwrap_or_default();
     Ok(Json(
-        json!({"status":"ok","version":env!("CARGO_PKG_VERSION"),"source_revision":option_env!("CONNECT_BUILD_REVISION")}),
+        json!({
+            "status":"ok",
+            "service":"silicon-connect",
+            "uptime_seconds":current.started.elapsed().as_secs(),
+            "memory":{"used_bytes":proc_bytes("/proc/self/status", "VmRSS"),"total_bytes":proc_bytes("/proc/meminfo", "MemTotal")},
+            "storage":{"used_bytes":storage_used,"total_bytes":storage_total},
+            "requests_total":current.requests_total.load(Ordering::Relaxed),
+            "requests_by_endpoint":requests_by_endpoint,
+            "process":{"pid":std::process::id()},
+            "version":env!("CARGO_PKG_VERSION"),
+            "source_revision":option_env!("CONNECT_BUILD_REVISION")
+        }),
     ))
 }
 /// The program runs. It asks nobody.
@@ -183,7 +276,7 @@ async fn cross_origin(
     next: middleware::Next,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
-    if !request.uri().path().starts_with("/api/v1/") {
+    if !request.uri().path().starts_with("/api/") {
         return next.run(request).await;
     }
     let mut response = if request.method() == Method::OPTIONS {
@@ -238,156 +331,156 @@ fn router(app: App) -> Router {
                 )
             }),
         )
-        .route("/api/v1/discovery", get(discovery))
-        .route("/api/v1/me", get(me))
-        .route("/api/v1/organizations", get(organizations::get))
-        .route("/api/v1/organizations/{org}", get(organizations::show))
-        .route("/api/v1/catalog", get(directory::catalog))
-        .route("/api/v1/catalog/{entry}", get(directory::catalog_entry))
-        .route("/api/v1/reviews", get(directory::reviews))
-        .route("/api/v1/access", get(connections::access_overview))
-        .route("/api/v1/services", get(services::list))
-        .route("/api/v1/services/{service}", get(services::get))
+        .route("/api/discovery", get(discovery))
+        .route("/api/me", get(me))
+        .route("/api/organizations", get(organizations::get))
+        .route("/api/organizations/{org}", get(organizations::show))
+        .route("/api/catalog", get(directory::catalog))
+        .route("/api/catalog/{entry}", get(directory::catalog_entry))
+        .route("/api/reviews", get(directory::reviews))
+        .route("/api/access", get(connections::access_overview))
+        .route("/api/services", get(services::list))
+        .route("/api/services/{service}", get(services::get))
         .route(
-            "/api/v1/services/{service}/connect",
+            "/api/services/{service}/connect",
             post(services::connect),
         )
-        .route("/api/v1/services/{service}/status", get(services::status))
-        .route("/api/v1/service-requests", post(services::want))
+        .route("/api/services/{service}/status", get(services::status))
+        .route("/api/service-requests", post(services::want))
         .route(
-            "/api/v1/service-requests/{service}",
+            "/api/service-requests/{service}",
             delete(services::unwant),
         )
-        .route("/api/v1/admin", get(services::overview))
+        .route("/api/admin", get(services::overview))
         .route(
-            "/api/v1/admin/apps",
+            "/api/admin/apps",
             axum::routing::put(services::save_app).delete(services::delete_app),
         )
         .route(
-            "/api/v1/admin/services/{service}",
+            "/api/admin/services/{service}",
             axum::routing::put(services::save_service),
         )
         .route(
-            "/api/v1/admin/services/{service}/answer",
+            "/api/admin/services/{service}/answer",
             post(services::answer),
         )
-        .route("/api/v1/requestable", get(requests::requestable))
+        .route("/api/requestable", get(requests::requestable))
         .route(
-            "/api/v1/requests",
+            "/api/requests",
             get(requests::list).post(requests::create),
         )
         .route(
-            "/api/v1/requests/{request}",
+            "/api/requests/{request}",
             get(requests::get).delete(requests::cancel),
         )
         .route(
-            "/api/v1/requests/{request}/decision",
+            "/api/requests/{request}/decision",
             post(requests::decide),
         )
-        .route("/api/v1/confirmations", get(confirmations::list))
+        .route("/api/confirmations", get(confirmations::list))
         .route(
-            "/api/v1/confirmations/{call}",
+            "/api/confirmations/{call}",
             get(confirmations::get).post(confirmations::answer),
         )
-        .route("/api/v1/people", get(people::list))
-        .route("/api/v1/people/resolve", get(people::resolve))
+        .route("/api/people", get(people::list))
+        .route("/api/people/resolve", get(people::resolve))
         .route(
-            "/api/v1/contacts/connection",
+            "/api/contacts/connection",
             axum::routing::put(people::connect),
         )
-        .route("/api/v1/contacts", post(people::save))
-        .route("/api/v1/contacts/photos/{id}", get(people::photo))
+        .route("/api/contacts", post(people::save))
+        .route("/api/contacts/photos/{id}", get(people::photo))
         .route(
-            "/api/v1/notifications/subscription",
+            "/api/notifications/subscription",
             get(ting::subscription)
                 .post(ting::enroll)
                 .delete(ting::unsubscribe),
         )
         .route("/api/{*unknown}", get(not_found).post(not_found))
-        .route("/api/v1/reports", post(operations::report))
-        .route("/api/v1/allow", get(allowances::list).post(allowances::add))
-        .route("/api/v1/allow/{account}", delete(allowances::remove))
+        .route("/api/reports", post(operations::report))
+        .route("/api/allow", get(allowances::list).post(allowances::add))
+        .route("/api/allow/{account}", delete(allowances::remove))
         .route(
-            "/api/v1/directory",
+            "/api/directory",
             get(directory::list).post(directory::create),
         )
         .route(
-            "/api/v1/directory/{entry}",
+            "/api/directory/{entry}",
             get(directory::get)
                 .put(directory::update)
                 .delete(directory::remove),
         )
         .route(
-            "/api/v1/directory/{entry}/release",
+            "/api/directory/{entry}/release",
             post(directory::request_release).delete(directory::withdraw_release),
         )
-        .route("/api/v1/directory/{entry}/review", post(directory::review))
+        .route("/api/directory/{entry}/review", post(directory::review))
         .route(
-            "/api/v1/directory/{entry}/access",
+            "/api/directory/{entry}/access",
             get(directory::access_list).post(directory::share),
         )
         .route(
-            "/api/v1/directory/{entry}/access/{account}",
+            "/api/directory/{entry}/access/{account}",
             delete(directory::unshare),
         )
         .route(
-            "/api/v1/connections",
+            "/api/connections",
             get(connections::list).post(connections::create),
         )
         .route(
-            "/api/v1/connections/{connection}",
+            "/api/connections/{connection}",
             get(connections::get)
                 .patch(connections::update)
                 .delete(connections::remove),
         )
         .route(
-            "/api/v1/connections/{connection}/access",
+            "/api/connections/{connection}/access",
             get(connections::access_list).post(connections::invite),
         )
         .route(
-            "/api/v1/connections/{connection}/access/{account}",
+            "/api/connections/{connection}/access/{account}",
             delete(connections::uninvite),
         )
         .route(
-            "/api/v1/connections/{connection}/policies",
+            "/api/connections/{connection}/policies",
             get(connections::policies).put(connections::set_policy),
         )
         .route(
-            "/api/v1/connections/{connection}/account",
+            "/api/connections/{connection}/account",
             get(connections::account_get)
                 .post(connections::account_set)
                 .delete(connections::account_remove),
         )
         .route(
-            "/api/v1/connections/{connection}/account/authorize",
+            "/api/connections/{connection}/account/authorize",
             post(oauth::authorize),
         )
         .route(
-            "/api/v1/connections/{connection}/mcp",
+            "/api/connections/{connection}/mcp",
             post(execution::execute),
         )
-        .route("/api/v1/calls", get(execution::list))
-        .route("/api/v1/calls/{call}", get(execution::get))
-        .route("/api/v1/calls/{call}/assets", get(assets::list))
-        .route("/api/v1/calls/{call}/assets/{index}", get(assets::download))
+        .route("/api/calls", get(execution::list))
+        .route("/api/calls/{call}", get(execution::get))
+        .route("/api/calls/{call}/assets", get(assets::list))
+        .route("/api/calls/{call}/assets/{index}", get(assets::download))
         .route(
-            "/api/v1/calls/{call}/assets/{index}/ticket",
+            "/api/calls/{call}/assets/{index}/ticket",
             post(assets::ticket),
         )
-        .route("/api/v1/calls/{call}/cancel", post(execution::cancel))
-        .route("/api/v1/downloads/{ticket}", get(assets::redeem))
-        .route("/api/v1/hosts", get(hosts::list).post(hosts::create))
+        .route("/api/calls/{call}/cancel", post(execution::cancel))
+        .route("/api/downloads/{ticket}", get(assets::redeem))
+        .route("/api/hosts", get(hosts::list).post(hosts::create))
         .route(
-            "/api/v1/hosts/{host}",
+            "/api/hosts/{host}",
             get(hosts::get).delete(hosts::remove),
         )
-        .route("/api/v1/hosts/{host}/poll", post(hosts::poll))
+        .route("/api/hosts/{host}/poll", post(hosts::poll))
         .route(
-            "/api/v1/hosts/{host}/jobs/{job}/result",
+            "/api/hosts/{host}/jobs/{job}/result",
             post(hosts::complete),
         )
         .route(
-            "/api/v1/hosts/{host}/jobs/{job}/progress",
+            "/api/hosts/{host}/jobs/{job}/progress",
             post(hosts::progress),
         )
         .route("/webhooks/accounts", post(accounts_webhook::receive))
@@ -398,6 +491,7 @@ fn router(app: App) -> Router {
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), secure_headers))
         .layer(middleware::from_fn(cross_origin))
+        .layer(middleware::from_fn(count_requests))
         .with_state(app)
 }
 fn failed(error: error::Error) -> anyhow::Error {

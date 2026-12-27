@@ -1372,7 +1372,7 @@ mod access_tests {
         f
     }
     async fn ids(f: &Fixture, who: &str) -> Vec<(String, String)> {
-        let (status, body) = f.as_(who, "GET", "/api/v1/connections", None).await;
+        let (status, body) = f.as_(who, "GET", "/api/connections", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let mut out: Vec<(String, String)> = body["data"]
             .as_array()
@@ -1396,7 +1396,7 @@ mod access_tests {
             .as_(
                 "Scout",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("scout-private", "none", "")),
             )
             .await;
@@ -1408,21 +1408,21 @@ mod access_tests {
         f.as_(
             "Scout",
             "POST",
-            "/api/v1/connections",
+            "/api/connections",
             Some(connection("scout-circle", "none", "circle")),
         )
         .await;
         f.as_(
             "Ada",
             "POST",
-            "/api/v1/connections",
+            "/api/connections",
             Some(connection("ada-circle", "none", "circle")),
         )
         .await;
         f.as_(
             "Bob",
             "POST",
-            "/api/v1/connections",
+            "/api/connections",
             Some(connection("bob-circle", "none", "circle")),
         )
         .await;
@@ -1457,7 +1457,7 @@ mod access_tests {
             .as_(
                 "Cy",
                 "GET",
-                &format!("/api/v1/connections/{scout_private}"),
+                &format!("/api/connections/{scout_private}"),
                 None,
             )
             .await;
@@ -1467,7 +1467,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "PATCH",
-                &format!("/api/v1/connections/{scout_private}"),
+                &format!("/api/connections/{scout_private}"),
                 Some(json!({"name":"scout-tools","version":1})),
             )
             .await;
@@ -1477,7 +1477,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                &format!("/api/v1/connections/{scout_private}/access"),
+                &format!("/api/connections/{scout_private}/access"),
                 Some(json!({"account":"c:cy"})),
             )
             .await;
@@ -1494,7 +1494,7 @@ mod access_tests {
             .as_(
                 "Cy",
                 "DELETE",
-                &format!("/api/v1/connections/{scout_private}"),
+                &format!("/api/connections/{scout_private}"),
                 None,
             )
             .await;
@@ -1503,7 +1503,7 @@ mod access_tests {
             .as_(
                 "Pilot",
                 "PATCH",
-                "/api/v1/connections/scout-circle",
+                "/api/connections/scout-circle",
                 Some(json!({"name":"taken"})),
             )
             .await;
@@ -1513,7 +1513,7 @@ mod access_tests {
             .as_(
                 "Scout",
                 "DELETE",
-                &format!("/api/v1/connections/{scout_private}/access/c:cy"),
+                &format!("/api/connections/{scout_private}/access/c:cy"),
                 None,
             )
             .await;
@@ -1528,7 +1528,7 @@ mod access_tests {
             .as_(
                 "Cy",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("cy-tools", "none", "")),
             )
             .await;
@@ -1538,7 +1538,7 @@ mod access_tests {
             .as_(
                 "Cy",
                 "POST",
-                &format!("/api/v1/connections/{id}/access"),
+                &format!("/api/connections/{id}/access"),
                 Some(share("si:rover")),
             )
             .await;
@@ -1555,7 +1555,7 @@ mod access_tests {
             .as_(
                 "Cy",
                 "POST",
-                &format!("/api/v1/connections/{id}/access"),
+                &format!("/api/connections/{id}/access"),
                 Some(share("c:bob")),
             )
             .await;
@@ -1565,21 +1565,21 @@ mod access_tests {
             .as_(
                 "Bob",
                 "POST",
-                "/api/v1/allow",
+                "/api/allow",
                 Some(json!({"account":"c:cy","silicon":"si:rover"})),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["silicon"]["id"], "si:rover");
         assert_eq!(body["data"]["account"]["id"], "c:cy");
-        let (status, body) = f.as_("Rover", "GET", "/api/v1/allow", None).await;
+        let (status, body) = f.as_("Rover", "GET", "/api/allow", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["data"].as_array().unwrap().len(), 1);
         let (status, body) = f
             .as_(
                 "Cy",
                 "POST",
-                &format!("/api/v1/connections/{id}/access"),
+                &format!("/api/connections/{id}/access"),
                 Some(share("si:rover")),
             )
             .await;
@@ -1589,12 +1589,12 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/v1/allow",
+                "/api/allow",
                 Some(json!({"account":"c:ada","silicon":"si:rover"})),
             )
             .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
-        let (status, body) = f.as_("Cy", "GET", "/api/v1/allow", None).await;
+        let (status, body) = f.as_("Cy", "GET", "/api/allow", None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"]["code"], "not_a_silicon");
         // Within a circle no allowance is needed.
@@ -1602,7 +1602,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("ada-tools", "none", "")),
             )
             .await;
@@ -1611,19 +1611,19 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                &format!("/api/v1/connections/{ada}/access"),
+                &format!("/api/connections/{ada}/access"),
                 Some(share("si:pilot")),
             )
             .await;
         assert_eq!(status, StatusCode::OK);
         // Removing the allowance blocks new shares (existing grants stay).
-        let (status, _) = f.as_("Rover", "DELETE", "/api/v1/allow/c:cy", None).await;
+        let (status, _) = f.as_("Rover", "DELETE", "/api/allow/c:cy", None).await;
         assert_eq!(status, StatusCode::OK);
         let (_, body) = f
             .as_(
                 "Cy",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("cy-more", "none", "")),
             )
             .await;
@@ -1632,7 +1632,7 @@ mod access_tests {
             .as_(
                 "Cy",
                 "POST",
-                &format!("/api/v1/connections/{more}/access"),
+                &format!("/api/connections/{more}/access"),
                 Some(share("si:rover")),
             )
             .await;
@@ -1646,7 +1646,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("docs", "none", "")),
             )
             .await;
@@ -1656,7 +1656,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                &format!("/api/v1/connections/{id}/access"),
+                &format!("/api/connections/{id}/access"),
                 Some(json!({"account":"c:nobody"})),
             )
             .await;
@@ -1666,7 +1666,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                &format!("/api/v1/connections/{id}/access"),
+                &format!("/api/connections/{id}/access"),
                 Some(json!({"account":"C:BOB"})),
             )
             .await;
@@ -1676,7 +1676,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "PUT",
-                &format!("/api/v1/connections/{id}/policies"),
+                &format!("/api/connections/{id}/policies"),
                 Some(json!({"tool":"write","account":"c:bob","enabled":false})),
             )
             .await;
@@ -1686,7 +1686,7 @@ mod access_tests {
             .as_(
                 "Bob",
                 "GET",
-                &format!("/api/v1/connections/{id}/policies"),
+                &format!("/api/connections/{id}/policies"),
                 None,
             )
             .await;
@@ -1695,7 +1695,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "GET",
-                &format!("/api/v1/connections/{id}/access"),
+                &format!("/api/connections/{id}/access"),
                 None,
             )
             .await;
@@ -1704,7 +1704,7 @@ mod access_tests {
             .as_(
                 "Bob",
                 "GET",
-                &format!("/api/v1/connections/{id}/access"),
+                &format!("/api/connections/{id}/access"),
                 None,
             )
             .await;
@@ -1719,7 +1719,7 @@ mod access_tests {
                 .as_(
                     who,
                     "POST",
-                    "/api/v1/connections",
+                    "/api/connections",
                     Some(connection("docs", "none", "")),
                 )
                 .await;
@@ -1729,7 +1729,7 @@ mod access_tests {
                 f.as_(
                     who,
                     "POST",
-                    &format!("/api/v1/connections/{id}/access"),
+                    &format!("/api/connections/{id}/access"),
                     Some(json!({"account":"c:ada"})),
                 )
                 .await;
@@ -1740,22 +1740,22 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("docs", "none", "")),
             )
             .await;
         assert_eq!(status, StatusCode::CONFLICT);
-        let (status, body) = f.as_("Ada", "GET", "/api/v1/connections/docs", None).await;
+        let (status, body) = f.as_("Ada", "GET", "/api/connections/docs", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["data"]["owner"]["id"], "c:ada");
-        let (status, body) = f.as_("Bob", "GET", "/api/v1/connections/docs", None).await;
+        let (status, body) = f.as_("Bob", "GET", "/api/connections/docs", None).await;
         assert_eq!(body["data"]["owner"]["id"], "c:bob", "{status}");
         // Scout sees none named docs; Cy sees only its own.
         let (status, _) = f
-            .as_("Scout", "GET", "/api/v1/connections/docs", None)
+            .as_("Scout", "GET", "/api/connections/docs", None)
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
-        let (_, body) = f.as_("Ada", "GET", "/api/v1/connections", None).await;
+        let (_, body) = f.as_("Ada", "GET", "/api/connections", None).await;
         let mine = body["data"]
             .as_array()
             .unwrap()
@@ -1768,11 +1768,11 @@ mod access_tests {
         f.as_(
             "Ada",
             "DELETE",
-            &format!("/api/v1/connections/{mine}"),
+            &format!("/api/connections/{mine}"),
             None,
         )
         .await;
-        let (status, body) = f.as_("Ada", "GET", "/api/v1/connections/docs", None).await;
+        let (status, body) = f.as_("Ada", "GET", "/api/connections/docs", None).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body["error"]["code"], "ambiguous_name");
         let message = body["error"]["message"].as_str().unwrap();
@@ -1789,7 +1789,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("personal", "per-user", "circle")),
             )
             .await;
@@ -1798,7 +1798,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("team", "shared", "circle")),
             )
             .await;
@@ -1809,7 +1809,7 @@ mod access_tests {
             .as_(
                 "Scout",
                 "POST",
-                &format!("/api/v1/connections/{personal}/account"),
+                &format!("/api/connections/{personal}/account"),
                 Some(secret.clone()),
             )
             .await;
@@ -1820,7 +1820,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "GET",
-                &format!("/api/v1/connections/{personal}/account?account=si:scout"),
+                &format!("/api/connections/{personal}/account?account=si:scout"),
                 None,
             )
             .await;
@@ -1836,7 +1836,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "GET",
-                &format!("/api/v1/connections/{personal}/account"),
+                &format!("/api/connections/{personal}/account"),
                 None,
             )
             .await;
@@ -1850,7 +1850,7 @@ mod access_tests {
                 .as_(
                     who,
                     "GET",
-                    &format!("/api/v1/connections/{personal}/account?account=si:scout"),
+                    &format!("/api/connections/{personal}/account?account=si:scout"),
                     None,
                 )
                 .await;
@@ -1863,7 +1863,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "DELETE",
-                &format!("/api/v1/connections/{personal}/account?account=si:scout"),
+                &format!("/api/connections/{personal}/account?account=si:scout"),
                 None,
             )
             .await;
@@ -1872,7 +1872,7 @@ mod access_tests {
             .as_(
                 "Scout",
                 "GET",
-                &format!("/api/v1/connections/{personal}/account"),
+                &format!("/api/connections/{personal}/account"),
                 None,
             )
             .await;
@@ -1882,7 +1882,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                &format!("/api/v1/connections/{personal}/account"),
+                &format!("/api/connections/{personal}/account"),
                 Some(secret.clone()),
             )
             .await;
@@ -1891,7 +1891,7 @@ mod access_tests {
             .as_(
                 "Scout",
                 "GET",
-                &format!("/api/v1/connections/{personal}/account"),
+                &format!("/api/connections/{personal}/account"),
                 None,
             )
             .await;
@@ -1901,7 +1901,7 @@ mod access_tests {
             .as_(
                 "Scout",
                 "POST",
-                &format!("/api/v1/connections/{shared}/account"),
+                &format!("/api/connections/{shared}/account"),
                 Some(secret.clone()),
             )
             .await;
@@ -1910,7 +1910,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                &format!("/api/v1/connections/{shared}/account"),
+                &format!("/api/connections/{shared}/account"),
                 Some(secret),
             )
             .await;
@@ -1919,7 +1919,7 @@ mod access_tests {
             .as_(
                 "Scout",
                 "GET",
-                &format!("/api/v1/connections/{shared}/account"),
+                &format!("/api/connections/{shared}/account"),
                 None,
             )
             .await;
@@ -1942,7 +1942,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("ada-tools", "none", "")),
             )
             .await;
@@ -1953,7 +1953,7 @@ mod access_tests {
                 .as_(
                     "Ada",
                     "POST",
-                    &format!("/api/v1/connections/{id}/access"),
+                    &format!("/api/connections/{id}/access"),
                     Some(json!({"account": input})),
                 )
                 .await;
@@ -1992,7 +1992,7 @@ mod access_tests {
             .as_(
                 "Cy",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("cy-tools", "none", "")),
             )
             .await;
@@ -2002,7 +2002,7 @@ mod access_tests {
             let (status, body) = f
                 .call(
                     "POST",
-                    &format!("/api/v1/connections/{id}/access"),
+                    &format!("/api/connections/{id}/access"),
                     Some(&token),
                     Some(json!({"account": format!("c:made-up-{n}")})),
                 )
@@ -2012,7 +2012,7 @@ mod access_tests {
         let (status, body) = f
             .call(
                 "POST",
-                &format!("/api/v1/connections/{id}/access"),
+                &format!("/api/connections/{id}/access"),
                 Some(&token),
                 Some(json!({"account":"c:made-up-final"})),
             )
@@ -2024,7 +2024,7 @@ mod access_tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("ada-tools", "none", "")),
             )
             .await;
@@ -2033,7 +2033,7 @@ mod access_tests {
             f.as_(
                 "Ada",
                 "POST",
-                &format!("/api/v1/connections/{ada}/access"),
+                &format!("/api/connections/{ada}/access"),
                 Some(json!({"account":"c:bob"}))
             )
             .await
@@ -2202,7 +2202,7 @@ mod access_tests {
             .unwrap();
         for who in ["Ada", "Scout", "Bob"] {
             assert!(ids(&f, who).await.is_empty());
-            let (status, _) = f.as_(who, "GET", "/api/v1/connections/aB0", None).await;
+            let (status, _) = f.as_(who, "GET", "/api/connections/aB0", None).await;
             assert_eq!(status, StatusCode::NOT_FOUND);
         }
         // A typed write keeps every field of the older shape.

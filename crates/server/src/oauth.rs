@@ -1477,7 +1477,7 @@ mod tests {
         };
         for (who, manages) in [("Alice", true), ("Scout", false)] {
             let (_, body) = f
-                .as_(who, "GET", "/api/v1/connections/connection", None)
+                .as_(who, "GET", "/api/connections/connection", None)
                 .await;
             let data = &body["data"];
             assert_eq!(data["status"], status, "{who}: {body}");

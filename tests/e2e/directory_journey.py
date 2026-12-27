@@ -70,22 +70,22 @@ def run(journey, request):
     headers = journey.api_session("owner")
     api_connections = []
     for mode in ("none", "shared", "per-user"):
-        raw = request(journey.backend + "/api/v1/connections", {
+        raw = request(journey.backend + "/api/connections", {
             "name": "api-default-" + mode, "transport": "http",
             "url": journey.provider + "/mcp/public", "auth_mode": mode,
         }, headers=headers)["data"]
         api_connections.append(raw["id"])
         assert raw["visibility"] == "invited", raw
     check("Raw API omission defaults to invite-only for every authentication mode")
-    refused = request(journey.backend + "/api/v1/connections", {
+    refused = request(journey.backend + "/api/connections", {
         "name": "api-everyone", "transport": "http", "url": journey.provider + "/mcp/public", "auth_mode": "none", "visibility": "everyone",
     }, headers=headers, expected=400)
     check("An unknown visibility is refused", refused["error"]["code"] == "invalid_input", refused)
-    stale = request(journey.backend + "/api/v1/directory/" + entry["id"],
+    stale = request(journey.backend + "/api/directory/" + entry["id"],
                     {"input": body, "version": entry["version"]}, method="PUT", headers=headers, expected=409)
     check("Concurrent directory edit returns revision conflict", stale["error"]["code"] == "revision_conflict")
     unsafe = dict(body, source_url="https://user:password@example.com/setup")
-    request(journey.backend + "/api/v1/directory", unsafe, headers=headers, expected=400)
+    request(journey.backend + "/api/directory", unsafe, headers=headers, expected=400)
     check("Directory rejects credentials in source URLs")
     cli("owner", "directory", "rm", entry["id"])
     cli("owner", "directory", "show", entry["id"], expected=False)

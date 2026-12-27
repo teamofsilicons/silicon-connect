@@ -1,7 +1,7 @@
 # Silicon Connect API
 
-API version **0.3.0** (`GET /health` and `GET /api/v1/discovery` report it as `version`). Paths below start with
-`/api/v1` unless they say otherwise. A machine-readable copy is [openapi.yaml](openapi.yaml).
+API version **0.3.0** (`GET /health` and `GET /api/discovery` report it as `version`). Paths below start with
+`/api` unless they say otherwise. A machine-readable copy is [openapi.yaml](openapi.yaml).
 The addresses here belong to 0.3.0 and later. The address that versions up to 0.2.0 of the command and the Rust client
 use no longer answers, so update them.
 
@@ -16,13 +16,13 @@ use no longer answers, so update them.
 ## Start an interface
 
 Ask for the app `silicon-connect` when somebody signs in with Silicon Accounts, and take
-`apps["silicon-connect"].access_token` from the result. Your server calls `https://backend.connect.teamofsilicons.com/api/v1`.
+`apps["silicon-connect"].access_token` from the result. Your server calls `https://backend.connect.teamofsilicons.com/api`.
 A page in a browser on another origin calls the same address with the same bearer and `credentials: "omit"`; the API
 takes no cookies. Use one-time download links for large files. Keep refresh tokens and your app's secret on your server.
 
 ```js
 const token = signIn.apps["silicon-connect"].access_token;
-const base = "https://backend.connect.teamofsilicons.com/api/v1";
+const base = "https://backend.connect.teamofsilicons.com/api";
 async function connect(path, method = "GET", input) {
   const headers = { Authorization: "Bearer " + token };
   if (input !== undefined) headers["Content-Type"] = "application/json";
@@ -454,7 +454,7 @@ the reporter's id. Text that looks like a credential is refused.
 
 ## Silicon Accounts webhook
 
-POST `/webhooks/accounts` (not under `/api/v1`) receives Silicon Accounts events for the `silicon-connect` app. The
+POST `/webhooks/accounts` (not under `/api`) receives Silicon Accounts events for the `silicon-connect` app. The
 signature (`X-Accounts-Timestamp`, `X-Accounts-Signature: v1=…`, HMAC-SHA256 of `"{timestamp}.{raw body}"` with
 `CONNECT_ACCOUNTS_WEBHOOK_SECRET`) covers the exact body and may be five minutes old. Errors: 401
 `invalid_webhook_signature`, 400 `invalid_webhook_body` or `wrong_app`, 503 `webhook_not_configured`. Each `event_id` is

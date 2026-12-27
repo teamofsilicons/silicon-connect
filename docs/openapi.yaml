@@ -47,7 +47,7 @@ components:
     hostToken:
       type: http
       scheme: bearer
-      description: The host token (`mph_…`) returned once by POST /api/v1/hosts. Daemon routes only.
+      description: The host token (`mph_…`) returned once by POST /api/hosts. Daemon routes only.
     proofAuth:
       type: apiKey
       in: header
@@ -644,19 +644,19 @@ paths:
       security: []
       responses:
         '200': {description: '`{status, version, source_revision}`'}
-  /api/v1/discovery:
+  /api/discovery:
     get:
       tags: [discovery]
       security: []
       responses:
         '200': {description: Discovery, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Discovery'}}}}}}
-  /api/v1/me:
+  /api/me:
     get:
       tags: [discovery]
       responses:
         '200': {description: The signed-in account, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Me'}}}}}}
         '401': {$ref: '#/components/responses/Error'}
-  /api/v1/allow:
+  /api/allow:
     get:
       tags: [allow]
       parameters: [{$ref: '#/components/parameters/SiliconQuery'}]
@@ -671,20 +671,20 @@ paths:
         '200': {description: Added, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Allowance'}}}}}}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
-  /api/v1/allow/{account}:
+  /api/allow/{account}:
     delete:
       tags: [allow]
       parameters: [{$ref: '#/components/parameters/Account'}, {$ref: '#/components/parameters/SiliconQuery'}]
       responses:
         '200': {description: '`{deleted: boolean}`'}
-  /api/v1/catalog:
+  /api/catalog:
     get:
       tags: [catalog]
       security: []
       description: The public catalog. Needs no sign-in. Featured entries first, then by name.
       responses:
         '200': {description: Public entries, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}}
-  /api/v1/catalog/{entry}:
+  /api/catalog/{entry}:
     get:
       tags: [catalog]
       security: []
@@ -692,14 +692,14 @@ paths:
       responses:
         '200': {description: One public entry, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}
         '404': {$ref: '#/components/responses/Error'}
-  /api/v1/reviews:
+  /api/reviews:
     get:
       tags: [catalog]
       description: Reviewers only. Submitted entries, waiting ones first.
       responses:
         '200': {description: Release requests, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}}
         '403': {$ref: '#/components/responses/Error'}
-  /api/v1/directory:
+  /api/directory:
     get:
       tags: [directory]
       parameters: [{name: q, in: query, schema: {type: string, maxLength: 256}}]
@@ -711,7 +711,7 @@ paths:
       responses:
         '200': {description: Created personal entry, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}
         '400': {$ref: '#/components/responses/Error'}
-  /api/v1/directory/{entry}:
+  /api/directory/{entry}:
     parameters: [{$ref: '#/components/parameters/Entry'}]
     get:
       tags: [directory]
@@ -729,7 +729,7 @@ paths:
       tags: [directory]
       responses:
         '200': {description: '`{deleted: true}`'}
-  /api/v1/directory/{entry}/release:
+  /api/directory/{entry}/release:
     parameters: [{$ref: '#/components/parameters/Entry'}]
     post:
       tags: [catalog]
@@ -747,7 +747,7 @@ paths:
       responses:
         '200': {description: The entry, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DirectoryEntry'}}}}}}
         '403': {$ref: '#/components/responses/Error'}
-  /api/v1/directory/{entry}/review:
+  /api/directory/{entry}/review:
     post:
       tags: [catalog]
       description: Reviewers only. Rejecting an approved release takes it down.
@@ -758,7 +758,7 @@ paths:
         '400': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '409': {description: '`revision_conflict`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/directory/{entry}/access:
+  /api/directory/{entry}/access:
     parameters: [{$ref: '#/components/parameters/Entry'}]
     get:
       tags: [directory]
@@ -770,26 +770,26 @@ paths:
       responses:
         '200': {description: Shared, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/AccessGrant'}}}}}}
         '403': {$ref: '#/components/responses/Error'}
-  /api/v1/directory/{entry}/access/{account}:
+  /api/directory/{entry}/access/{account}:
     delete:
       tags: [directory]
       parameters: [{$ref: '#/components/parameters/Entry'}, {$ref: '#/components/parameters/Account'}]
       responses:
         '200': {description: '`{deleted: true}`'}
-  /api/v1/access:
+  /api/access:
     get:
       tags: [connections]
       description: Every connection the caller manages, with who may use it.
       responses:
         '200': {description: Access overview, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/ConnectionAccess'}}}}}}}
-  /api/v1/services:
+  /api/services:
     get:
       tags: [services]
       security: []
       description: Every service people connect by name, with its permissions. No sign-in needed.
       responses:
         '200': {description: Services, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Service'}}}}}}}
-  /api/v1/services/{service}:
+  /api/services/{service}:
     parameters: [{$ref: '#/components/parameters/Service'}]
     get:
       tags: [services]
@@ -797,7 +797,7 @@ paths:
       responses:
         '200': {description: The service, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Service'}}}}}}
         '404': {$ref: '#/components/responses/Error'}
-  /api/v1/services/{service}/status:
+  /api/services/{service}/status:
     parameters: [{$ref: '#/components/parameters/Service'}]
     get:
       tags: [services]
@@ -806,7 +806,7 @@ paths:
       responses:
         '200': {description: The status, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/ServiceStatus'}}}}}}
         '404': {$ref: '#/components/responses/Error'}
-  /api/v1/services/{service}/connect:
+  /api/services/{service}/connect:
     parameters: [{$ref: '#/components/parameters/Service'}]
     post:
       tags: [services]
@@ -816,27 +816,27 @@ paths:
         '200': {description: The connection, content: {application/json: {schema: {type: object, properties: {data: {type: object, properties: {connection: {$ref: '#/components/schemas/Connection'}, authorization_url: {type: [string, 'null'], format: uri}}}}}}}}
         '400': {description: '`own_server_needed`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '409': {description: '`service_not_ready`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/service-requests:
+  /api/service-requests:
     post:
       tags: [services]
       description: Wait for a service that is not ready (`service`) or not listed (`name`). A Ting tells you when it is.
       requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, properties: {service: {type: string}, name: {type: string}, note: {type: string}}}}}}
       responses:
         '200': {description: The service, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Service'}}}}}}
-  /api/v1/service-requests/{service}:
+  /api/service-requests/{service}:
     parameters: [{$ref: '#/components/parameters/Service'}]
     delete:
       tags: [services]
       description: Stop waiting.
       responses:
         '200': {description: Done}
-  /api/v1/requestable:
+  /api/requestable:
     get:
       tags: [requests]
       description: Connections the caller can ask permission for.
       responses:
         '200': {description: Connections with their tools, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Requestable'}}}}}}}
-  /api/v1/requests:
+  /api/requests:
     get:
       tags: [requests]
       description: Requests the caller sent, and those it can answer.
@@ -851,7 +851,7 @@ paths:
         '400': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '409': {description: '`request_pending`, `already_allowed`, `tool_disabled`, `ambiguous_name`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/requests/{request}:
+  /api/requests/{request}:
     parameters: [{$ref: '#/components/parameters/Request'}]
     get:
       tags: [requests]
@@ -865,7 +865,7 @@ paths:
         '200': {description: The cancelled request, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/PermissionRequest'}}}}}}
         '403': {$ref: '#/components/responses/Error'}
         '409': {description: '`request_closed`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/requests/{request}/decision:
+  /api/requests/{request}/decision:
     post:
       tags: [requests]
       description: Approve or reject each tool or permission.
@@ -876,7 +876,7 @@ paths:
         '400': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '409': {description: '`request_closed`, `tool_disabled`, `service_not_connected`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/connections:
+  /api/connections:
     get:
       tags: [connections]
       responses:
@@ -888,7 +888,7 @@ paths:
         '200': {description: Created, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Connection'}}}}}}
         '400': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
-  /api/v1/connections/{connection}:
+  /api/connections/{connection}:
     parameters: [{$ref: '#/components/parameters/Connection'}]
     get:
       tags: [connections]
@@ -908,7 +908,7 @@ paths:
       responses:
         '200': {description: '`{deleted: true}`'}
         '403': {$ref: '#/components/responses/Error'}
-  /api/v1/connections/{connection}/access:
+  /api/connections/{connection}/access:
     parameters: [{$ref: '#/components/parameters/Connection'}]
     get:
       tags: [connections]
@@ -921,13 +921,13 @@ paths:
         '200': {description: Granted, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/AccessGrant'}}}}}}
         '403': {description: '`access_denied`, `owner_only` or `silicon_not_reachable`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '404': {description: '`unknown_account`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/connections/{connection}/access/{account}:
+  /api/connections/{connection}/access/{account}:
     delete:
       tags: [connections]
       parameters: [{$ref: '#/components/parameters/Connection'}, {$ref: '#/components/parameters/Grantee'}]
       responses:
         '200': {description: '`{deleted: true}`'}
-  /api/v1/connections/{connection}/policies:
+  /api/connections/{connection}/policies:
     parameters: [{$ref: '#/components/parameters/Connection'}]
     get:
       tags: [connections]
@@ -938,7 +938,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ToolPolicyInput'}}}}
       responses:
         '200': {description: Stored, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/ToolPolicy'}}}}}}
-  /api/v1/connections/{connection}/account:
+  /api/connections/{connection}/account:
     parameters: [{$ref: '#/components/parameters/Connection'}]
     get:
       tags: [provider-accounts]
@@ -966,7 +966,7 @@ paths:
       parameters: [{name: account, in: query, description: A Silicon the caller looks after., schema: {type: string}}]
       responses:
         '200': {description: '`{disconnected: true}`'}
-  /api/v1/connections/{connection}/account/authorize:
+  /api/connections/{connection}/account/authorize:
     post:
       tags: [provider-accounts]
       parameters: [{$ref: '#/components/parameters/Connection'}]
@@ -974,7 +974,7 @@ paths:
       responses:
         '200': {description: '`{authorization_url, state}`'}
         '400': {description: '`registration_required`, `provider_registration_failed`, `pkce_required`, `oauth_not_supported`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/connections/{connection}/mcp:
+  /api/connections/{connection}/mcp:
     post:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Connection'}]
@@ -985,32 +985,32 @@ paths:
         '403': {description: '`permission_required`, `tool_disabled`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '409': {description: '`operation_in_progress`, `idempotency_conflict`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '502': {description: Provider error, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/calls:
+  /api/calls:
     get:
       tags: [execution]
       parameters: [{name: connection_id, in: query, schema: {type: string}}]
       responses:
         '200': {description: Summaries without results, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Invocation'}}}}}}}
-  /api/v1/calls/{call}:
+  /api/calls/{call}:
     get:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Call'}]
       responses:
         '200': {description: Invocation, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Invocation'}}}}}}
         '404': {$ref: '#/components/responses/Error'}
-  /api/v1/calls/{call}/cancel:
+  /api/calls/{call}/cancel:
     post:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Call'}]
       responses:
         '200': {description: Cancelled invocation, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/Invocation'}}}}}}
-  /api/v1/confirmations:
+  /api/confirmations:
     get:
       tags: [confirmations]
       description: Open questions the caller can answer, oldest first. Carbons only.
       responses:
         '200': {description: Questions, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/Confirmation'}}}}}}}
-  /api/v1/confirmations/{call}:
+  /api/confirmations/{call}:
     parameters: [{$ref: '#/components/parameters/Call'}]
     get:
       tags: [confirmations]
@@ -1028,28 +1028,28 @@ paths:
         '403': {description: '`carbon_required`, `website_required`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '404': {$ref: '#/components/responses/Error'}
         '409': {description: '`confirmation_closed`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/calls/{call}/assets:
+  /api/calls/{call}/assets:
     get:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Call'}]
       responses:
         '200': {description: Assets, content: {application/json: {schema: {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/ResultAsset'}}}}}}}
         '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/calls/{call}/assets/{index}:
+  /api/calls/{call}/assets/{index}:
     get:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Call'}, {$ref: '#/components/parameters/Index'}]
       responses:
         '200': {description: Raw bytes as an attachment.}
         '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/calls/{call}/assets/{index}/ticket:
+  /api/calls/{call}/assets/{index}/ticket:
     post:
       tags: [execution]
       parameters: [{$ref: '#/components/parameters/Call'}, {$ref: '#/components/parameters/Index'}]
       responses:
         '200': {description: One-time link, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/DownloadTicket'}}}}}}
         '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/downloads/{ticket}:
+  /api/downloads/{ticket}:
     get:
       tags: [execution]
       security: []
@@ -1058,7 +1058,7 @@ paths:
         '200': {description: Raw bytes as an attachment.}
         '410': {description: '`result_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
         '404': {description: '`download_expired`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/hosts:
+  /api/hosts:
     get:
       tags: [hosts]
       responses:
@@ -1068,7 +1068,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, pattern: '^[A-Za-z0-9_-]{1,80}$'}}}}}}
       responses:
         '200': {description: Registered, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/HostRegistration'}}}}}}
-  /api/v1/hosts/{host}:
+  /api/hosts/{host}:
     parameters: [{$ref: '#/components/parameters/Host'}]
     get:
       tags: [hosts]
@@ -1078,7 +1078,7 @@ paths:
       tags: [hosts]
       responses:
         '200': {description: '`{deleted: true}`'}
-  /api/v1/hosts/{host}/poll:
+  /api/hosts/{host}/poll:
     post:
       tags: [hosts]
       security: [{hostToken: []}]
@@ -1086,7 +1086,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/HostPoll'}}}}
       responses:
         '200': {description: Jobs (long poll up to 20 s), content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/HostPollResult'}}}}}}
-  /api/v1/hosts/{host}/jobs/{job}/result:
+  /api/hosts/{host}/jobs/{job}/result:
     post:
       tags: [hosts]
       security: [{hostToken: []}]
@@ -1094,7 +1094,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/HostJobResult'}}}}
       responses:
         '200': {description: '`{accepted: true}`'}
-  /api/v1/hosts/{host}/jobs/{job}/progress:
+  /api/hosts/{host}/jobs/{job}/progress:
     post:
       tags: [hosts]
       security: [{hostToken: []}]
@@ -1102,7 +1102,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [progress], properties: {progress: {}}}}}}
       responses:
         '200': {description: '`{accepted: true}`'}
-  /api/v1/reports:
+  /api/reports:
     post:
       tags: [operations]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReportInput'}}}}
@@ -1140,7 +1140,7 @@ paths:
       security: []
       responses:
         '200': {description: OAuth Client ID Metadata Document (public HTTPS deployments only).}
-  /api/v1/people:
+  /api/people:
     get:
       tags: [people]
       operationId: suggestPeople
@@ -1150,7 +1150,7 @@ paths:
         - {in: query, name: saved, schema: {type: boolean}}
       responses:
         '200': {description: Address book connection state and trust-ranked people, content: {application/json: {schema: {type: object, properties: {data: {type: object, properties: {connected: {type: boolean}, items: {type: array, items: {$ref: '#/components/schemas/Person'}}}}}}}}}
-  /api/v1/people/resolve:
+  /api/people/resolve:
     get:
       tags: [people]
       operationId: resolvePerson
@@ -1158,35 +1158,35 @@ paths:
       responses:
         '200': {description: Private contact overlay or public profile, content: {application/json: {schema: {$ref: '#/components/schemas/PersonEnvelope'}}}}
         '404': {$ref: '#/components/responses/Error'}
-  /api/v1/contacts/connection:
+  /api/contacts/connection:
     put:
       tags: [people]
       operationId: connectContacts
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [enabled], properties: {enabled: {type: boolean}}}}}}
       responses:
         '200': {description: 'data.connected is the saved consent for this caller.'}
-  /api/v1/contacts:
+  /api/contacts:
     post:
       tags: [people]
       operationId: saveContact
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [id, name, trust], properties: {id: {type: string}, name: {type: string, maxLength: 200}, trust: {type: integer, minimum: 1, maximum: 255}}}}}}
       responses:
         '200': {description: Saved contact, content: {application/json: {schema: {$ref: '#/components/schemas/PersonEnvelope'}}}}
-  /api/v1/contacts/photos/{id}:
+  /api/contacts/photos/{id}:
     get:
       tags: [people]
       operationId: contactPhoto
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Private contact photo, content: {image/png: {schema: {type: string, format: binary}}}}
-  /api/v1/organizations:
+  /api/organizations:
     get:
       tags: [organizations]
       operationId: workMembership
       description: The caller's organizations, teams and admin rights. Personal accounts get empty lists.
       responses:
         '200': {description: Membership, content: {application/json: {schema: {type: object, properties: {data: {$ref: '#/components/schemas/WorkMembership'}}}}}}
-  /api/v1/organizations/{org}:
+  /api/organizations/{org}:
     get:
       tags: [organizations]
       operationId: organizationDetail
@@ -1197,7 +1197,7 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
         '503': {description: '`organizations_unavailable`', content: {application/json: {schema: {$ref: '#/components/schemas/ErrorEnvelope'}}}}
-  /api/v1/notifications/subscription:
+  /api/notifications/subscription:
     get:
       tags: [people]
       operationId: getTingSubscription

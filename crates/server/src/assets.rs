@@ -214,7 +214,7 @@ pub async fn list(State(app): State<App>, a: Auth, Path(id): Path<String>) -> Re
             mime_type: asset.mime_type,
             size: asset.bytes.len() as u64,
             source_uri: asset.source_uri,
-            download_url: format!("/api/v1/calls/{}/assets/{index}", record.invocation.id),
+            download_url: format!("/api/calls/{}/assets/{index}", record.invocation.id),
         })
         .collect();
     Ok(Json(json!({"data":items})))
@@ -267,7 +267,7 @@ pub async fn download(
         .ok_or_else(Error::missing)?;
     attachment(asset)
 }
-/// `POST /api/v1/calls/{call}/assets/{index}/ticket`: a link that downloads this
+/// `POST /api/calls/{call}/assets/{index}/ticket`: a link that downloads this
 /// asset once within 60 seconds without a token (for browsers behind the website).
 pub async fn ticket(
     State(app): State<App>,
@@ -305,11 +305,11 @@ pub async fn ticket(
         expires_at,
     )?;
     Ok(Json(json!({"data":DownloadTicket{
-        url: format!("{}/api/v1/downloads/{value}", app.config.public_url.trim_end_matches('/')),
+        url: format!("{}/api/downloads/{value}", app.config.public_url.trim_end_matches('/')),
         expires_at,
     }})))
 }
-/// `GET /api/v1/downloads/{ticket}`: redeem a ticket (once).
+/// `GET /api/downloads/{ticket}`: redeem a ticket (once).
 pub async fn redeem(State(app): State<App>, Path(value): Path<String>) -> Result<Response> {
     let ticket: Ticket = app.store.take(&ticket_name(&value))?.ok_or_else(|| {
         Error::new(
@@ -434,7 +434,7 @@ mod tests {
             .as_(
                 "Owner",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("assets", "none", "")),
             )
             .await;
@@ -442,7 +442,7 @@ mod tests {
         f.as_(
             "Ada",
             "POST",
-            "/api/v1/allow",
+            "/api/allow",
             Some(json!({"account":"c:owner","silicon":"si:runner"})),
         )
         .await;
@@ -450,14 +450,14 @@ mod tests {
             .as_(
                 "Owner",
                 "POST",
-                &format!("/api/v1/connections/{cid}/access"),
+                &format!("/api/connections/{cid}/access"),
                 Some(json!({"account":"si:runner"})),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         f.auth("Runner").await;
         completed(&f.app, "cAl", "Runner", &cid);
-        let assets = "/api/v1/calls/cAl/assets";
+        let assets = "/api/calls/cAl/assets";
         // The caller and the caller's custodian may read; the connection owner
         // and strangers may not (results belong to the caller).
         for (who, expected) in [
@@ -468,24 +468,24 @@ mod tests {
         ] {
             assert_eq!(f.as_(who, "GET", assets, None).await.0, expected, "{who}");
         }
-        let (status, body) = f.as_("Ada", "GET", "/api/v1/calls/cAl", None).await;
+        let (status, body) = f.as_("Ada", "GET", "/api/calls/cAl", None).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["data"]["caller"]["id"], "si:runner");
-        let (_, body) = f.as_("Ada", "GET", "/api/v1/calls", None).await;
+        let (_, body) = f.as_("Ada", "GET", "/api/calls", None).await;
         assert_eq!(
             body["data"].as_array().unwrap().len(),
             1,
             "custodians see their Silicons' activity"
         );
         assert_eq!(
-            f.as_("Owner", "GET", "/api/v1/calls", None).await.1["data"],
+            f.as_("Owner", "GET", "/api/calls", None).await.1["data"],
             json!([])
         );
         // Removing the caller's access hides old results from everyone.
         f.as_(
             "Owner",
             "DELETE",
-            &format!("/api/v1/connections/{cid}/access/si:runner"),
+            &format!("/api/connections/{cid}/access/si:runner"),
             None,
         )
         .await;
@@ -499,7 +499,7 @@ mod tests {
         f.as_(
             "Owner",
             "POST",
-            &format!("/api/v1/connections/{cid}/access"),
+            &format!("/api/connections/{cid}/access"),
             Some(json!({"account":"si:runner"})),
         )
         .await;
@@ -508,7 +508,7 @@ mod tests {
         f.as_(
             "Owner",
             "PUT",
-            &format!("/api/v1/connections/{cid}/policies"),
+            &format!("/api/connections/{cid}/policies"),
             Some(json!({"tool":"design","account":"si:runner","enabled":false})),
         )
         .await;
@@ -528,27 +528,27 @@ mod tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/v1/connections",
+                "/api/connections",
                 Some(connection("assets", "none", "")),
             )
             .await;
         let cid = body["data"]["id"].as_str().unwrap().to_owned();
         completed(&f.app, "cAl", "Ada", &cid);
         let (status, body) = f
-            .as_("Cy", "POST", "/api/v1/calls/cAl/assets/0/ticket", None)
+            .as_("Cy", "POST", "/api/calls/cAl/assets/0/ticket", None)
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
         let (status, body) = f
-            .as_("Ada", "POST", "/api/v1/calls/cAl/assets/9/ticket", None)
+            .as_("Ada", "POST", "/api/calls/cAl/assets/9/ticket", None)
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
         let (status, body) = f
-            .as_("Ada", "POST", "/api/v1/calls/cAl/assets/0/ticket", None)
+            .as_("Ada", "POST", "/api/calls/cAl/assets/0/ticket", None)
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let url = body["data"]["url"].as_str().unwrap();
         assert!(
-            url.starts_with("http://127.0.0.1:4241/api/v1/downloads/mpd_"),
+            url.starts_with("http://127.0.0.1:4241/api/downloads/mpd_"),
             "{url}"
         );
         assert!(body["data"]["expires_at"].as_i64().unwrap() <= crate::state::now() + 60);
@@ -577,7 +577,7 @@ mod tests {
         // A ticket issued before its holder signed out everywhere does not outlive
         // that, even when both happen within the same second.
         let (_, body) = f
-            .as_("Ada", "POST", "/api/v1/calls/cAl/assets/0/ticket", None)
+            .as_("Ada", "POST", "/api/calls/cAl/assets/0/ticket", None)
             .await;
         let path = body["data"]["url"]
             .as_str()
@@ -599,14 +599,14 @@ mod tests {
             .unwrap();
         // A ticket issued before access ended does not outlive it.
         let (_, body) = f
-            .as_("Ada", "POST", "/api/v1/calls/cAl/assets/0/ticket", None)
+            .as_("Ada", "POST", "/api/calls/cAl/assets/0/ticket", None)
             .await;
         let path = body["data"]["url"]
             .as_str()
             .unwrap()
             .trim_start_matches("http://127.0.0.1:4241")
             .to_owned();
-        f.as_("Ada", "DELETE", &format!("/api/v1/connections/{cid}"), None)
+        f.as_("Ada", "DELETE", &format!("/api/connections/{cid}"), None)
             .await;
         let (status, body) = f.call("GET", &path, None, None).await;
         assert_eq!(status, StatusCode::GONE);

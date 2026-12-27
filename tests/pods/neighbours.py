@@ -68,7 +68,7 @@ class AccountsHandler(accounts_fake.Handler):
 
     def route(self, method, path, parts, body):
         fake = self.fake
-        if method == "POST" and path in ("/v1/proofs/user-verification", "/v1/proofs/app-verification"):
+        if method == "POST" and path in ("/proofs/user-verification", "/proofs/app-verification"):
             self.require_app()
             uuid = None
             if path.endswith("user-verification"):
@@ -124,9 +124,9 @@ class Handler(accounts_fake.Handler):
         query = {key: values[0] for key, values in parse_qs(urlparse(self.path).query).items()}
         if parts[:1] == ["fixture"]:
             return self.fixture_route(method, parts[1:], body)
-        if parts[:3] == ["v1", "integrations", APP_ID]:
+        if parts[:2] == ["integrations", APP_ID]:
             self.available("organizations")
-            return 200, self.organization(self.member(), parts[3:])
+            return 200, self.organization(self.member(), parts[2:])
         if parts[1:2] in (["me"], ["contacts"], ["photos"]):
             self.available("contacts")
             return self.contacts(method, parts[1:], query, body)
@@ -186,25 +186,25 @@ class Handler(accounts_fake.Handler):
     def ting(self, method, path, body):
         server = self.server
         with server.lock:
-            if path == "/v1/subscriptions":
+            if path == "/subscriptions":
                 if self.proof("ting", "subscriptions.register") != body["for"]:
                     raise ApiError(403, "other_account", "The proof is for another account.")
                 server.subscribers.add(body["for"])
                 return {"subscription": {"id": "sub-" + body["for"]}}
-            if path == "/v1/subscriptions/query":
+            if path == "/subscriptions/query":
                 self.proof("ting", "subscriptions.read")
                 return {"items": [{"id": "sub-" + body["for"], "for": body["for"], "app_id": APP_ID, "active": body["for"] in server.subscribers}]}
-            if path == "/v1/subscriptions/revoke":
+            if path == "/subscriptions/revoke":
                 self.proof("ting", "subscriptions.revoke")
                 server.subscribers.discard(body["id"].removeprefix("sub-"))
                 return {"active": False}
-            if path == f"/v1/apps/{APP_ID}/types":
+            if path == f"/apps/{APP_ID}/types":
                 self.proof("ting", "types.manage")
                 new = (body["description"], body["schema"])
                 if server.types.setdefault(body["type"], new) != new:  # like Ting: a kind that it knows keeps its definition
                     raise ApiError(409, "type_exists", "This type already has a different definition. Use PATCH to update it.")
                 return {"type": body["type"]}
-            if path == "/v1/tings":
+            if path == "/tings":
                 self.proof("ting", "tings.send")
                 server.tings.append(body)
                 return {"status": "sent"}

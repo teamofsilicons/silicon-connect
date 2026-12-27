@@ -58,7 +58,7 @@ impl Person {
                     .unwrap_or_default()
                     .into(),
                 pfp_url: photo
-                    .map(|id| format!("/api/v1/contacts/photos/{id}"))
+                    .map(|id| format!("/api/contacts/photos/{id}"))
                     .or_else(|| {
                         account["pfp_url"]
                             .as_str()
@@ -130,8 +130,7 @@ async fn contact_request(
     url.path_segments_mut()
         .map_err(|_| unavailable())?
         .pop_if_empty()
-        .push("v1")
-        .extend(segments.iter().copied());
+                .extend(segments.iter().copied());
     url.query_pairs_mut()
         .extend_pairs(query.iter().map(|(key, value)| (*key, value)));
     let mut req = app

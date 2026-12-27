@@ -132,9 +132,9 @@ async fn outbound_relay_rejects_unregistered_and_expired_jobs_and_never_replays(
         ],
     };
     let app = axum::Router::new()
-        .route("/api/v1/hosts/host/poll", axum::routing::post(poll))
+        .route("/api/hosts/host/poll", axum::routing::post(poll))
         .route(
-            "/api/v1/hosts/host/jobs/{id}/result",
+            "/api/hosts/host/jobs/{id}/result",
             axum::routing::post(result),
         )
         .route("/mcp", axum::routing::post(mcp))

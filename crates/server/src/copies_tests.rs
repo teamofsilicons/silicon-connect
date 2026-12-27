@@ -113,8 +113,8 @@ async fn postgres_copies_lose_no_write() {
     let c = copies(|_| {}).await;
     let (one, two) = (&c.one, &c.two);
     let body = Some(connection("shared", "none", "circle"));
-    let made = c.ok(one, "POST", "/api/v1/connections", body).await;
-    let path = format!("/api/v1/connections/{}", made["id"].as_str().unwrap());
+    let made = c.ok(one, "POST", "/api/connections", body).await;
+    let path = format!("/api/connections/{}", made["id"].as_str().unwrap());
     assert_eq!(c.ok(two, "GET", &path, None).await["name"], "shared");
 
     // Many changes of one record, and records that only one copy may create.
@@ -269,9 +269,9 @@ async fn postgres_copies_end_each_others_calls() {
     let mut body = connection("slow", "none", "circle");
     body["url"] = json!(format!("{origin}/mcp"));
     let made = c
-        .ok(&c.one, "POST", "/api/v1/connections", Some(body))
+        .ok(&c.one, "POST", "/api/connections", Some(body))
         .await;
-    let path = format!("/api/v1/connections/{}/mcp", made["id"].as_str().unwrap());
+    let path = format!("/api/connections/{}/mcp", made["id"].as_str().unwrap());
     let start = || {
         let (app, path, token) = (c.one.clone(), path.clone(), c.f.token("Ada"));
         tokio::spawn(async move {
@@ -282,10 +282,10 @@ async fn postgres_copies_end_each_others_calls() {
     // Cancelled on the other copy.
     let call = start();
     soon("the MCP is called", slow.started.notified()).await;
-    let running = c.ok(&c.two, "GET", "/api/v1/calls", None).await;
+    let running = c.ok(&c.two, "GET", "/api/calls", None).await;
     assert_eq!(running[0]["status"], "running");
     let cancel = format!(
-        "/api/v1/calls/{}/cancel",
+        "/api/calls/{}/cancel",
         running[0]["id"].as_str().unwrap()
     );
     let began = std::time::Instant::now();
@@ -376,7 +376,7 @@ async fn postgres_copies_hand_out_a_host_job_and_a_download_once() {
         .ok(
             &c.one,
             "POST",
-            "/api/v1/hosts",
+            "/api/hosts",
             Some(json!({"name":"desk"})),
         )
         .await;
@@ -386,14 +386,14 @@ async fn postgres_copies_hand_out_a_host_job_and_a_download_once() {
         .ok(
             &c.one,
             "POST",
-            "/api/v1/connections",
+            "/api/connections",
             Some(json!({"name":"local","transport":"http","url":"http://127.0.0.1:3845/mcp","host_id":host,"auth_mode":"none","visibility":"circle"})),
         )
         .await;
     let id = made["id"].as_str().unwrap().to_owned();
     let poll = |app: &App| {
         let (app, token) = (app.clone(), token.clone());
-        let path = format!("/api/v1/hosts/{host}/poll");
+        let path = format!("/api/hosts/{host}/poll");
         let body = Some(json!({"registered_connections":[id],"capabilities":{}}));
         tokio::spawn(async move { call_on(&app, "POST", &path, Some(&token), body).await })
     };
@@ -410,7 +410,7 @@ async fn postgres_copies_hand_out_a_host_job_and_a_download_once() {
     .await;
     let call = {
         let (app, token) = (c.one.clone(), c.f.token("Ada"));
-        let path = format!("/api/v1/connections/{id}/mcp");
+        let path = format!("/api/connections/{id}/mcp");
         let body = Some(
             json!({"method":"tools/call","params":{"name":"echo","arguments":{}},"timeout_ms":20000}),
         );
@@ -432,7 +432,7 @@ async fn postgres_copies_hand_out_a_host_job_and_a_download_once() {
     let (status, _) = call_on(
         &c.two,
         "POST",
-        &format!("/api/v1/hosts/{host}/jobs/{job}/result"),
+        &format!("/api/hosts/{host}/jobs/{job}/result"),
         Some(&token),
         Some(json!({"result":{"content":[{"type":"text","text":"made up"}]},"error":null})),
     )
@@ -466,7 +466,7 @@ async fn postgres_copies_hand_out_a_host_job_and_a_download_once() {
         .ok(
             &c.one,
             "POST",
-            &format!("/api/v1/calls/{job}/assets/0/ticket"),
+            &format!("/api/calls/{job}/assets/0/ticket"),
             None,
         )
         .await;
@@ -501,16 +501,16 @@ async fn postgres_copies_send_each_ting_and_report_once() {
     for i in 0..5 {
         let body = connection(&format!("shared-{i}"), "none", "");
         let made = c
-            .ok(&c.one, "POST", "/api/v1/connections", Some(body))
+            .ok(&c.one, "POST", "/api/connections", Some(body))
             .await;
         let access = format!(
-            "/api/v1/connections/{}/access",
+            "/api/connections/{}/access",
             made["id"].as_str().unwrap()
         );
         c.ok(&c.one, "POST", &access, Some(json!({"account":"si:scout"})))
             .await;
         let report = Some(json!({"message":format!("made-up problem {i}")}));
-        c.ok(&c.two, "POST", "/api/v1/reports", report).await;
+        c.ok(&c.two, "POST", "/api/reports", report).await;
     }
     let http = reqwest::Client::new();
     let (a, b, d, e) = tokio::join!(

@@ -58,9 +58,9 @@ with `Cache-Control: private, no-store`.
 ## Large results
 
 Tool results and files stay on the service. For a file, the website asks the service for
-a one-time, 60-second ticket (`POST /api/v1/calls/{call}/assets/{index}/ticket`) and the
+a one-time, 60-second ticket (`POST /api/calls/{call}/assets/{index}/ticket`) and the
 browser downloads it straight from the service's absolute ticket URL
-(`https://backend.connect.teamofsilicons.com/api/v1/downloads/{ticket}`), so no body
+(`https://backend.connect.teamofsilicons.com/api/downloads/{ticket}`), so no body
 larger than Vercel's function limit passes through the website. Small JSON goes through
 the site's `/api` proxy. Tool calls can take up to the service's deadline; a call interrupted by the network
 has an unknown outcome: check Activity before repeating it.
@@ -68,7 +68,7 @@ has an unknown outcome: check Activity before repeating it.
 ## Verify a deployment
 
 After an authorised deployment, on the real URL: sign in as a Carbon through Silicon
-Accounts, reload a connection deep link, sign out and back in; run a tool and download a result; check that `/api/v1/me` (through the
+Accounts, reload a connection deep link, sign out and back in; run a tool and download a result; check that `/api/me` (through the
 site) names the account and that no response sets a token in a cookie readable by scripts.
 `grep -r sa_app_ .next/static` on the build output must find nothing. Local builds prove
 the configuration, not a live deployment.

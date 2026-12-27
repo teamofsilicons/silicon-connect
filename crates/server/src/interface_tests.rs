@@ -103,7 +103,7 @@ pub(crate) fn routes() -> Router<Arc<Stub>> {
             };
             Json(json!({"jsonrpc":"2.0","id":v["id"],"result":result})).into_response()
         }))
-        .route("/v1/apps/silicon-connect/types", post(async |State(s): State<Arc<Stub>>, Json(v): Json<Value>| {
+        .route("/apps/silicon-connect/types", post(async |State(s): State<Arc<Stub>>, Json(v): Json<Value>| {
             // Like Ting: a kind that it knows keeps its definition.
             let new = (v["description"].clone(), v["schema"].clone());
             let mut types = s.ting_types.lock().unwrap();
@@ -111,8 +111,8 @@ pub(crate) fn routes() -> Router<Arc<Stub>> {
             if *known == new { Json(v).into_response() }
             else { (StatusCode::CONFLICT, Json(json!({"error":{"code":"type_exists","message":"This type already has a different definition."}}))).into_response() }
         }))
-        .route("/v1/integrations/silicon-connect/me", get(org))
-        .route("/v1/integrations/silicon-connect/orgs/studio", get(async |State(s): State<Arc<Stub>>| {
+        .route("/integrations/silicon-connect/me", get(org))
+        .route("/integrations/silicon-connect/orgs/studio", get(async |State(s): State<Arc<Stub>>| {
             let accounts = s.accounts.lock().unwrap();
             let members: Vec<_> = s.roles.lock().unwrap().iter().filter(|(_, role)| !role.is_empty()).map(|(uuid, role)| {
                 let mut member = accounts[uuid].clone();
@@ -121,15 +121,15 @@ pub(crate) fn routes() -> Router<Arc<Stub>> {
             }).collect();
             Json(json!({"org":{"org_id":"studio"},"members":members,"teams":[{"id":"design","name":"Design","members":[],"admins":[]}],"capabilities":{}}))
         }))
-        .route("/v1/proofs/user-verification", post(issue))
-        .route("/v1/proofs/app-verification", post(issue))
+        .route("/proofs/user-verification", post(issue))
+        .route("/proofs/app-verification", post(issue))
         .route(
-            "/v1/me",
+            "/me",
             get(async |h: HeaderMap| Json(json!({"account":{"uuid":grant(&h,"contacts.read")}}))),
         )
-        .route("/v1/contacts/{id}", get(one))
+        .route("/contacts/{id}", get(one))
         .route(
-            "/v1/contacts",
+            "/contacts",
             get(async |State(s): State<Arc<Stub>>, h: HeaderMap| {
                 let owner = grant(&h, "contacts.read");
                 let items: Vec<_> = s
@@ -145,7 +145,7 @@ pub(crate) fn routes() -> Router<Arc<Stub>> {
             .post(save_contact),
         )
         .route(
-            "/v1/subscriptions",
+            "/subscriptions",
             post(async |State(s): State<Arc<Stub>>, h: HeaderMap, Json(v): Json<Value>| {
                 assert_eq!(
                     h["authorization"],
@@ -159,18 +159,18 @@ pub(crate) fn routes() -> Router<Arc<Stub>> {
                 Json(json!({"subscription":{"id":format!("sub-{recipient}")}}))
             }),
         )
-        .route("/v1/subscriptions/query", post(async |State(s): State<Arc<Stub>>, h: HeaderMap, Json(v): Json<Value>| {
+        .route("/subscriptions/query", post(async |State(s): State<Arc<Stub>>, h: HeaderMap, Json(v): Json<Value>| {
             assert_eq!(h["authorization"], "Bearer ting::subscriptions.read");
             let who = v["for"].as_str().unwrap();
             Json(json!({"items":[{"id":format!("sub-{who}"),"for":who,"app_id":"silicon-connect","active":s.ting_subscribers.lock().unwrap().contains(who)}]}))
         }))
-        .route("/v1/subscriptions/revoke", post(async |State(s): State<Arc<Stub>>, h: HeaderMap, Json(v): Json<Value>| {
+        .route("/subscriptions/revoke", post(async |State(s): State<Arc<Stub>>, h: HeaderMap, Json(v): Json<Value>| {
             assert_eq!(h["authorization"], "Bearer ting::subscriptions.revoke");
             s.ting_subscribers.lock().unwrap().remove(v["id"].as_str().unwrap().strip_prefix("sub-").unwrap());
             Json(json!({"active":false}))
         }))
         .route(
-            "/v1/tings",
+            "/tings",
             post(
                 async |State(s): State<Arc<Stub>>, h: HeaderMap, Json(v): Json<Value>| {
                     assert_eq!(h["authorization"], "Bearer ting::tings.send");
@@ -203,7 +203,7 @@ async fn standalone_contacts_ting_and_share_replay() {
         &f,
         "Ada",
         "PUT",
-        "/api/v1/contacts/connection",
+        "/api/contacts/connection",
         Some(json!({"enabled":true})),
     )
     .await;
@@ -215,25 +215,25 @@ async fn standalone_contacts_ting_and_share_replay() {
             &f,
             "Ada",
             "POST",
-            "/api/v1/contacts",
+            "/api/contacts",
             Some(json!({"id":id,"name":name,"trust":trust})),
         )
         .await;
     }
-    let people = ok(&f, "Ada", "GET", "/api/v1/people?q=scn", None).await;
+    let people = ok(&f, "Ada", "GET", "/api/people?q=scn", None).await;
     assert_eq!(people["items"][0]["trust"], 172);
     assert_eq!(people["items"][1]["trust"], 2);
-    let p = ok(&f, "Ada", "GET", "/api/v1/people/resolve?q=si:scout", None).await;
+    let p = ok(&f, "Ada", "GET", "/api/people/resolve?q=si:scout", None).await;
     assert_eq!(p["display_name"], "Science partner");
     assert_ne!(
-        ok(&f, "Bob", "GET", "/api/v1/people/resolve?q=si:scout", None).await["display_name"],
+        ok(&f, "Bob", "GET", "/api/people/resolve?q=si:scout", None).await["display_name"],
         "Science partner"
     );
     ok(
         &f,
         "Scout",
         "POST",
-        "/api/v1/notifications/subscription",
+        "/api/notifications/subscription",
         None,
     )
     .await;
@@ -241,11 +241,11 @@ async fn standalone_contacts_ting_and_share_replay() {
         &f,
         "Ada",
         "POST",
-        "/api/v1/directory",
+        "/api/directory",
         Some(json!({"name":"Library"})),
     )
     .await;
-    let access = format!("/api/v1/directory/{}/access", entry["id"].as_str().unwrap());
+    let access = format!("/api/directory/{}/access", entry["id"].as_str().unwrap());
     for _ in 0..2 {
         ok(
             &f,
@@ -267,7 +267,7 @@ async fn standalone_contacts_ting_and_share_replay() {
         &f,
         "Ada",
         "PUT",
-        "/api/v1/contacts/connection",
+        "/api/contacts/connection",
         Some(json!({"enabled":false})),
     )
     .await;
@@ -275,7 +275,7 @@ async fn standalone_contacts_ting_and_share_replay() {
         f.as_(
             "Ada",
             "POST",
-            "/api/v1/contacts",
+            "/api/contacts",
             Some(json!({"id":"c:bob","name":"B","trust":1}))
         )
         .await
@@ -287,7 +287,7 @@ async fn standalone_contacts_ting_and_share_replay() {
 async fn ting_enrollment_tracks_recipient_revocation() {
     let f = fixture().await;
     f.carbon("Ada", "c:ada");
-    let path = "/api/v1/notifications/subscription";
+    let path = "/api/notifications/subscription";
     assert_eq!(ok(&f, "Ada", "GET", path, None).await["subscribed"], false);
     ok(&f, "Ada", "POST", path, None).await;
     assert_eq!(ok(&f, "Ada", "GET", path, None).await["subscribed"], true);
@@ -330,15 +330,15 @@ async fn live_work_membership_owns_the_connection_and_revokes_team_access() {
         f.as_(
             "TeamAdmin",
             "POST",
-            "/api/v1/connections",
+            "/api/connections",
             Some(org_input.clone())
         )
         .await
         .0,
         StatusCode::FORBIDDEN
     );
-    let company = ok(&f, "Alice", "POST", "/api/v1/connections", Some(org_input)).await;
-    let company_path = format!("/api/v1/connections/{}", company["id"].as_str().unwrap());
+    let company = ok(&f, "Alice", "POST", "/api/connections", Some(org_input)).await;
+    let company_path = format!("/api/connections/{}", company["id"].as_str().unwrap());
     assert_eq!(
         ok(&f, "OtherTeam", "GET", &company_path, None).await["access"],
         "group_member"
@@ -347,11 +347,11 @@ async fn live_work_membership_owns_the_connection_and_revokes_team_access() {
         &f,
         "TeamAdmin",
         "POST",
-        "/api/v1/connections",
+        "/api/connections",
         Some(input.clone()),
     )
     .await;
-    let path = format!("/api/v1/connections/{}", c["id"].as_str().unwrap());
+    let path = format!("/api/connections/{}", c["id"].as_str().unwrap());
     assert_eq!(c["owner"]["uuid"], "team:studio/design");
     assert_eq!(ok(&f, "Bob", "GET", &path, None).await["can_manage"], false);
     assert_eq!(
@@ -359,7 +359,7 @@ async fn live_work_membership_owns_the_connection_and_revokes_team_access() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        f.as_("Personal", "POST", "/api/v1/connections", Some(input))
+        f.as_("Personal", "POST", "/api/connections", Some(input))
             .await
             .0,
         StatusCode::FORBIDDEN
@@ -369,7 +369,7 @@ async fn live_work_membership_owns_the_connection_and_revokes_team_access() {
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        ok(&f, "Personal", "GET", "/api/v1/organizations", None).await["groups"],
+        ok(&f, "Personal", "GET", "/api/organizations", None).await["groups"],
         json!([])
     );
     assert_eq!(
@@ -401,7 +401,7 @@ async fn live_work_membership_owns_the_connection_and_revokes_team_access() {
     ] {
         let token = f.token_with("Personal", |c| c[field] = json!(value));
         assert_eq!(
-            f.call("GET", "/api/v1/me", Some(&token), None).await.0,
+            f.call("GET", "/api/me", Some(&token), None).await.0,
             StatusCode::UNAUTHORIZED
         );
     }
@@ -413,14 +413,14 @@ async fn mail(f: &Fixture, who: &str, extra: Value) -> String {
     for (key, value) in extra.as_object().unwrap() {
         input[key] = value.clone();
     }
-    let c = ok(f, who, "POST", "/api/v1/connections", Some(input)).await;
+    let c = ok(f, who, "POST", "/api/connections", Some(input)).await;
     let id = c["id"].as_str().unwrap().to_owned();
     // Listing the tools as a manager is what makes them known to requesters.
     ok(
         f,
         who,
         "POST",
-        &format!("/api/v1/connections/{id}/mcp"),
+        &format!("/api/connections/{id}/mcp"),
         Some(json!({"method":"tools/list"})),
     )
     .await;
@@ -431,7 +431,7 @@ async fn tool(f: &Fixture, who: &str, connection: &str, name: &str) -> (StatusCo
         .as_(
             who,
             "POST",
-            &format!("/api/v1/connections/{connection}/mcp"),
+            &format!("/api/connections/{connection}/mcp"),
             Some(json!({"method":"tools/call","params":{"name":name,"arguments":{}}})),
         )
         .await;
@@ -453,18 +453,18 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
     f.silicon("Rover", "si:rover", "Bob");
     let id = mail(&f, "Ada", json!({})).await;
     // It can be found by the owner's Silicon, not by strangers, and not used yet.
-    let found = ok(&f, "Scout", "GET", "/api/v1/requestable", None).await;
+    let found = ok(&f, "Scout", "GET", "/api/requestable", None).await;
     assert_eq!(found[0]["name"], "mail");
     assert_eq!(found[0]["tools"].as_array().unwrap().len(), 4);
     assert_eq!(found[0]["tools"][1]["read_only"], true);
     for stranger in ["Bob", "Rover"] {
         assert_eq!(
-            ok(&f, stranger, "GET", "/api/v1/requestable", None).await,
+            ok(&f, stranger, "GET", "/api/requestable", None).await,
             json!([])
         );
         let ask = json!({"connection":id,"tools":["read_mail"],"reason":"Please"});
         assert_eq!(
-            f.as_(stranger, "POST", "/api/v1/requests", Some(ask))
+            f.as_(stranger, "POST", "/api/requests", Some(ask))
                 .await
                 .0,
             StatusCode::NOT_FOUND
@@ -483,7 +483,7 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         ask(json!(["nope"]), "x"),
     ] {
         assert_eq!(
-            f.as_("Scout", "POST", "/api/v1/requests", bad).await.0,
+            f.as_("Scout", "POST", "/api/requests", bad).await.0,
             StatusCode::BAD_REQUEST
         );
     }
@@ -492,15 +492,15 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         &f,
         "Scout",
         "POST",
-        "/api/v1/requests",
+        "/api/requests",
         ask(wanted.clone(), "Triage the inbox"),
     )
     .await;
     assert_eq!(r["status"], "pending");
     assert_eq!(r["can_decide"], false);
-    let path = format!("/api/v1/requests/{}", r["id"].as_str().unwrap());
+    let path = format!("/api/requests/{}", r["id"].as_str().unwrap());
     assert_eq!(
-        f.as_("Scout", "POST", "/api/v1/requests", ask(wanted, "Again"))
+        f.as_("Scout", "POST", "/api/requests", ask(wanted, "Again"))
             .await
             .1["error"]["code"],
         "request_pending"
@@ -544,7 +544,7 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        ok(&f, "Ada", "GET", "/api/v1/requests", None).await[0]["can_decide"],
+        ok(&f, "Ada", "GET", "/api/requests", None).await[0]["can_decide"],
         true
     );
     let r = ok(
@@ -576,7 +576,7 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
             (StatusCode::FORBIDDEN, json!("permission_required"))
         );
     }
-    let mcp = format!("/api/v1/connections/{id}/mcp");
+    let mcp = format!("/api/connections/{id}/mcp");
     assert_eq!(
         f.as_(
             "Scout",
@@ -609,7 +609,7 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         &f,
         "Scout",
         "POST",
-        "/api/v1/requests",
+        "/api/requests",
         ask(json!(["schedule"]), "Book rooms"),
     )
     .await;
@@ -617,11 +617,11 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         &f,
         "Ada",
         "POST",
-        &format!("/api/v1/requests/{}/decision", r["id"].as_str().unwrap()),
+        &format!("/api/requests/{}/decision", r["id"].as_str().unwrap()),
         decide(json!({"schedule":true})),
     )
     .await;
-    let grants = ok(&f, "Ada", "GET", "/api/v1/access", None).await;
+    let grants = ok(&f, "Ada", "GET", "/api/access", None).await;
     assert_eq!(
         grants[0]["grants"][0]["tools"],
         json!(["read_mail", "schedule", "send_mail"])
@@ -630,7 +630,7 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         &f,
         "Ada",
         "PUT",
-        &format!("/api/v1/connections/{id}/policies"),
+        &format!("/api/connections/{id}/policies"),
         Some(json!({"tool":"send_mail","enabled":false})),
     )
     .await;
@@ -640,7 +640,7 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         &f,
         "Scout",
         "POST",
-        "/api/v1/requests",
+        "/api/requests",
         ask(json!(["*"]), "Full access"),
     )
     .await;
@@ -648,7 +648,7 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         &f,
         "Ada",
         "POST",
-        &format!("/api/v1/requests/{}/decision", r["id"].as_str().unwrap()),
+        &format!("/api/requests/{}/decision", r["id"].as_str().unwrap()),
         decide(json!({"*":true})),
     )
     .await;
@@ -660,7 +660,7 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         f.as_(
             "Scout",
             "POST",
-            "/api/v1/requests",
+            "/api/requests",
             ask(json!(["*"]), "More")
         )
         .await
@@ -671,7 +671,7 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         &f,
         "Ada",
         "DELETE",
-        &format!("/api/v1/connections/{id}/access/Scout"),
+        &format!("/api/connections/{id}/access/Scout"),
         None,
     )
     .await;
@@ -685,11 +685,11 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         &f,
         "Scout",
         "POST",
-        "/api/v1/requests",
+        "/api/requests",
         ask(json!(["read_mail"]), "Again"),
     )
     .await;
-    let path = format!("/api/v1/requests/{}", r["id"].as_str().unwrap());
+    let path = format!("/api/requests/{}", r["id"].as_str().unwrap());
     assert_eq!(
         ok(&f, "Scout", "DELETE", &path, None).await["status"],
         "cancelled"
@@ -711,12 +711,12 @@ async fn a_silicon_asks_for_named_tools_and_gets_only_what_its_custodian_approve
         &f,
         "Ada",
         "DELETE",
-        &format!("/api/v1/connections/{id}"),
+        &format!("/api/connections/{id}"),
         None,
     )
     .await;
     assert_eq!(
-        ok(&f, "Scout", "GET", "/api/v1/requests", None).await,
+        ok(&f, "Scout", "GET", "/api/requests", None).await,
         json!([])
     );
 }
@@ -731,7 +731,7 @@ async fn a_silicon_owners_custodian_hears_about_requests() {
     f.silicon("Rover", "si:rover", "Ada");
     mail(&f, "Rover", json!({})).await;
     let ask = json!({"connection":"mail","tools":["read_mail"],"reason":"Triage"});
-    ok(&f, "Scout", "POST", "/api/v1/requests", Some(ask)).await;
+    ok(&f, "Scout", "POST", "/api/requests", Some(ask)).await;
     let mut told: Vec<_> = delivered(&f)
         .await
         .iter()
@@ -763,13 +763,13 @@ async fn an_organization_gives_teams_members_and_managers_exactly_their_rights()
     let owner = json!({"owner":"organization:studio"});
     let refused = json!({"name":"x","transport":"http","url":f.url,"auth_mode":"none","owner":"organization:studio"});
     assert_eq!(
-        f.as_("Bob", "POST", "/api/v1/connections", Some(refused))
+        f.as_("Bob", "POST", "/api/connections", Some(refused))
             .await
             .0,
         StatusCode::FORBIDDEN
     );
     let id = mail(&f, "Alice", owner).await;
-    let path = format!("/api/v1/connections/{id}");
+    let path = format!("/api/connections/{id}");
     let access = format!("{path}/access");
     // Members can find it and ask, but not use it, until an admin says so.
     assert_eq!(
@@ -777,11 +777,11 @@ async fn an_organization_gives_teams_members_and_managers_exactly_their_rights()
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        ok(&f, "Bob", "GET", "/api/v1/requestable", None).await[0]["owner"]["display_name"],
+        ok(&f, "Bob", "GET", "/api/requestable", None).await[0]["owner"]["display_name"],
         "Studio"
     );
     assert_eq!(
-        ok(&f, "Eve", "GET", "/api/v1/requestable", None).await,
+        ok(&f, "Eve", "GET", "/api/requestable", None).await,
         json!([])
     );
     // A team gets two tools: its members have them, other members do not.
@@ -838,7 +838,7 @@ async fn an_organization_gives_teams_members_and_managers_exactly_their_rights()
         &f,
         "Dan",
         "POST",
-        "/api/v1/requests",
+        "/api/requests",
         Some(json!({"connection":id,"tools":["send_mail"],"reason":"Newsletters"})),
     )
     .await;
@@ -849,7 +849,7 @@ async fn an_organization_gives_teams_members_and_managers_exactly_their_rights()
         .collect();
     told.sort();
     assert_eq!(told, ["Alice", "Cleo"]);
-    let decision = format!("/api/v1/requests/{}/decision", r["id"].as_str().unwrap());
+    let decision = format!("/api/requests/{}/decision", r["id"].as_str().unwrap());
     ok(
         &f,
         "Cleo",
@@ -901,15 +901,15 @@ async fn a_public_release_shows_exactly_what_was_reviewed() {
         &f,
         "Ada",
         "POST",
-        "/api/v1/directory",
+        "/api/directory",
         Some(json!({"name":"Tide tables"})),
     )
     .await;
-    let path = format!("/api/v1/directory/{}", e["id"].as_str().unwrap());
+    let path = format!("/api/directory/{}", e["id"].as_str().unwrap());
     let release = format!("{path}/release");
     let review = format!("{path}/review");
     let public = async || {
-        let (status, body) = f.call("GET", "/api/v1/catalog", None, None).await;
+        let (status, body) = f.call("GET", "/api/catalog", None, None).await;
         assert_eq!(status, StatusCode::OK);
         body["data"]
             .as_array()
@@ -961,7 +961,7 @@ async fn a_public_release_shows_exactly_what_was_reviewed() {
     .await;
     for who in ["Ada", "Bob"] {
         assert_eq!(
-            f.as_(who, "GET", "/api/v1/reviews", None).await.0,
+            f.as_(who, "GET", "/api/reviews", None).await.0,
             StatusCode::FORBIDDEN
         );
         assert_eq!(
@@ -976,7 +976,7 @@ async fn a_public_release_shows_exactly_what_was_reviewed() {
             StatusCode::FORBIDDEN
         );
     }
-    let queue = ok(&f, "Rae", "GET", "/api/v1/reviews", None).await;
+    let queue = ok(&f, "Rae", "GET", "/api/reviews", None).await;
     assert_eq!(
         (&queue[0]["description"], &queue[0]["version"]),
         (&json!(first), &json!(2))
@@ -1045,9 +1045,9 @@ async fn a_zero_byte_is_refused_in_ids_and_names() {
     let f = fixture().await;
     f.carbon("Ada", "c:ada");
     for (method, path, body) in [
-        ("GET", "/api/v1/connections/a%00b", None),
-        ("DELETE", "/api/v1/hosts/a%00b", None),
-        ("POST", "/api/v1/hosts", Some(json!({"name":"desk\u{0}"}))),
+        ("GET", "/api/connections/a%00b", None),
+        ("DELETE", "/api/hosts/a%00b", None),
+        ("POST", "/api/hosts", Some(json!({"name":"desk\u{0}"}))),
     ] {
         let (status, body) = f.as_("Ada", method, path, body).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {path} {body}");
@@ -1065,7 +1065,7 @@ async fn an_address_that_is_not_allowed_is_the_callers_mistake() {
         let mut body = crate::test_support::connection("private", "none", "circle");
         body["url"] = json!(url);
         let (status, body) = f
-            .as_("Ada", "POST", "/api/v1/connections", Some(body))
+            .as_("Ada", "POST", "/api/connections", Some(body))
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{url} {body}");
         assert_eq!(body["error"]["code"], "unsafe_endpoint");
@@ -1089,9 +1089,9 @@ async fn tings_arrive_although_ting_keeps_an_older_description() {
     let types = &f.stub.ting_types;
     types.lock().unwrap().insert(kind.into(), old.clone());
     let body = crate::test_support::connection("notes", "none", "");
-    let made = ok(&f, "Ada", "POST", "/api/v1/connections", Some(body)).await;
+    let made = ok(&f, "Ada", "POST", "/api/connections", Some(body)).await;
     let access = format!(
-        "/api/v1/connections/{}/access",
+        "/api/connections/{}/access",
         made["id"].as_str().unwrap()
     );
     ok(&f, "Ada", "POST", &access, Some(json!({"account":"c:bob"}))).await;

@@ -134,7 +134,7 @@ pub async fn detail(app: &App, a: &Auth, org: &str) -> Result<Detail> {
     url.path_segments_mut()
         .map_err(|()| unavailable())?
         .pop_if_empty()
-        .extend(["v1", "integrations", &app.config.app_id, "orgs", org]);
+        .extend(["integrations", &app.config.app_id, "orgs", org]);
     let response = app
         .http
         .get(url)
@@ -152,7 +152,7 @@ pub async fn detail(app: &App, a: &Auth, org: &str) -> Result<Detail> {
         .await
         .map_err(|_| unavailable())
 }
-/// `GET /api/v1/organizations/{org}`: members and teams to choose from.
+/// `GET /api/organizations/{org}`: members and teams to choose from.
 pub async fn show(State(app): State<App>, a: Auth, Path(org): Path<String>) -> Result<Json<Value>> {
     Ok(Json(json!({"data": detail(&app, &a, &org).await?})))
 }
@@ -173,7 +173,7 @@ pub async fn populate(app: &App, row: &mut AccountRow, token: &str) -> Result<()
     let response = app
         .http
         .get(format!(
-            "{}/v1/integrations/{}/me",
+            "{}/integrations/{}/me",
             app.config.organizations_backend_url, app.config.app_id
         ))
         .bearer_auth(token)

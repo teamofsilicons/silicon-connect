@@ -105,9 +105,9 @@ impl Harness {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let app = axum::Router::new()
-            .route("/api/v1/hosts/host/poll", axum::routing::post(poll))
+            .route("/api/hosts/host/poll", axum::routing::post(poll))
             .route(
-                "/api/v1/hosts/host/jobs/{id}/result",
+                "/api/hosts/host/jobs/{id}/result",
                 axum::routing::post(result),
             )
             .route("/mcp", axum::routing::post(mcp))
