@@ -19,7 +19,7 @@ on:
       - 'docs/API.md'
       - 'docs/openapi.yaml'
   push:
-    branches: [main]
+    branches: [staging]
     paths: *backend
   workflow_dispatch:
 permissions:
