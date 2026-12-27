@@ -3,6 +3,7 @@ name: Pod
 # containers, and the tests that need PostgreSQL. It publishes nothing. A change of text runs nothing.
 on:
   pull_request:
+    branches: [staging]
     paths: &backend
       - 'Cargo.toml'
       - 'Cargo.lock'
