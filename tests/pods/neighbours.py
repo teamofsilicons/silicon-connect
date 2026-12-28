@@ -68,7 +68,7 @@ class AccountsHandler(accounts_fake.Handler):
 
     def route(self, method, path, parts, body):
         fake = self.fake
-        if method == "POST" and path in ("/proofs/user-verification", "/proofs/app-verification"):
+        if method == "POST" and path in ("/v1/proofs/user-verification", "/v1/proofs/app-verification"):
             self.require_app()
             uuid = None
             if path.endswith("user-verification"):
@@ -186,25 +186,25 @@ class Handler(accounts_fake.Handler):
     def ting(self, method, path, body):
         server = self.server
         with server.lock:
-            if path == "/subscriptions":
+            if path == "/v1/subscriptions":
                 if self.proof("ting", "subscriptions.register") != body["for"]:
                     raise ApiError(403, "other_account", "The proof is for another account.")
                 server.subscribers.add(body["for"])
                 return {"subscription": {"id": "sub-" + body["for"]}}
-            if path == "/subscriptions/query":
+            if path == "/v1/subscriptions/query":
                 self.proof("ting", "subscriptions.read")
                 return {"items": [{"id": "sub-" + body["for"], "for": body["for"], "app_id": APP_ID, "active": body["for"] in server.subscribers}]}
-            if path == "/subscriptions/revoke":
+            if path == "/v1/subscriptions/revoke":
                 self.proof("ting", "subscriptions.revoke")
                 server.subscribers.discard(body["id"].removeprefix("sub-"))
                 return {"active": False}
-            if path == f"/apps/{APP_ID}/types":
+            if path == f"/v1/apps/{APP_ID}/types":
                 self.proof("ting", "types.manage")
                 new = (body["description"], body["schema"])
                 if server.types.setdefault(body["type"], new) != new:  # like Ting: a kind that it knows keeps its definition
                     raise ApiError(409, "type_exists", "This type already has a different definition. Use PATCH to update it.")
                 return {"type": body["type"]}
-            if path == "/tings":
+            if path == "/v1/tings":
                 self.proof("ting", "tings.send")
                 server.tings.append(body)
                 return {"status": "sent"}

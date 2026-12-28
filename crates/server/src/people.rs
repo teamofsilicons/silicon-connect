@@ -58,7 +58,7 @@ impl Person {
                     .unwrap_or_default()
                     .into(),
                 pfp_url: photo
-                    .map(|id| format!("/api/contacts/photos/{id}"))
+                    .map(|id| format!("/api/v1/contacts/photos/{id}"))
                     .or_else(|| {
                         account["pfp_url"]
                             .as_str()

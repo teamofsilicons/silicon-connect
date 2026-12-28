@@ -518,7 +518,7 @@ class Journey:
             return error["message"].rsplit("/", 1)[1]
 
         def answer(call, choice, headers=None, expected=200):
-            return request(self.backend + "/api/confirmations/" + call, {"choice": choice}, headers=headers or website(), expected=expected)
+            return request(self.backend + "/api/v1/confirmations/" + call, {"choice": choice}, headers=headers or website(), expected=expected)
         first = ask("send_message", "dana@example.com")
         self.check("A call that needs a confirmation waits, and nothing was sent",
                    sent() == [] and self.cli("silicon", "activity", "show", first)["status"] == "awaiting_confirmation")
@@ -550,12 +550,12 @@ class Journey:
         self.check("A service nobody listed can be asked for, and is not ready yet",
                    waited["requested"] is True and waited["ready"] is False and closed["error"]["code"] == "service_not_ready", closed)
         admin, other = self.api_session("admin"), self.api_session("owner")
-        self.check("Only admins see who waits", request(self.backend + "/api/admin", headers=other, expected=403)["error"]["code"] == "admins_only")
-        seen = next(item for item in request(self.backend + "/api/admin", headers=admin)["data"]["services"] if item["slug"] == waited["slug"])
+        self.check("Only admins see who waits", request(self.backend + "/api/v1/admin", headers=other, expected=403)["error"]["code"] == "admins_only")
+        seen = next(item for item in request(self.backend + "/api/v1/admin", headers=admin)["data"]["services"] if item["slug"] == waited["slug"])
         self.check("The admin sees how many wait", seen["waiting"] == 1 and seen["waiting_for"][0]["account"]["id"] == "c:stranger", seen)
         definition = {"slug": waited["slug"], "name": "Notes", "description": "Fixture notes", "category": "Tests", "url": self.provider + "/mcp/public", "auth": "none",
                       "permissions": [{"id": "read", "name": "Read", "description": "Read notes", "tools": ["echo", "whoami"]}, {"id": "write", "name": "Write", "description": "Change notes", "tools": ["write"]}]}
-        address = self.backend + "/api/admin/services/" + waited["slug"]
+        address = self.backend + "/api/v1/admin/services/" + waited["slug"]
         request(address, definition, method="PUT", headers=admin)
         request(address + "/answer", {"add": True}, headers=admin)
         ready = self.cli("stranger", "service", "show", waited["slug"])
@@ -655,7 +655,7 @@ class Journey:
 
     def idempotency_and_cancellation(self):
         headers = self.api_session("owner")
-        endpoint = self.backend + "/api/connections/public/mcp"
+        endpoint = self.backend + "/api/v1/connections/public/mcp"
         rpc = {"method": "tools/call", "params": {"name": "write", "arguments": {"value": "single logical write"}}, "idempotency_key": "fixture-idempotency-key"}
         first = request(endpoint, rpc, headers=headers)["data"]
         second = request(endpoint, rpc, headers=headers)["data"]
@@ -670,18 +670,18 @@ class Journey:
             pending = workers.submit(request, endpoint, {"method": "tools/call", "params": {"name": "slow", "arguments": {"seconds": 4}}, "idempotency_key": "fixture-cancel-key"}, None, headers, None)
             call_id = None
             for _ in range(80):
-                calls = request(self.backend + "/api/calls", headers=headers)["data"]
+                calls = request(self.backend + "/api/v1/calls", headers=headers)["data"]
                 active = next((call for call in calls if call["status"] == "running" and call.get("tool_name") == "slow"), None)
                 if active:
                     call_id = active["id"]
                     break
                 time.sleep(0.1)
             assert call_id, "Slow call did not become observable"
-            request(self.backend + "/api/calls/" + call_id + "/cancel", {}, headers=headers)
+            request(self.backend + "/api/v1/calls/" + call_id + "/cancel", {}, headers=headers)
             pending.result(timeout=15)
-            final = request(self.backend + "/api/calls/" + call_id, headers=headers)["data"]
+            final = request(self.backend + "/api/v1/calls/" + call_id, headers=headers)["data"]
             self.check("Cancellation is observable and is not overwritten by late completion", final["status"] == "cancelled")
-        status = request(self.backend + "/api/connections", headers={"Authorization": "Proof sap_fixture"}, expected=401)
+        status = request(self.backend + "/api/v1/connections", headers={"Authorization": "Proof sap_fixture"}, expected=401)
         self.check("Proofs from other apps are refused (proof_not_accepted)", status["error"]["code"] == "proof_not_accepted")
         self.cli("owner", "access", "rm", "public", "--account", "si:researcher")
         self.cli("silicon", "tool", "ls", "public", expected=False)
@@ -734,12 +734,12 @@ class Journey:
         self.login("silicon")
 
         path, stored = self.access_token("outsider")
-        stolen = self.fake("/oauth/token", {"grant_type": "refresh_token", "refresh_token": stored["refresh_token"], "client_id": "silicon-connect"})
+        stolen = self.fake("/v1/oauth/token", {"grant_type": "refresh_token", "refresh_token": stored["refresh_token"], "client_id": "silicon-connect"})
         stored["expires_at"] = int(time.time()) + 30
         path.write_text(json.dumps(stored))
         path.chmod(0o600)
         ended = self.cli("outsider", "connection", "ls", expected=False)
-        thief = request(self.backend + "/api/connections", headers={"Authorization": "Bearer " + stolen["access_token"]}, expected=401)
+        thief = request(self.backend + "/api/v1/connections", headers={"Authorization": "Bearer " + stolen["access_token"]}, expected=401)
         self.check("A refresh token used twice ends the sign-in (refresh_token_reuse); the copy's access token is refused",
                    ended["error"]["code"] == "sign_in_ended" and thief["error"]["code"] == "signed_out")
         self.login("outsider")
@@ -752,7 +752,7 @@ class Journey:
                    not any(c["name"] == "shared" for c in self.cli("silicon", "connection", "ls")))
         token = self.access_token("silicon")[1]["access_token"]
         self.fake(f"/fixture/accounts/{silicon['uuid']}", {}, method="DELETE")
-        gone = request(self.backend + "/api/connections", headers={"Authorization": "Bearer " + token}, expected=401)
+        gone = request(self.backend + "/api/v1/connections", headers={"Authorization": "Bearer " + token}, expected=401)
         self.cli("stranger", "connection", "show", notes["id"], expected=False)
         grants = self.cli("outsider", "access", "ls", "outside-tools")
         self.check("account.deleted: the Silicon's tokens are refused, its connections and the shares to it are gone",

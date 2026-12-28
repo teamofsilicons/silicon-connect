@@ -276,7 +276,7 @@ async fn cross_origin(
     next: middleware::Next,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
-    if !request.uri().path().starts_with("/api/") {
+    if !request.uri().path().starts_with("/api/v1/") {
         return next.run(request).await;
     }
     let mut response = if request.method() == Method::OPTIONS {
@@ -331,156 +331,156 @@ fn router(app: App) -> Router {
                 )
             }),
         )
-        .route("/api/discovery", get(discovery))
-        .route("/api/me", get(me))
-        .route("/api/organizations", get(organizations::get))
-        .route("/api/organizations/{org}", get(organizations::show))
-        .route("/api/catalog", get(directory::catalog))
-        .route("/api/catalog/{entry}", get(directory::catalog_entry))
-        .route("/api/reviews", get(directory::reviews))
-        .route("/api/access", get(connections::access_overview))
-        .route("/api/services", get(services::list))
-        .route("/api/services/{service}", get(services::get))
+        .route("/api/v1/discovery", get(discovery))
+        .route("/api/v1/me", get(me))
+        .route("/api/v1/organizations", get(organizations::get))
+        .route("/api/v1/organizations/{org}", get(organizations::show))
+        .route("/api/v1/catalog", get(directory::catalog))
+        .route("/api/v1/catalog/{entry}", get(directory::catalog_entry))
+        .route("/api/v1/reviews", get(directory::reviews))
+        .route("/api/v1/access", get(connections::access_overview))
+        .route("/api/v1/services", get(services::list))
+        .route("/api/v1/services/{service}", get(services::get))
         .route(
-            "/api/services/{service}/connect",
+            "/api/v1/services/{service}/connect",
             post(services::connect),
         )
-        .route("/api/services/{service}/status", get(services::status))
-        .route("/api/service-requests", post(services::want))
+        .route("/api/v1/services/{service}/status", get(services::status))
+        .route("/api/v1/service-requests", post(services::want))
         .route(
-            "/api/service-requests/{service}",
+            "/api/v1/service-requests/{service}",
             delete(services::unwant),
         )
-        .route("/api/admin", get(services::overview))
+        .route("/api/v1/admin", get(services::overview))
         .route(
-            "/api/admin/apps",
+            "/api/v1/admin/apps",
             axum::routing::put(services::save_app).delete(services::delete_app),
         )
         .route(
-            "/api/admin/services/{service}",
+            "/api/v1/admin/services/{service}",
             axum::routing::put(services::save_service),
         )
         .route(
-            "/api/admin/services/{service}/answer",
+            "/api/v1/admin/services/{service}/answer",
             post(services::answer),
         )
-        .route("/api/requestable", get(requests::requestable))
+        .route("/api/v1/requestable", get(requests::requestable))
         .route(
-            "/api/requests",
+            "/api/v1/requests",
             get(requests::list).post(requests::create),
         )
         .route(
-            "/api/requests/{request}",
+            "/api/v1/requests/{request}",
             get(requests::get).delete(requests::cancel),
         )
         .route(
-            "/api/requests/{request}/decision",
+            "/api/v1/requests/{request}/decision",
             post(requests::decide),
         )
-        .route("/api/confirmations", get(confirmations::list))
+        .route("/api/v1/confirmations", get(confirmations::list))
         .route(
-            "/api/confirmations/{call}",
+            "/api/v1/confirmations/{call}",
             get(confirmations::get).post(confirmations::answer),
         )
-        .route("/api/people", get(people::list))
-        .route("/api/people/resolve", get(people::resolve))
+        .route("/api/v1/people", get(people::list))
+        .route("/api/v1/people/resolve", get(people::resolve))
         .route(
-            "/api/contacts/connection",
+            "/api/v1/contacts/connection",
             axum::routing::put(people::connect),
         )
-        .route("/api/contacts", post(people::save))
-        .route("/api/contacts/photos/{id}", get(people::photo))
+        .route("/api/v1/contacts", post(people::save))
+        .route("/api/v1/contacts/photos/{id}", get(people::photo))
         .route(
-            "/api/notifications/subscription",
+            "/api/v1/notifications/subscription",
             get(ting::subscription)
                 .post(ting::enroll)
                 .delete(ting::unsubscribe),
         )
         .route("/api/{*unknown}", get(not_found).post(not_found))
-        .route("/api/reports", post(operations::report))
-        .route("/api/allow", get(allowances::list).post(allowances::add))
-        .route("/api/allow/{account}", delete(allowances::remove))
+        .route("/api/v1/reports", post(operations::report))
+        .route("/api/v1/allow", get(allowances::list).post(allowances::add))
+        .route("/api/v1/allow/{account}", delete(allowances::remove))
         .route(
-            "/api/directory",
+            "/api/v1/directory",
             get(directory::list).post(directory::create),
         )
         .route(
-            "/api/directory/{entry}",
+            "/api/v1/directory/{entry}",
             get(directory::get)
                 .put(directory::update)
                 .delete(directory::remove),
         )
         .route(
-            "/api/directory/{entry}/release",
+            "/api/v1/directory/{entry}/release",
             post(directory::request_release).delete(directory::withdraw_release),
         )
-        .route("/api/directory/{entry}/review", post(directory::review))
+        .route("/api/v1/directory/{entry}/review", post(directory::review))
         .route(
-            "/api/directory/{entry}/access",
+            "/api/v1/directory/{entry}/access",
             get(directory::access_list).post(directory::share),
         )
         .route(
-            "/api/directory/{entry}/access/{account}",
+            "/api/v1/directory/{entry}/access/{account}",
             delete(directory::unshare),
         )
         .route(
-            "/api/connections",
+            "/api/v1/connections",
             get(connections::list).post(connections::create),
         )
         .route(
-            "/api/connections/{connection}",
+            "/api/v1/connections/{connection}",
             get(connections::get)
                 .patch(connections::update)
                 .delete(connections::remove),
         )
         .route(
-            "/api/connections/{connection}/access",
+            "/api/v1/connections/{connection}/access",
             get(connections::access_list).post(connections::invite),
         )
         .route(
-            "/api/connections/{connection}/access/{account}",
+            "/api/v1/connections/{connection}/access/{account}",
             delete(connections::uninvite),
         )
         .route(
-            "/api/connections/{connection}/policies",
+            "/api/v1/connections/{connection}/policies",
             get(connections::policies).put(connections::set_policy),
         )
         .route(
-            "/api/connections/{connection}/account",
+            "/api/v1/connections/{connection}/account",
             get(connections::account_get)
                 .post(connections::account_set)
                 .delete(connections::account_remove),
         )
         .route(
-            "/api/connections/{connection}/account/authorize",
+            "/api/v1/connections/{connection}/account/authorize",
             post(oauth::authorize),
         )
         .route(
-            "/api/connections/{connection}/mcp",
+            "/api/v1/connections/{connection}/mcp",
             post(execution::execute),
         )
-        .route("/api/calls", get(execution::list))
-        .route("/api/calls/{call}", get(execution::get))
-        .route("/api/calls/{call}/assets", get(assets::list))
-        .route("/api/calls/{call}/assets/{index}", get(assets::download))
+        .route("/api/v1/calls", get(execution::list))
+        .route("/api/v1/calls/{call}", get(execution::get))
+        .route("/api/v1/calls/{call}/assets", get(assets::list))
+        .route("/api/v1/calls/{call}/assets/{index}", get(assets::download))
         .route(
-            "/api/calls/{call}/assets/{index}/ticket",
+            "/api/v1/calls/{call}/assets/{index}/ticket",
             post(assets::ticket),
         )
-        .route("/api/calls/{call}/cancel", post(execution::cancel))
-        .route("/api/downloads/{ticket}", get(assets::redeem))
-        .route("/api/hosts", get(hosts::list).post(hosts::create))
+        .route("/api/v1/calls/{call}/cancel", post(execution::cancel))
+        .route("/api/v1/downloads/{ticket}", get(assets::redeem))
+        .route("/api/v1/hosts", get(hosts::list).post(hosts::create))
         .route(
-            "/api/hosts/{host}",
+            "/api/v1/hosts/{host}",
             get(hosts::get).delete(hosts::remove),
         )
-        .route("/api/hosts/{host}/poll", post(hosts::poll))
+        .route("/api/v1/hosts/{host}/poll", post(hosts::poll))
         .route(
-            "/api/hosts/{host}/jobs/{job}/result",
+            "/api/v1/hosts/{host}/jobs/{job}/result",
             post(hosts::complete),
         )
         .route(
-            "/api/hosts/{host}/jobs/{job}/progress",
+            "/api/v1/hosts/{host}/jobs/{job}/progress",
             post(hosts::progress),
         )
         .route("/webhooks/accounts", post(accounts_webhook::receive))

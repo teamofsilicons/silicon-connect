@@ -547,7 +547,7 @@ impl SignIn {
         &self.app_id
     }
 
-    /// `POST /device/authorize` with `client_id` = the app id: start a Carbon's sign-in.
+    /// `POST /v1/device/authorize` with `client_id` = the app id: start a Carbon's sign-in.
     /// `label` names this machine on the approval page (e.g. `silicon-connect CLI on build-box`).
     pub async fn start_device(&self, label: Option<&str>) -> Result<DeviceStart, SignInError> {
         let authorization = self

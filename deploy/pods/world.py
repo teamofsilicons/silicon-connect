@@ -36,7 +36,7 @@ class Ting(accounts_fake.Handler):
         if parts[:2] == ["integrations"]:  # Organizations: nobody is in one
             claims = self.fake.introspect({"token": self.headers.get("Authorization", "").removeprefix("Bearer ")})
             return 200, {"account_uuid": claims.get("sub"), "organizations": [], "groups": [], "share_targets": []}
-        if path == "/tings":
+        if path == "/v1/tings":
             time.sleep(0.2)  # enough for a second copy to send the same one
             self.arrived[body["key"]] += 1
         return 200, {"id": "made-up", "items": [], "total": 0, "arrived": self.arrived} if method == "GET" else {"id": "made-up", "items": []}

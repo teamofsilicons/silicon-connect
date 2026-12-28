@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-26
 
-The stateless HTTP client for Silicon Connect's `/api`. Applications normally use
+The stateless HTTP client for Silicon Connect's `/api/v1`. Applications normally use
 [`silicon-connect-client`](../client/README.md), which re-exports this crate and adds sign-in with Silicon Accounts, a
 stored sign-in and local host support.
 
@@ -29,7 +29,7 @@ Errors keep the service's `{"error":{"code","message","recovery","outcome_unknow
 
 ## How it works
 
-All of it is in `src/lib.rs`. A method builds one request below the backend's `/api`, adds the caller's token, sends it
+All of it is in `src/lib.rs`. A method builds one request below the backend's `/api/v1`, adds the caller's token, sends it
 once and turns the answer into a type of [`silicon-connect-core`](../core/README.md). It has no settings and no default
 address, keeps nothing on disk, and follows no redirects. `Error` says whether a change may have happened
 (`outcome_unknown`): then look at the activity before trying again.

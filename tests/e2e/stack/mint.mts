@@ -96,7 +96,7 @@ if (cmd === 'carbon') {
   out({ uuid: created.silicon.uuid, id: created.silicon.id, kind: 'silicon', stk: created.stk, custodian: { uuid: me.uuid, id: me.id } });
 } else if (cmd === 'slt') {
   const tokens = await accounts.siliconLogin(arg('silicon'), arg('stk'), 'silicon-connect e2e');
-  const res = await fetch(`${accounts.url}/me/short-lived-tokens`, {
+  const res = await fetch(`${accounts.url}/v1/me/short-lived-tokens`, {
     method: 'POST',
     headers: { authorization: `Bearer ${tokens.access_token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ app_id: arg('app') }),
@@ -107,7 +107,7 @@ if (cmd === 'carbon') {
 } else if (cmd === 'approve') {
   const { tokens } = await carbonSession(arg('email'));
   const code = arg('code').toUpperCase();
-  const res = await fetch(`${accounts.url}/device/${encodeURIComponent(code)}/approve`, {
+  const res = await fetch(`${accounts.url}/v1/device/${encodeURIComponent(code)}/approve`, {
     method: 'POST',
     headers: { authorization: `Bearer ${tokens.access_token}` },
   });

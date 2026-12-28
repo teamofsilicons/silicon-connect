@@ -888,7 +888,7 @@ pub mod tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/connections",
+                "/api/v1/connections",
                 Some(connection(name, auth_mode, "circle")),
             )
             .await;
@@ -928,7 +928,7 @@ pub mod tests {
         assert!(erased(app, "old") && erased(app, "failed"));
         assert!(!erased(app, "new") && !erased(app, "waiting"));
         for who in ["Scout", "Ada"] {
-            let (status, body) = f.as_(who, "GET", "/api/calls/old", None).await;
+            let (status, body) = f.as_(who, "GET", "/api/v1/calls/old", None).await;
             assert_eq!(status, StatusCode::OK, "{body}");
             let data = &body["data"];
             assert_eq!(data["result_expired"], true, "{who}: {body}");
@@ -938,20 +938,20 @@ pub mod tests {
             );
             assert_eq!(data["status"], "completed");
         }
-        let (_, body) = f.as_("Scout", "GET", "/api/calls/failed", None).await;
+        let (_, body) = f.as_("Scout", "GET", "/api/v1/calls/failed", None).await;
         assert_eq!(body["data"]["result_expired"], false, "it never had one");
         assert_eq!(body["data"]["error"]["code"], "internal_error");
-        let (_, body) = f.as_("Scout", "GET", "/api/calls/new", None).await;
+        let (_, body) = f.as_("Scout", "GET", "/api/v1/calls/new", None).await;
         assert_eq!(body["data"]["result_expired"], false);
         assert!(body["data"]["result"].is_object());
         assert_eq!(
-            f.as_("Cy", "GET", "/api/calls/old", None).await.0,
+            f.as_("Cy", "GET", "/api/v1/calls/old", None).await.0,
             StatusCode::NOT_FOUND
         );
         for (method, path) in [
-            ("GET", "/api/calls/old/assets"),
-            ("GET", "/api/calls/old/assets/0"),
-            ("POST", "/api/calls/old/assets/0/ticket"),
+            ("GET", "/api/v1/calls/old/assets"),
+            ("GET", "/api/v1/calls/old/assets/0"),
+            ("POST", "/api/v1/calls/old/assets/0/ticket"),
         ] {
             let (status, body) = f.as_("Scout", method, path, None).await;
             assert_eq!(status, StatusCode::GONE, "{path}: {body}");
@@ -959,7 +959,7 @@ pub mod tests {
         }
 
         // An erased call still answers its idempotency key instead of running again.
-        let path = format!("/api/connections/{open}/mcp");
+        let path = format!("/api/v1/connections/{open}/mcp");
         let request = json!({"method":"tools/call","params":{"name":"read"},"idempotency_key":"k"});
         f.as_("Scout", "POST", &path, Some(request.clone())).await;
         let calls = || app.store.list::<CallRecord>("call", None).unwrap();
@@ -978,7 +978,7 @@ pub mod tests {
         // Disconnecting erases what ran through that account, and nothing else.
         let secret = json!({"kind":"bearer","secret":"provider-token"});
         let own = connect(&f, "own", "per-user").await;
-        let account = format!("/api/connections/{own}/account");
+        let account = format!("/api/v1/connections/{own}/account");
         for who in ["Ada", "Scout"] {
             f.as_(who, "POST", &account, Some(secret.clone())).await;
         }
@@ -992,7 +992,7 @@ pub mod tests {
         // Behind a shared account that is every caller's content: the Silicon's
         // calls read Ada's mailbox.
         let shared = connect(&f, "shared", "shared").await;
-        let account = format!("/api/connections/{shared}/account");
+        let account = format!("/api/v1/connections/{shared}/account");
         f.as_("Ada", "POST", &account, Some(secret)).await;
         finished(app, "read", "Scout", &shared, 0);
         change("read", |r| r.execution_account_uuid = Some("Ada".into()));
@@ -1000,10 +1000,10 @@ pub mod tests {
         assert!(erased(app, "read"));
 
         // Deleting the connection erases its calls; their caller still sees them.
-        let gone = format!("/api/connections/{own}");
+        let gone = format!("/api/v1/connections/{own}");
         assert_eq!(f.as_("Ada", "DELETE", &gone, None).await.0, StatusCode::OK);
         assert!(erased(app, "scouts") && !erased(app, "new"));
-        let (status, body) = f.as_("Scout", "GET", "/api/calls/scouts", None).await;
+        let (status, body) = f.as_("Scout", "GET", "/api/v1/calls/scouts", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["result_expired"], true);
 

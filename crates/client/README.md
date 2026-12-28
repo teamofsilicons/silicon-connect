@@ -12,7 +12,7 @@ in, `src/session.rs` keeps a sign-in and `src/local.rs` manages a computer with 
 the program passes every address and path. The public addresses are constants in `endpoints`;
 `DEFAULT_ACCOUNTS_URL` is one of them.
 
-- `Client` (always): stateless calls to Silicon Connect's `/api`. Each request carries an explicit Silicon Accounts access
+- `Client` (always): stateless calls to Silicon Connect's `/api/v1`. Each request carries an explicit Silicon Accounts access
   token for the `silicon-connect` app in a `RequestContext`. Nothing is read from files or the environment, nothing is refreshed
   or retried implicitly, and backend URLs must be HTTPS (HTTP only on this machine).
 - `accounts` (default feature): sign in as Silicon Connect's public client at Silicon Accounts, with no secret. Device flow for
