@@ -43,7 +43,8 @@ components:
       bearerFormat: JWT
       description: >
         A Silicon Accounts access token issued to the `silicon-connect` app (EdDSA, `aud` silicon-connect, `iss` the Accounts
-        public URL, 30 minutes). Every account request verifies the signature and checks live introspection, token type, subject and client ID.
+        public URL, 30 minutes). Every request verifies it. Changes and tool calls ask Accounts whether the sign-in is still
+        live; reads remember that answer until Accounts says otherwise, for 3 minutes at most without word from it.
     hostToken:
       type: http
       scheme: bearer

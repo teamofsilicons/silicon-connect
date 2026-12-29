@@ -222,7 +222,7 @@ hears that. Give the program a little longer than that before it is killed.
 
 ## Network edge
 
-Caddy on the same server answers HTTPS and passes requests on to the service.
+The cluster's load balancer answers HTTPS and passes requests on to a copy of the service.
 
 ## The Rust crates
 
