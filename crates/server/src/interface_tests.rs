@@ -407,6 +407,92 @@ async fn live_work_membership_owns_the_connection_and_revokes_team_access() {
     }
 }
 
+/// A provider sign-in belongs to the person who made it, also on a team's connection.
+#[tokio::test]
+async fn a_teams_sign_in_belongs_to_whoever_made_it() {
+    use crate::connections::{ConnectionRecord, ProviderGrant, credential_key};
+    let f = fixture_with(|c| {
+        c.upstream_origins.insert(c.accounts_backend_url.clone());
+    })
+    .await;
+    let role = |uuid: &str, role: &str| {
+        f.stub
+            .roles
+            .lock()
+            .unwrap()
+            .insert(uuid.into(), role.into())
+    };
+    for (uuid, id) in [("Alice", "c:alice.studio"), ("Lead", "c:lead.studio")] {
+        f.carbon(uuid, id);
+        role(uuid, "admin");
+    }
+    let team = "team:studio/design";
+    let input = json!({"name":"design","visibility":team,"transport":"http","url":format!("{}/team-tools", f.url),"auth_mode":"shared"});
+    let c = ok(&f, "Alice", "POST", "/api/v1/connections", Some(input)).await;
+    let id = c["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/v1/connections/{id}/account");
+    let key = credential_key(&id, team);
+    let saved = || {
+        f.app
+            .store
+            .get::<ProviderGrant>("credential", &key)
+            .unwrap()
+    };
+    let token = || Some(json!({"kind":"bearer","secret":"team-token"}));
+
+    // Whoever made it can take it back, also when they manage nothing any more.
+    let account = ok(&f, "Lead", "POST", &path, token()).await;
+    assert_eq!(account["connected_by"]["uuid"], "Lead");
+    role("Lead", "other_team");
+    f.carbon("Bob", "c:bob.studio");
+    role("Bob", "member");
+    let refused = f.as_("Bob", "DELETE", &path, None).await;
+    assert_eq!(refused.0, StatusCode::FORBIDDEN, "{}", refused.1);
+    assert!(saved().is_some());
+    ok(&f, "Lead", "DELETE", &path, None).await;
+    assert!(saved().is_none());
+    let refused = f.as_("Lead", "DELETE", &path, None).await;
+    assert_eq!(refused.0, StatusCode::NOT_FOUND, "{}", refused.1);
+
+    // While its maker uses Silicon Connect no longer, nobody works with it.
+    role("Lead", "admin");
+    ok(&f, "Lead", "POST", &path, token()).await;
+    let call = || Some(json!({"method":"tools/call","params":{"name":"schedule","arguments":{}}}));
+    let run = format!("/api/v1/connections/{id}/mcp");
+    ok(&f, "Bob", "POST", &run, call()).await;
+    let left = |kind| {
+        crate::accounts_webhook::revoke(&f.app, "Lead", (crate::state::now() + 1) * 1000, kind)
+    };
+    left(Some("access_removed")).unwrap();
+    let refused = f.as_("Bob", "POST", &run, call()).await.1;
+    assert_eq!(refused["error"]["code"], "provider_reconnect_required");
+    let account = ok(&f, "Bob", "GET", &path, None).await;
+    assert_eq!(account["sign_in_again"], true, "{account}");
+
+    // It is deleted together with their account. The connection and its other sign-ins stay.
+    left(Some("deleted")).unwrap();
+    crate::accounts_webhook::delete_account_data(&f.app, "Lead").unwrap();
+    assert!(saved().is_none());
+    ok(&f, "Alice", "POST", &path, token()).await;
+    crate::accounts_webhook::delete_account_data(&f.app, "Lead").unwrap();
+    assert_eq!(saved().unwrap().connected_by.as_deref(), Some("Alice"));
+    crate::connections::drop_unowned(&f.app).unwrap();
+    assert!(saved().is_some());
+
+    // One of which nobody knows the maker is made again.
+    f.app
+        .store
+        .update::<ProviderGrant>("credential", &key, |g| {
+            g.connected_by = None;
+            true
+        })
+        .unwrap();
+    crate::connections::drop_unowned(&f.app).unwrap();
+    assert!(saved().is_none());
+    let connection = f.app.store.get::<ConnectionRecord>("connection", &id);
+    assert!(connection.unwrap().is_some());
+}
+
 /// A connection to the fixture's mail MCP, for `who`.
 async fn mail(f: &Fixture, who: &str, extra: Value) -> String {
     let mut input = json!({"name":"mail","description":"Work mail","transport":"http","url":format!("{}/team-tools", f.url),"auth_mode":"none"});
@@ -1107,5 +1193,5 @@ async fn tings_arrive_although_ting_keeps_an_older_description() {
     assert!(arrived.is_ok(), "no Ting arrived");
     assert_eq!(f.stub.tings.lock().unwrap()[0]["for"], "Bob");
     let types = types.lock().unwrap();
-    assert_eq!((types.len(), &types[kind]), (9, &old));
+    assert_eq!((types.len(), &types[kind]), (10, &old));
 }

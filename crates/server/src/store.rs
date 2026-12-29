@@ -319,11 +319,7 @@ impl Store {
     pub fn transaction<R>(&self, f: impl FnOnce(&RawTx<'_, '_>) -> Result<R>) -> Result<R> {
         let mut db = self.db.lock().map_err(|_| Error::internal())?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let raw = RawTx {
-            tx: &tx,
-            store: self,
-        };
-        let result = f(&raw)?;
+        let result = f(&RawTx::new(&tx, self))?;
         tx.commit()?;
         Ok(result)
     }
@@ -503,6 +499,11 @@ impl Store {
 pub struct RawTx<'t, 'c> {
     tx: &'t Transaction<'c>,
     store: &'t Store,
+}
+impl<'t, 'c> RawTx<'t, 'c> {
+    pub(crate) fn new(tx: &'t Transaction<'c>, store: &'t Store) -> Self {
+        Self { tx, store }
+    }
 }
 impl RawTx<'_, '_> {
     /// Insert a new record unless (`kind`, `id`) exists. Returns whether it was inserted.

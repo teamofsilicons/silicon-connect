@@ -111,6 +111,10 @@ pub struct ProviderGrant {
     /// Whose provider account this is (the owner for shared, the caller for per-user).
     #[serde(default)]
     pub owner_uuid: String,
+    /// The account that signed it in, and that it belongs to. Versions before 0.4.0 did
+    /// not record it.
+    #[serde(default)]
+    pub connected_by: Option<String>,
     pub label: String,
     pub kind: String,
     pub secret: String,
@@ -118,6 +122,20 @@ pub struct ProviderGrant {
     pub oauth: Option<Value>,
     #[serde(flatten)]
     pub other: Map<String, Value>,
+}
+
+impl ProviderGrant {
+    fn made_by(&self, uuid: &str) -> bool {
+        self.connected_by.as_deref() == Some(uuid)
+    }
+    /// Whether the account that made it has left: then nobody uses it any more.
+    pub fn maker_left(&self, app: &App) -> Result<bool> {
+        let maker = match &self.connected_by {
+            Some(uuid) => app.store.account(uuid)?,
+            None => None,
+        };
+        Ok(maker.is_some_and(|maker| !maker.active()))
+    }
 }
 
 pub fn grant_key(connection: &str, account: &str) -> String {
@@ -382,6 +400,7 @@ pub fn account_status(
         return Ok(AccountStatus {
             connected: true,
             account: None,
+            connected_by: None,
             label: "No authentication".into(),
             kind: "none".into(),
             own_app: false,
@@ -411,6 +430,7 @@ pub fn account_status(
         return Ok(AccountStatus {
             connected: configured,
             account: reference,
+            connected_by: None,
             label: if c.auth_mode == "shared" {
                 "Host application account"
             } else {
@@ -429,7 +449,11 @@ pub fn account_status(
         Some(g) => AccountStatus {
             connected: true,
             account: reference,
-            sign_in_again: crate::oauth::stopped_working(&g).is_some(),
+            sign_in_again: crate::oauth::stopped_working(&g).is_some() || g.maker_left(app)?,
+            connected_by: g
+                .connected_by
+                .as_deref()
+                .map(|uuid| accounts::reference(app, uuid)),
             label: g.label,
             kind: g.kind,
             own_app,
@@ -437,6 +461,7 @@ pub fn account_status(
         None => AccountStatus {
             connected: false,
             account: reference,
+            connected_by: None,
             label: "Not connected".into(),
             kind: c.auth_mode.clone(),
             own_app,
@@ -1268,6 +1293,7 @@ pub async fn account_set(
     let g = ProviderGrant {
         connection_id: c.id.clone(),
         owner_uuid: owner.clone(),
+        connected_by: Some(a.uuid().into()),
         label: input.label.unwrap_or_else(|| a.account.label().to_owned()),
         kind: input.kind,
         secret: input.secret,
@@ -1294,7 +1320,28 @@ pub async fn account_remove(
     Path(name): Path<String>,
     Query(query): Query<AccountQuery>,
 ) -> Result<Json<Value>> {
-    let (c, access) = resolve(&app, &a.account, &name, false).await?;
+    // Whoever signed the connection's account in can take it back, whatever became of
+    // their access to the connection.
+    let made = |c: &ConnectionRecord| {
+        app.store
+            .get::<ProviderGrant>("credential", &credential_key(&c.id, &c.owner_uuid))
+            .map(|g| c.auth_mode == "shared" && g.is_some_and(|g| g.made_by(a.uuid())))
+    };
+    let own = match app.store.get::<ConnectionRecord>("connection", &name)? {
+        Some(c) if made(&c)? => Some(c),
+        _ => None,
+    };
+    let (c, own) = match own {
+        Some(c) => (c, true),
+        None => {
+            let (c, access) = resolve(&app, &a.account, &name, false).await?;
+            let own = made(&c)?;
+            if c.auth_mode == "shared" && !access.manages() && !own {
+                return Err(Error::denied());
+            }
+            (c, own)
+        }
+    };
     if c.host_id.is_some() {
         return Err(Error::new(
             400,
@@ -1303,22 +1350,55 @@ pub async fn account_remove(
             "Run account disconnect on the registered host.",
         ));
     }
-    if c.auth_mode == "shared" && !access.manages() {
-        return Err(Error::denied());
-    }
     let subject = account_subject(&app, &a, &query).await?;
     let owner = execution_account(&c, &subject.uuid).to_owned();
     let key = credential_key(&c.id, &owner);
     let _guard = app.lock(&format!("credential:{key}")).await?;
-    resolve(&app, &a.account, &c.id, false).await?;
-    crate::oauth::bump_epoch(&app, &c, &owner)?;
-    app.store.delete("credential", &key)?;
-    crate::execution::invalidate_connection(&app, &c.id)?;
-    crate::execution::erase_content(&app, |r| {
-        r.invocation.connection_id == c.id
-            && r.execution_account_uuid.as_deref() == Some(owner.as_str())
-    })?;
+    if !own || !made(&c)? {
+        let (_, access) = resolve(&app, &a.account, &c.id, false).await?;
+        if c.auth_mode == "shared" && !access.manages() {
+            return Err(Error::denied());
+        }
+    }
+    disconnect(&app, &c, &owner)?;
     Ok(Json(json!({"data":{"disconnected":true}})))
+}
+/// Delete the provider account `owner` has on `c`, and what its calls sent and received.
+fn disconnect(app: &App, c: &ConnectionRecord, owner: &str) -> Result<()> {
+    drop_sign_in(app, c, owner)?;
+    crate::execution::erase_content(app, |r| {
+        r.invocation.connection_id == c.id && r.execution_account_uuid.as_deref() == Some(owner)
+    })
+}
+fn drop_sign_in(app: &App, c: &ConnectionRecord, owner: &str) -> Result<()> {
+    crate::oauth::bump_epoch(app, c, owner)?;
+    app.store
+        .delete("credential", &credential_key(&c.id, owner))?;
+    crate::execution::invalidate_connection(app, &c.id)
+}
+/// Disconnect every provider account that `uuid` signed in, also for a team.
+pub fn disconnect_made_by(app: &App, uuid: &str) -> Result<()> {
+    for g in app.store.list::<ProviderGrant>("credential", None)? {
+        if g.made_by(uuid)
+            && let Some(c) = app.store.get("connection", &g.connection_id)?
+        {
+            disconnect(app, &c, &g.owner_uuid)?;
+        }
+    }
+    Ok(())
+}
+/// Forget the sign-ins of organizations and teams from before their maker was recorded:
+/// nobody could be asked about them, and they would outlive every account.
+pub fn drop_unowned(app: &App) -> Result<()> {
+    for g in app.store.list::<ProviderGrant>("credential", None)? {
+        if is_group(&g.owner_uuid)
+            && g.connected_by.is_none()
+            && let Some(c) = app.store.get("connection", &g.connection_id)?
+        {
+            drop_sign_in(app, &c, &g.owner_uuid)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

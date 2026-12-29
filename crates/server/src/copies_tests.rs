@@ -484,20 +484,7 @@ async fn postgres_copies_hand_out_a_host_job_and_a_download_once() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires CONNECT_TEST_DATABASE_URL pointing to a disposable *_test database"]
 async fn postgres_copies_send_each_ting_and_report_once() {
-    let mails = Arc::new(AtomicUsize::new(0));
-    let count = mails.clone();
-    let router = Router::new().route(
-        "/email",
-        post(async move || {
-            count.fetch_add(1, Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            Json(json!({"ErrorCode":0}))
-        }),
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let endpoint = format!("http://{}/email", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let c = copies(|config| config.postmark_token = Some("made-up".into())).await;
+    let c = copies(|config| config.admins.extend(["Ada".into()])).await;
     for i in 0..5 {
         let body = connection(&format!("shared-{i}"), "none", "");
         let made = c
@@ -512,19 +499,15 @@ async fn postgres_copies_send_each_ting_and_report_once() {
         let report = Some(json!({"message":format!("made-up problem {i}")}));
         c.ok(&c.two, "POST", "/api/v1/reports", report).await;
     }
-    let http = reqwest::Client::new();
-    let (a, b, d, e) = tokio::join!(
+    let (a, b) = tokio::join!(
         crate::ting::deliver_due(&c.one),
         crate::ting::deliver_due(&c.two),
-        crate::operations::deliver_pending(&c.one, &http, &endpoint),
-        crate::operations::deliver_pending(&c.two, &http, &endpoint),
     );
-    for result in [a, b, d, e] {
+    for result in [a, b] {
         result.unwrap();
     }
     let sent = c.f.stub.tings.lock().unwrap().clone();
     let keys: std::collections::HashSet<_> =
         sent.iter().map(|ting| ting["key"].to_string()).collect();
-    assert_eq!((sent.len(), keys.len()), (5, 5));
-    assert_eq!(mails.load(Ordering::SeqCst), 5);
+    assert_eq!((sent.len(), keys.len()), (10, 10));
 }

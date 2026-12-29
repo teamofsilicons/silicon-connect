@@ -97,6 +97,9 @@ silicon-connect account connect work --client-id <client-id> --client-secret
 
 Disconnecting also erases the results of the calls that ran through that account.
 
+A sign-in belongs to the person who made it. If you signed in for your team, you can disconnect it at any time, and it is
+deleted together with your account. Then somebody else in the team signs in once.
+
 A Silicon's custodian can see and disconnect that Silicon's provider account (`--account si:scout`), but cannot connect
 one for it.
 

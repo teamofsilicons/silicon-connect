@@ -24,10 +24,8 @@ env:
   CONNECT_DATABASE_CONNECTIONS: The most database connections of one copy, 5
   CONNECT_STOP_SECONDS: The longest time running calls get to finish after SIGTERM, 590
   CONNECT_THREADS: Threads that serve requests, 2
-  CONNECT_REPORT_FROM: Sender of bug reports by mail
-  CONNECT_REPORT_TO: Who gets bug reports, separated by commas
   RUST_LOG: What it logs
-secrets: [DATABASE_URL, CONNECT_MASTER_KEY, CONNECT_APP_SECRET, CONNECT_ACCOUNTS_WEBHOOK_SECRET, POSTMARK_SERVER_TOKEN]
+secrets: [DATABASE_URL, CONNECT_MASTER_KEY, CONNECT_APP_SECRET, CONNECT_ACCOUNTS_WEBHOOK_SECRET]
 optional:                    # it starts without these; the addresses default to production
   - SILICON_ACCOUNTS_BACKEND_URL
   - SILICON_ORGANIZATIONS_BACKEND_URL
@@ -41,11 +39,7 @@ optional:                    # it starts without these; the addresses default to
   - CONNECT_DATABASE_CONNECTIONS
   - CONNECT_STOP_SECONDS
   - CONNECT_THREADS
-  - CONNECT_REPORT_FROM
-  - CONNECT_REPORT_TO
   - RUST_LOG
-  - POSTMARK_SERVER_TOKEN
-practice_stand_ins: [POSTMARK_SERVER_TOKEN]
 calls: [accounts, organizations, contacts, ting]   # and every MCP server on the internet that people add
 size: { cpu: 100m, memory: 128Mi, memory_limit: 512Mi }
 scale: { min: 1, max: 6, cpu_percent: 70 }
@@ -54,4 +48,3 @@ max_request_mb: 20
 max_request_seconds: 620     # one call to a service can last ten minutes, silent until the answer
 stop_seconds: 600            # so that such a call can finish
 jobs: []
-data_today: sqlite

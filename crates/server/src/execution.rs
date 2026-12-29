@@ -180,7 +180,7 @@ fn expire_content(app: &App) -> Result<()> {
             )
     })
 }
-/// Erase old content once an hour, in one of the copies.
+/// Erase old content and sign-ins that nobody finished once an hour, in one of the copies.
 pub async fn expiry_worker(app: App) {
     let mut interval = tokio::time::interval(Duration::from_secs(600));
     loop {
@@ -189,7 +189,9 @@ pub async fn expiry_worker(app: App) {
         // It reads every call, which takes a while when there are many.
         let erased =
             tokio::task::spawn_blocking(move || match worker.store.claim("erase", 3500)? {
-                true => expire_content(&worker),
+                true => crate::oauth::sweep(&worker)
+                    .and_then(|()| con::drop_unowned(&worker))
+                    .and_then(|()| expire_content(&worker)),
                 false => Ok(()),
             });
         if let Ok(Err(error)) = erased.await {

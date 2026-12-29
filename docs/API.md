@@ -305,14 +305,18 @@ manager); or `per-user` (each caller connects their own; it never falls back to 
 
 | Method and path | Behaviour |
 |---|---|
-| GET `/connections/{connection}/account?account=` | `{connected, account, label, kind, sign_in_again}`, never secrets. `account=` names a Silicon the caller looks after. |
+| GET `/connections/{connection}/account?account=` | `{connected, account, connected_by, label, kind, sign_in_again}`, never secrets. `account=` names a Silicon the caller looks after. |
 | POST `/connections/{connection}/account` | `{kind:"bearer"|"header", secret, label?, header_name?}`. A custom header must start with `X-`. |
 | DELETE `/connections/{connection}/account?account=` | `{disconnected:true}`. Also erases the results of the calls that ran through that account. A custodian can disconnect its Silicon's account, but never connect one for it. |
 | POST `/connections/{connection}/account/authorize` | `{client_id?, client_secret?, default_app?}` → `{authorization_url, state}`. Starts the provider's OAuth sign-in. |
 
 `connected` says that an account is saved. `sign_in_again` says that its sign-in stopped working: the provider did not
-renew it, or it ended and cannot be renewed. Calls then fail with `provider_reconnect_required` until whoever signs in for
+renew it, it ended and cannot be renewed, or whoever made it left Silicon Connect. Calls then fail with `provider_reconnect_required` until whoever signs in for
 this connection does it again with `/account/authorize`. The connection keeps its ID and everybody's access.
+
+A provider sign-in belongs to the person who made it, `connected_by`, also when a whole team works with it. They can
+disconnect it at any time, even when they may no longer use the connection, and it is deleted together with their
+account. Sign-ins of organizations and teams from before 29 December 2026 have to be made once more.
 
 Open `authorization_url` within ten minutes. It first shows a page that names the account, then goes to the provider.
 Silicon Connect identifies itself to the provider with the first of these that is available:
@@ -416,6 +420,7 @@ Silicon Connect sends its notices through [Silicon Ting](https://ting.teamofsili
 | `silicon-connect.confirmationAnswered` | The caller | That call ended: done, declined, or not answered in time |
 | `silicon-connect.serviceAnswered` | Everybody who waited | A service they asked for was added, or will not be |
 | `silicon-connect.releaseRequested` | The admins | An entry waits for review |
+| `silicon-connect.bugReported` | The admins | Somebody reported a problem |
 | `silicon-connect.releaseReviewed` | The creator | Its release was reviewed |
 
 Each carries `{resource_id, name, url, account?, tools?, message?, status?}`; `url` opens the right page on the website.
@@ -449,8 +454,8 @@ host's owner can add connections to it.
 
 ## Reports
 
-POST `/reports` `{message, pr?}` → `{id, status, delivery_detail, repository_url}` sends a bug report to the team, with
-the reporter's id. Text that looks like a credential is refused.
+POST `/reports` `{message, pr?}` → `{id, status, delivery_detail, repository_url}` sends a bug report to the admins as a
+Ting, with the reporter's id. `status` is `delivery_failed` when the deployment names no admins. Text that looks like a credential is refused.
 
 ## Silicon Accounts webhook
 

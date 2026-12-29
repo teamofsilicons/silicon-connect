@@ -503,7 +503,7 @@ class Test(Client):
         result = self.tool(bob, c["id"], "whoami", name="Bob uses Ada's account").data or {}
         self.ok(((result.get("result") or {}).get("structuredContent") or {}).get("account") == "provider-owner", "a shared account runs his call")
         seen = self.want("works", "Bob sees that it is connected", "GET", path, who=bob).data or {}
-        self.ok(set(seen) == {"connected", "account", "label", "kind", "own_app", "sign_in_again"}, "and no secret")
+        self.ok(set(seen) == {"connected", "account", "connected_by", "label", "kind", "own_app", "sign_in_again"}, "and no secret")
         for method, body in (("POST", {"kind": "bearer", "secret": "bobs"}), ("DELETE", NOTHING)):
             self.want("stranger", "Bob changes no shared account", method, path, 403, who=bob, body=body)
         self.want("stranger", "nor starts a sign-in for it", "POST", path + "/authorize", 403, who=bob, body={})
@@ -1006,7 +1006,7 @@ class Test(Client):
     def reports(self):
         path = f"{API}/reports"
         data = self.want("works", "report a bug", "POST", path, who=self.ada, body={"message": "It is slow", "pr": "https://github.com/teamofsilicons/silicon-connect/pull/1"}).data or {}
-        self.ok(data.get("id") and data.get("status") == "delivery_failed", "it is saved; no mail service is set up here")
+        self.ok(data.get("id") and data.get("status") == "delivery_pending", "it is saved, and the admin gets a Ting")
         for name, body in (("nothing in it", {"message": " "}), ("too much in it", {"message": "x" * 17000}), ("a key in it", {"message": "whsec" + "_abc"}), ("a wrong link", {"message": "a", "pr": "https://example.com/pull/1"}), ("an unknown field", {"message": "a", "x": 1})):
             self.want("wrong", "a report with " + name, "POST", path, (400, 422), who=self.ada, body=body)
 
@@ -1393,7 +1393,7 @@ class Test(Client):
         error = self.ended(member, call).get("error") or {}
         self.ok(error.get("code") == "confirmation_expired" and error.get("outcome_unknown") is False and ran() == [], "a question that nobody answered in time ends the call, and nothing was sent")
         self.want("wrong", "an answer that is too late", "POST", f"{API}/confirmations/{call}", 409, "confirmation_closed", who=admin, headers=self.website(admin), body={"choice": "ALLOW_ONCE"})
-        expected = {("connectionShared", self.bob.uuid), ("directoryEntryShared", self.bob.uuid), ("serviceAnswered", self.bob.uuid), ("permissionRequested", self.ada.uuid), ("permissionDecided", self.rex.uuid), ("releaseReviewed", self.ada.uuid),
+        expected = {("connectionShared", self.bob.uuid), ("directoryEntryShared", self.bob.uuid), ("serviceAnswered", self.bob.uuid), ("permissionRequested", self.ada.uuid), ("bugReported", self.admin.uuid), ("permissionDecided", self.rex.uuid), ("releaseReviewed", self.ada.uuid),
                     ("confirmationRequested", admin.uuid), ("confirmationAnswered", member.uuid), ("confirmationAnswered", self.scout.uuid)}
 
         def arrived():

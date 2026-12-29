@@ -31,7 +31,7 @@ pub fn id() -> String {
 }
 
 /// Service configuration. `Debug` redacts the secrets it holds (app secret, webhook
-/// secret, Postmark token), so logging a configuration never prints them.
+/// secret), so logging a configuration never prints them.
 #[derive(Clone)]
 pub struct Config {
     pub database_url: Option<String>,
@@ -67,10 +67,6 @@ pub struct Config {
     /// Uuids of the accounts that run Silicon Connect: provider keys, services and
     /// public releases.
     pub admins: std::collections::BTreeSet<String>,
-    pub postmark_token: Option<String>,
-    pub postmark_from: String,
-    /// Who bug reports go to, separated by commas.
-    pub report_to: String,
 }
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -95,9 +91,6 @@ impl std::fmt::Debug for Config {
             .field("data_dir", &self.data_dir)
             .field("upstream_origins", &self.upstream_origins)
             .field("admins", &self.admins)
-            .field("postmark_token", &redacted(self.postmark_token.is_some()))
-            .field("postmark_from", &self.postmark_from)
-            .field("report_to", &self.report_to)
             .finish()
     }
 }
@@ -267,9 +260,6 @@ impl Config {
                     .map(|uuid| uuid.trim().to_owned())
                     .filter(|uuid| !uuid.is_empty())
                     .collect(),
-                postmark_token: var("POSTMARK_SERVER_TOKEN"),
-                postmark_from: env("CONNECT_REPORT_FROM", "connect@teamofsilicons.com"),
-                report_to: env("CONNECT_REPORT_TO", "connect@teamofsilicons.com"),
             },
             warnings,
         ))
@@ -300,9 +290,6 @@ impl Config {
             data_dir: data_dir.into(),
             upstream_origins: HashSet::new(),
             admins: Default::default(),
-            postmark_token: None,
-            postmark_from: "connect@teamofsilicons.com".into(),
-            report_to: "connect@teamofsilicons.com".into(),
         }
     }
 }
@@ -430,19 +417,15 @@ mod tests {
         let mut config = Config::local("/tmp/silicon-connect-debug", "http://127.0.0.1:9");
         config.app_secret = "sa_app_connect_very_secret_value".into();
         config.accounts_webhook_secret = Some("whsec_also_very_secret_value".into());
-        config.postmark_token = Some("postmark-token-secret-value".into());
         let printed = format!("{config:?}");
         for secret in [
             "sa_app_connect_very_secret_value",
             "whsec_also_very_secret_value",
-            "postmark-token-secret-value",
         ] {
             assert!(!printed.contains(secret), "{printed}");
         }
         assert!(printed.contains("app_secret: \"<redacted>\""), "{printed}");
         assert!(printed.contains("http://127.0.0.1:9"), "{printed}");
-        config.postmark_token = None;
-        assert!(format!("{config:?}").contains("postmark_token: \"<not set>\""));
     }
 
     fn read(settings: &[(&str, &str)]) -> Config {

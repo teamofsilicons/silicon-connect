@@ -73,6 +73,5 @@ proofs from another app, the discovery commands from a freshly packed archive, a
 `.local/dev-accounts/e2e/run-<run>/` (`result.json`, `transcript.jsonl`; never tokens), and every sign-in made is
 signed out at the end.
 
-Fixture runners remove inherited Postmark keys, so no live mail leaves a test. These
-suites prove integration behaviour with controlled providers and accounts, not compatibility with every live
+These suites prove integration behaviour with controlled providers and accounts, not compatibility with every live
 provider or a production deployment.

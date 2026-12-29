@@ -1,4 +1,4 @@
-# Checks every backend pull request and every merge to main with the shared infrastructure workflows.
+# Checks every pull request to staging, tests staging with the real image, and releases main: first the backend, then the website and the packages.
 name: Backend
 
 on:
@@ -9,9 +9,9 @@ on:
 
 permissions: {}
 
-# The shared deploy workflow builds and tests first, then deploys only when SILICON_DEPLOYS=on.
 concurrency:
-  group: backend-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  # staging has a queue of its own. In one with main, a push to staging would throw a waiting release away.
+  group: backend-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -21,6 +21,7 @@ jobs:
       contents: read
     uses: teamofsilicons/silicon-infrastructure/.github/workflows/check.yml@main
 
+  # It builds and tests first, and goes live only while SILICON_DEPLOYS is on.
   deploy:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')
     permissions:
@@ -30,3 +31,25 @@ jobs:
     uses: teamofsilicons/silicon-infrastructure/.github/workflows/deploy.yml@main
     secrets:
       aws_account: ${{ secrets.SILICON_AWS_ACCOUNT }}
+
+  # It waits by itself until the new backend is ready, and takes the website back if the backend then fails.
+  website:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: write # moves the branch `website`, and nothing else
+      deployments: read
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/release-website.yml@main
+    with:
+      paths: web # everything the build reads
+      address: https://connect.teamofsilicons.com
+
+  # After the backend was watched, so never together with a backend that fails. If this fails, the backend stays.
+  packages:
+    needs: deploy
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      actions: read # the files that staging kept
+      contents: write # the tag packages-VERSION
+      id-token: write # the sign-in at Silicon Accounts, instead of a stored key
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/publish-packages.yml@main

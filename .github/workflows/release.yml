@@ -1,22 +1,30 @@
 name: Silicon Apps release candidates
 # Builds the silicon-connect CLI for every Silicon Apps target, checks each binary on a runner
-# that can execute it, and packs one archive per target. It publishes nothing:
-# uploading to Silicon Apps, crates.io and GitHub releases are separate, reviewed steps
-# (scripts/README.md).
+# that can execute it, and packs one archive per target. It publishes nothing: a push to staging
+# keeps the archives of a new version, and the release of main publishes exactly those (backend.yml).
 on:
   workflow_dispatch:
   push:
+    branches: [staging]
     tags: ['v*']
 permissions:
   contents: read
-concurrency:
-  group: apps-release-${{ github.ref }}
-  cancel-in-progress: false
+concurrency: # of the builds for staging only the newest counts
+  group: packages-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: always
 jobs:
+  # Is there a new version? Then a push to staging builds it (deploy/packages.toml).
+  plan:
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/packages.yml@main
+    with:
+      step: plan
+      by_hand: ${{ github.event_name != 'push' || github.ref_type == 'tag' }}
   version:
     name: Read the CLI version
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -106,9 +114,11 @@ jobs:
           PACKAGE_APPS_EMULATOR: ${{ matrix.emulator }}
         run: |
           mkdir -p "native/$APPS_TARGET"
-          cp "target/$RUST_TARGET/release/$BINARY" "native/$APPS_TARGET/$BINARY"
+          # Its name says the target: `keep` refuses two files of one run with the same name.
+          native="native/$APPS_TARGET/silicon-connect-$APPS_TARGET${BINARY#silicon-connect}"
+          cp "target/$RUST_TARGET/release/$BINARY" "$native"
           bash scripts/package-apps.sh --check-only --record "native/$APPS_TARGET/silicon-connect-$APPS_TARGET.json" \
-            "$VERSION" "$APPS_TARGET" "native/$APPS_TARGET/$BINARY"
+            "$VERSION" "$APPS_TARGET" "$native"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: silicon-connect-native-${{ matrix.target }}
@@ -145,8 +155,8 @@ jobs:
           set -euo pipefail
           for target in linux-x86_64 linux-i686 linux-aarch64 linux-armv7hf macos-x86_64 macos-aarch64 windows-x86_64 windows-aarch64; do
             dir="native/silicon-connect-native-$target"
-            binary="$dir/silicon-connect"
-            case "$target" in windows-*) binary="$dir/silicon-connect.exe" ;; esac
+            binary="$dir/silicon-connect-$target"
+            case "$target" in windows-*) binary="$dir/silicon-connect-$target.exe" ;; esac
             case "$target" in
               linux-aarch64) emulator=qemu-aarch64 ;;
               linux-armv7hf) emulator=qemu-arm ;;
@@ -157,8 +167,6 @@ jobs:
             PACKAGE_APPS_EMULATOR="$emulator" bash scripts/package-apps.sh --require-discovery \
               --checked-record "$dir/silicon-connect-$target.json" "$VERSION" "$target" "$binary"
           done
-          mkdir -p dist/apps/checks
-          cp native/silicon-connect-native-*/silicon-connect-*.json dist/apps/checks/
           (cd dist/apps && sha256sum silicon-connect-*.tar.gz > SHA256SUMS && cat SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -166,3 +174,10 @@ jobs:
           path: dist/apps/
           if-no-files-found: error
           retention-days: 30
+  # main publishes exactly the files that this keeps.
+  keep:
+    if: github.ref == 'refs/heads/staging'
+    needs: [plan, package]
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/packages.yml@main
+    with:
+      step: record

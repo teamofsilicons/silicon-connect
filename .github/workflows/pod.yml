@@ -1,26 +1,11 @@
 name: Pod
-# For every change of the backend: builds the image once, runs all backend tests with it as two copies in small
-# containers, and the tests that need PostgreSQL. It publishes nothing. A change of text runs nothing.
+# For every change: builds the image once, runs all backend tests with it as two copies in small
+# containers, and the tests that need PostgreSQL. It publishes nothing.
 on:
   pull_request:
     branches: [staging]
-    paths: &backend
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'deploy/pods/**'
-      - 'tests/pods/**'
-      - 'tests/e2e/**'
-      - '.github/workflows/pod.yml'
-      - '.github/shown.sh'
-      - '!**/*.md'
-      - 'docs/API.md'
-      - 'docs/openapi.yaml'
   push:
     branches: [staging]
-    paths: *backend
   workflow_dispatch:
 permissions:
   contents: read
@@ -79,9 +64,6 @@ jobs:
           persist-credentials: false
       - id: build
         run: .github/shown.sh docker build --build-arg CONNECT_BUILD_REVISION -t "$IMAGE" . && docker image ls "$IMAGE"
-      # Only until the live data has moved.
-      - name: Move the data of the program that runs live
-        run: .github/shown.sh bash deploy/pods/from-live.sh "$IMAGE"
       - name: Every backend test, with the finished image
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .github/shown.sh bash deploy/pods/test.sh "$IMAGE"
