@@ -199,10 +199,10 @@ pub async fn fixture_with(change: impl FnOnce(&mut Config)) -> Fixture {
             "/.well-known/openid-configuration",
             get(openid_configuration),
         )
-        .route("/accounts/by-id/{id}", get(lookup_by_id))
-        .route("/accounts/{uuid}", get(lookup))
-        .route("/apps/{app}/users/{uuid}", get(user))
-        .route("/oauth/introspect", post(introspect))
+        .route("/v1/accounts/by-id/{id}", get(lookup_by_id))
+        .route("/v1/accounts/{uuid}", get(lookup))
+        .route("/v1/apps/{app}/users/{uuid}", get(user))
+        .route("/v1/oauth/introspect", post(introspect))
         .merge(crate::interface_tests::routes())
         .merge(crate::confirmations::tests::routes())
         .with_state(stub.clone());

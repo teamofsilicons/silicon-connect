@@ -1059,7 +1059,7 @@ mod tests {
             .as_(
                 "Scout",
                 "POST",
-                &format!("/api/directory/{}/access", entry.id),
+                &format!("/api/v1/directory/{}/access", entry.id),
                 Some(json!({"account":"c:bob"})),
             )
             .await;
@@ -1080,7 +1080,7 @@ mod tests {
             .as_(
                 "Scout",
                 "POST",
-                &format!("/api/directory/{}/access", entry.id),
+                &format!("/api/v1/directory/{}/access", entry.id),
                 Some(json!({"account":"si:rover"})),
             )
             .await;
@@ -1089,7 +1089,7 @@ mod tests {
             .as_(
                 "Scout",
                 "DELETE",
-                &format!("/api/directory/{}/access/c:bob", entry.id),
+                &format!("/api/v1/directory/{}/access/c:bob", entry.id),
                 None,
             )
             .await;
@@ -1232,9 +1232,9 @@ mod tests {
     async fn routes_require_an_accounts_token() {
         let f = people().await;
         for route in [
-            "/api/directory",
-            "/api/directory/abc",
-            "/api/directory/abc/access",
+            "/api/v1/directory",
+            "/api/v1/directory/abc",
+            "/api/v1/directory/abc/access",
         ] {
             let (status, body) = f.call("GET", route, None, None).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -1243,7 +1243,7 @@ mod tests {
         let (status, _) = f
             .call(
                 "POST",
-                "/api/directory",
+                "/api/v1/directory",
                 Some("mpa_old_gateway_token"),
                 Some(serde_json::to_value(input("Entry")).unwrap()),
             )
@@ -1253,7 +1253,7 @@ mod tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/directory",
+                "/api/v1/directory",
                 Some(serde_json::to_value(input("Entry")).unwrap()),
             )
             .await;

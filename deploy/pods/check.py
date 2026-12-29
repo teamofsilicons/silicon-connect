@@ -50,7 +50,7 @@ def http(url, body=None, token=None, method=None, timeout=90, website=False, raw
 
 def api(copy, path, body=None, who="ada", method=None, website=False):
     """The data of a call that must work."""
-    status, answer = http(f"{COPY[copy]}/api{path}", body, state["tokens"].get(who, who), method, website=website)
+    status, answer = http(f"{COPY[copy]}/api/v1{path}", body, state["tokens"].get(who, who), method, website=website)
     assert status == 200, f"{method or ('GET' if body is None else 'POST')} {path} on copy {copy}: {status} {str(answer)[:300]}"
     return answer["data"]
 
@@ -63,7 +63,7 @@ def call(copy, connection, tool, arguments, who="ada"):
 def ask(copy, tool, to):
     """A call of bo that the service wants ada to confirm first. Its id."""
     asked = {"method": "tools/call", "params": {"name": tool, "arguments": {"to": to}}}
-    status, answer = http(f"{COPY[copy]}/api/connections/asking/mcp", asked, state["tokens"]["bo"])
+    status, answer = http(f"{COPY[copy]}/api/v1/connections/asking/mcp", asked, state["tokens"]["bo"])
     assert status == 409 and answer["error"]["code"] == "confirmation_required", f"{status} {str(answer)[:300]}"
     return answer["error"]["message"].rsplit("/", 1)[1]
 
@@ -115,7 +115,7 @@ def picture(copy):
     """Everything somebody sees, in its order. Whether a host is online changes by itself."""
     connections = api(copy, "/connections")
     calls = [api(copy, f"/calls/{c['id']}") for c in api(copy, "/calls")]
-    pictures = [http(f"{COPY[copy]}/api/calls/{c['id']}/assets/0", token=state["tokens"]["ada"], raw=True)
+    pictures = [http(f"{COPY[copy]}/api/v1/calls/{c['id']}/assets/0", token=state["tokens"]["ada"], raw=True)
                 for c in calls if c["tool_name"] == "nested"]
     return {
         "me": {k: v for k, v in api(copy, "/me").items() if k != "expires_at"},
@@ -184,7 +184,7 @@ def moved(copies=2):
     done = eventually("the confirmed call ends", lambda: next(
         (c for c in [api(1, f"/calls/{question}", who="bo")] if c["status"] == "completed"), None))
     assert done["result"]["content"][0]["text"] == "Done for dana@example.com"
-    again = http(f"{COPY[1]}/api/confirmations/{question}", yes, state["tokens"]["ada"], website=True)[0]
+    again = http(f"{COPY[1]}/api/v1/confirmations/{question}", yes, state["tokens"]["ada"], website=True)[0]
     assert again == 409, "the question could be answered twice"
     assert ran() == state["ran"] + ["ALLOW_ONCE"], "the confirmed call did not run exactly once"
 
@@ -225,7 +225,7 @@ def shared():
     eve = person("carbon", "eve")
     api(2, "/connections", who="eve")
     http(f"{ACCOUNTS}/fixture/accounts/{eve}/remove-app", {})
-    assert http(f"{COPY[2]}/api/connections", token=state["tokens"]["eve"])[0] == 401, "copy 2 still accepts a sign-in that ended"
+    assert http(f"{COPY[2]}/api/v1/connections", token=state["tokens"]["eve"])[0] == 401, "copy 2 still accepts a sign-in that ended"
 
 
 def live():
@@ -256,7 +256,7 @@ def live():
                 assert time.monotonic() - begin < 5, "the answer came late"
         finally:
             stop.set()
-            slow = pool.submit(http, f"{COPY[1]}/api/connections/docs/mcp",
+            slow = pool.submit(http, f"{COPY[1]}/api/v1/connections/docs/mcp",
                                {"method": "tools/call", "params": {"name": "slow", "arguments": {"seconds": 30}}}, state["tokens"]["ada"])
         running = eventually("the slow call runs", lambda: next(
             (c["id"] for c in api(2, "/calls") if c["status"] == "running" and c.get("tool_name") == "slow"), None))
@@ -298,7 +298,7 @@ def stopping():
         while not done.is_set():
             copy = 1 if ready[1] and number % 2 else 2
             try:
-                failed += http(f"{COPY[copy]}/api/connections", token=state["tokens"]["ada"])[0] != 200
+                failed += http(f"{COPY[copy]}/api/v1/connections", token=state["tokens"]["ada"])[0] != 200
             except OSError:
                 failed += 1
             asked += 1

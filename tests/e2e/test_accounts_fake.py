@@ -108,7 +108,7 @@ class FakeAccountsTest(unittest.TestCase):
     def test_tokens_are_signed_by_the_published_key(self):
         _, silicon = self.carbon_and_silicon("signer")
         slt = self.call("/fixture/slt", {"uuid": silicon["uuid"]})["slt"]
-        tokens = self.call("/oauth/token", {"grant_type": "urn:silicon:params:oauth:grant-type:slt", "slt": slt, "client_id": "silicon-connect"}, form=True)
+        tokens = self.call("/v1/oauth/token", {"grant_type": "urn:silicon:params:oauth:grant-type:slt", "slt": slt, "client_id": "silicon-connect"}, form=True)
         key = self.call("/.well-known/jwks.json")["keys"][0]
         header_b64, payload_b64, signature_b64 = tokens["access_token"].split(".")
         header = json.loads(base64.urlsafe_b64decode(header_b64 + "=" * (-len(header_b64) % 4)))
@@ -124,29 +124,29 @@ class FakeAccountsTest(unittest.TestCase):
         self.assertEqual((claims["sub"], claims["aud"], claims["kind"], claims["iss"]), (silicon["uuid"], "silicon-connect", "silicon", self.origin))
         self.assertEqual(self.call("/.well-known/openid-configuration")["issuer"], claims["iss"])
         self.assertEqual(tokens["account"]["custodian"]["uuid"], silicon["custodian"]["uuid"])
-        used = self.call("/oauth/token", {"grant_type": "slt", "slt": slt, "client_id": "silicon-connect"}, form=True, expected=400)
+        used = self.call("/v1/oauth/token", {"grant_type": "slt", "slt": slt, "client_id": "silicon-connect"}, form=True, expected=400)
         self.assertIn("already used", used["error_description"])
 
     def test_device_flow_refresh_rotation_and_reuse(self):
-        self.call("/apps/silicon-connect/webhook", {"url": f"http://127.0.0.1:{self.receiver.server_address[1]}/hook"}, app=True, method="PUT")
+        self.call("/v1/apps/silicon-connect/webhook", {"url": f"http://127.0.0.1:{self.receiver.server_address[1]}/hook"}, app=True, method="PUT")
         carbon, _ = self.carbon_and_silicon("device")
-        device = self.call("/device/authorize", {"client_id": "silicon-connect", "client_label": "test"})
+        device = self.call("/v1/device/authorize", {"client_id": "silicon-connect", "client_label": "test"})
         grant = {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": device["device_code"], "client_id": "silicon-connect"}
-        self.assertEqual(self.call("/oauth/token", grant, form=True, expected=400)["error"], "authorization_pending")
+        self.assertEqual(self.call("/v1/oauth/token", grant, form=True, expected=400)["error"], "authorization_pending")
         self.call(f"/fixture/device/{device['user_code']}/approve", {"uuid": carbon["uuid"]})
-        first = self.call("/oauth/token", grant, form=True)
-        self.assertEqual(self.call("/oauth/token", grant, form=True, expected=400)["error"], "invalid_grant")
+        first = self.call("/v1/oauth/token", grant, form=True)
+        self.assertEqual(self.call("/v1/oauth/token", grant, form=True, expected=400)["error"], "invalid_grant")
         refresh = {"grant_type": "refresh_token", "refresh_token": first["refresh_token"], "client_id": "silicon-connect"}
-        second = self.call("/oauth/token", refresh, form=True)
-        self.assertTrue(self.call("/oauth/introspect", {"token": second["access_token"]}, form=True, app=True)["active"])
-        self.call("/oauth/introspect", {"token": second["access_token"]}, form=True, expected=401)
-        reused = self.call("/oauth/token", refresh, form=True, expected=400)
+        second = self.call("/v1/oauth/token", refresh, form=True)
+        self.assertTrue(self.call("/v1/oauth/introspect", {"token": second["access_token"]}, form=True, app=True)["active"])
+        self.call("/v1/oauth/introspect", {"token": second["access_token"]}, form=True, expected=401)
+        reused = self.call("/v1/oauth/token", refresh, form=True, expected=400)
         self.assertIn("already used once", reused["error_description"])
-        self.assertFalse(self.call("/oauth/introspect", {"token": second["access_token"]}, form=True, app=True)["active"])
+        self.assertFalse(self.call("/v1/oauth/introspect", {"token": second["access_token"]}, form=True, app=True)["active"])
         headers, raw = self.receiver.received[-1]
         event = json.loads(raw)
         self.assertEqual((event["type"], event["data"]["reason"], event["data"]["uuid"]), ("membership.signed_out", "refresh_token_reuse", carbon["uuid"]))
-        secret = self.call("/apps/silicon-connect/webhook/generate-secret", {}, app=True)["secret"]
+        secret = self.call("/v1/apps/silicon-connect/webhook/generate-secret", {}, app=True)["secret"]
         self.call(f"/fixture/accounts/{carbon['uuid']}/rename", {"display_name": "Renamed"})
         headers, raw = self.receiver.received[-1]
         expected = hmac.new(secret.encode(), headers["X-Accounts-Timestamp"].encode() + b"." + raw, hashlib.sha256).hexdigest()
@@ -155,16 +155,16 @@ class FakeAccountsTest(unittest.TestCase):
 
     def test_lookups_show_the_public_identity_and_the_user_base_the_profile(self):
         carbon, silicon = self.carbon_and_silicon("lookup")
-        seen = self.call(f"/accounts/{silicon['uuid']}", app=True)
+        seen = self.call(f"/v1/accounts/{silicon['uuid']}", app=True)
         self.assertEqual(set(seen), {"uuid", "kind", "id", "status", "custodian"})
-        self.assertEqual(self.call(f"/accounts/by-id/{carbon['id']}", app=True)["uuid"], carbon["uuid"])
-        self.call(f"/accounts/{carbon['uuid']}", expected=401)
-        self.call(f"/apps/silicon-connect/users/{carbon['uuid']}", app=True, expected=404)
+        self.assertEqual(self.call(f"/v1/accounts/by-id/{carbon['id']}", app=True)["uuid"], carbon["uuid"])
+        self.call(f"/v1/accounts/{carbon['uuid']}", expected=401)
+        self.call(f"/v1/apps/silicon-connect/users/{carbon['uuid']}", app=True, expected=404)
         self.call("/fixture/token", {"uuid": carbon["uuid"]})
-        member = self.call(f"/apps/silicon-connect/users/{carbon['uuid']}", app=True)
+        member = self.call(f"/v1/apps/silicon-connect/users/{carbon['uuid']}", app=True)
         self.assertEqual((member["display_name"], member["status"]), ("Lookup", "active"))
         self.call(f"/fixture/accounts/{silicon['uuid']}", {}, method="DELETE")
-        self.assertEqual(self.call(f"/accounts/{silicon['uuid']}", app=True, expected=404)["error"]["code"], "account_deleted")
+        self.assertEqual(self.call(f"/v1/accounts/{silicon['uuid']}", app=True, expected=404)["error"]["code"], "account_deleted")
 
 
 if __name__ == "__main__":

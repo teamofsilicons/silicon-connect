@@ -74,7 +74,7 @@
         "Tags": [
           {"Key": "Name", "Value": "silicon-connect-production"},
           {"Key": "Service", "Value": "silicon-connect"},
-          {"Key": "Serves", "Value": "backend.connect.teamofsilicons.com"}
+          {"Key": "Serves", "Value": "api.connect.teamofsilicons.com"}
         ]
       }
     },
@@ -85,7 +85,7 @@
         "InstanceId": {"Ref": "Server"},
         "Tags": [
           {"Key": "Name", "Value": "silicon-connect-production"},
-          {"Key": "Serves", "Value": "backend.connect.teamofsilicons.com"}
+          {"Key": "Serves", "Value": "api.connect.teamofsilicons.com"}
         ]
       }
     }

@@ -157,9 +157,9 @@ async fn revoke(
 
 async fn serve(stub: Shared) -> String {
     let app = Router::new()
-        .route("/device/authorize", post(authorize))
-        .route("/oauth/token", post(token))
-        .route("/oauth/revoke", post(revoke))
+        .route("/v1/device/authorize", post(authorize))
+        .route("/v1/oauth/token", post(token))
+        .route("/v1/oauth/revoke", post(revoke))
         .with_state(stub);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());

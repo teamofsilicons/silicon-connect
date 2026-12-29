@@ -96,7 +96,7 @@ export interface Confirmation {
 export interface Asset { index: number; name: string; mime_type: string; size: number; source_uri: string | null }
 export interface Allowance { account: AccountRef; silicon: AccountRef; created_at: number }
 
-const V = "";
+const V = "/api/v1";
 const get = async <T>(path: string, query?: Record<string, string>) => (await api.get<{ data: T }>(V + path, { query })).data;
 const send = async <T>(method: "post" | "put" | "patch", path: string, body?: unknown) => (await api[method]<{ data: T } | null>(V + path, body))?.data as T;
 const drop = (path: string, query?: Record<string, string>) => api.delete(V + path, { query });
