@@ -190,6 +190,7 @@ components:
       properties:
         connected: {type: boolean, description: A provider account is saved.}
         account: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}]}
+        connected_by: {oneOf: [{$ref: '#/components/schemas/AccountRef'}, {type: 'null'}], description: 'Who signed it in. They can always disconnect it, and it is deleted with their account.'}
         label: {type: string}
         kind: {type: string, examples: [none, bearer, header, oauth, host, per-user, shared]}
         sign_in_again: {type: boolean, description: 'The saved sign-in stopped working and cannot be renewed: calls fail with `provider_reconnect_required` until somebody signs in again. `connected` stays true. False while a renewal runs.'}

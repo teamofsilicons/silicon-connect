@@ -8,7 +8,7 @@ export interface Discovery { callback_url: string }
 export type AuthMode = "none" | "per-user" | "shared";
 export interface ProviderAccount {
   /** A sign-in is saved; `sign_in_again` says whether it still works. */
-  connected: boolean; account: AccountRef | null; label: string; kind: string; own_app: boolean;
+  connected: boolean; account: AccountRef | null; connected_by?: AccountRef | null; label: string; kind: string; own_app: boolean;
   /** The saved sign-in stopped working: nothing runs until somebody signs in again. */
   sign_in_again?: boolean;
 }

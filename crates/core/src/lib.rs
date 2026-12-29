@@ -268,6 +268,10 @@ pub struct AccountStatus {
     /// `None` for connections without provider authentication.
     #[serde(default)]
     pub account: Option<AccountRef>,
+    /// Who signed it in. It is theirs: they can always disconnect it, and it goes with
+    /// their account.
+    #[serde(default)]
+    pub connected_by: Option<AccountRef>,
     pub label: String,
     pub kind: String,
     /// The owner entered an OAuth app of their own for signing in.

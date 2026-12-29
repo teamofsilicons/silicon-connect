@@ -1369,6 +1369,7 @@ mod tests {
             let grant = con::ProviderGrant {
                 connection_id: id.clone(),
                 owner_uuid: "Bo".into(),
+                connected_by: None,
                 label: "Bo".into(),
                 kind: "oauth".into(),
                 secret: "saved-token".into(),

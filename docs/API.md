@@ -305,14 +305,18 @@ manager); or `per-user` (each caller connects their own; it never falls back to 
 
 | Method and path | Behaviour |
 |---|---|
-| GET `/connections/{connection}/account?account=` | `{connected, account, label, kind, sign_in_again}`, never secrets. `account=` names a Silicon the caller looks after. |
+| GET `/connections/{connection}/account?account=` | `{connected, account, connected_by, label, kind, sign_in_again}`, never secrets. `account=` names a Silicon the caller looks after. |
 | POST `/connections/{connection}/account` | `{kind:"bearer"|"header", secret, label?, header_name?}`. A custom header must start with `X-`. |
 | DELETE `/connections/{connection}/account?account=` | `{disconnected:true}`. Also erases the results of the calls that ran through that account. A custodian can disconnect its Silicon's account, but never connect one for it. |
 | POST `/connections/{connection}/account/authorize` | `{client_id?, client_secret?, default_app?}` → `{authorization_url, state}`. Starts the provider's OAuth sign-in. |
 
 `connected` says that an account is saved. `sign_in_again` says that its sign-in stopped working: the provider did not
-renew it, or it ended and cannot be renewed. Calls then fail with `provider_reconnect_required` until whoever signs in for
+renew it, it ended and cannot be renewed, or whoever made it left Silicon Connect. Calls then fail with `provider_reconnect_required` until whoever signs in for
 this connection does it again with `/account/authorize`. The connection keeps its ID and everybody's access.
+
+A provider sign-in belongs to the person who made it, `connected_by`, also when a whole team works with it. They can
+disconnect it at any time, even when they may no longer use the connection, and it is deleted together with their
+account. Sign-ins of organizations and teams from before 29 December 2026 have to be made once more.
 
 Open `authorization_url` within ten minutes. It first shows a page that names the account, then goes to the provider.
 Silicon Connect identifies itself to the provider with the first of these that is available:

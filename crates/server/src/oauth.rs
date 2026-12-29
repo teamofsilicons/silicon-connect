@@ -1031,6 +1031,7 @@ pub async fn callback(
     let g = ProviderGrant {
         connection_id: c.id.clone(),
         owner_uuid: account.clone(),
+        connected_by: Some(a.uuid().into()),
         label: a.account.label().to_owned(),
         kind: "oauth".into(),
         secret: token,
@@ -1060,6 +1061,15 @@ pub async fn callback(
          <p>You can close this window.</p><script>window.close()</script></body></html>"
     ))
     .into_response())
+}
+/// Delete the sign-ins that nobody finished in time.
+pub fn sweep(app: &App) -> Result<()> {
+    for attempt in app.store.list::<Attempt>("oauth_attempt", None)? {
+        if attempt.expires_at <= now() {
+            app.store.delete("oauth_attempt", &attempt.key)?;
+        }
+    }
+    Ok(())
 }
 /// When to refresh. A token without an expiry or a refresh token does not expire.
 fn expiry(tokens: &Value, refreshable: bool) -> i64 {
@@ -1170,6 +1180,12 @@ fn usable(grant: &ProviderGrant, seconds: i64) -> Result<bool> {
 pub async fn execution_grant(app: &App, c: &ConnectionRecord, a: &Auth) -> Result<ProviderGrant> {
     let key = connections::credential_key(&c.id, connections::execution_account(c, a.uuid()));
     let saved = grant(app, &key)?;
+    if saved.maker_left(app)? {
+        return Err(failure(
+            "provider_reconnect_required",
+            "Whoever signed this provider account in no longer uses Silicon Connect.",
+        ));
+    }
     if usable(&saved, TOO_SOON)? {
         return Ok(saved);
     }
@@ -1468,6 +1484,25 @@ mod tests {
             },
         )
     }
+    #[tokio::test]
+    async fn sign_ins_that_nobody_finished_are_swept_up() {
+        let (f, a, c, _, origin, server) = fixture().await;
+        for state in ["finished-late", "still-open"] {
+            attempt(&f.app, &a, &c, &origin, state, false);
+        }
+        f.app
+            .store
+            .update::<Attempt>("oauth_attempt", &hash("finished-late"), |attempt| {
+                attempt.expires_at = now();
+                true
+            })
+            .unwrap();
+        sweep(&f.app).unwrap();
+        let left = f.app.store.list::<Attempt>("oauth_attempt", None).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].key, hash("still-open"));
+        server.abort();
+    }
     /// What Alice and her Silicon, which only uses the connection, see of its sign-in.
     async fn sees(f: &Fixture, again: bool) {
         let status = if again {
@@ -1499,6 +1534,7 @@ mod tests {
             let grant = ProviderGrant {
                 connection_id: c.id.clone(),
                 owner_uuid: a.uuid().into(),
+                connected_by: None,
                 label: "Alice".into(),
                 kind: "oauth".into(),
                 secret: "saved-token".into(),
@@ -1576,6 +1612,7 @@ mod tests {
             let grant = ProviderGrant {
                 connection_id: c.id.clone(),
                 owner_uuid: a.uuid().into(),
+                connected_by: None,
                 label: "Alice".into(),
                 kind: "oauth".into(),
                 secret: "expired-token".into(),
@@ -1868,6 +1905,7 @@ mod tests {
         let grant = ProviderGrant {
             connection_id: c.id.clone(),
             owner_uuid: a.uuid().into(),
+            connected_by: None,
             label: "Alice".into(),
             kind: "oauth".into(),
             secret: "expired-token".into(),

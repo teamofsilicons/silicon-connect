@@ -90,7 +90,9 @@ absolute path.
 ## Provider accounts
 
 `shared` connections use the connection's one provider account; `per-user` ones use the caller's and never fall back. A
-custodian can see and disconnect its Silicon's provider account but not create one.
+custodian can see and disconnect its Silicon's provider account but not create one. A sign-in belongs to the person who
+made it, also on a connection of a team: they can always disconnect it, nobody uses it once they left Silicon Connect, and
+it is deleted with their account.
 
 OAuth starts from the MCP's own metadata: protected-resource discovery, the first advertised authorization server
 (RFC 8414 or OpenID metadata), and the scopes of the service or of the provider's challenge. PKCE with S256, the issuer, an exact callback
