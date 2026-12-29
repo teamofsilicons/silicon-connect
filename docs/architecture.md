@@ -44,6 +44,17 @@ a group is only for current members: leaving the organization ends direct grants
 sharer's circle needs that Silicon, or its custodian, to allow the sharer first. When an owner removes Silicon Connect,
 its connections are closed to others; when it is deleted, they are deleted.
 
+## Sessions at MCP servers
+
+A session at an MCP server stays open for the next call, for at most 10 minutes, or 5 without a call. It belongs to one
+caller, one connection in one version, and one provider account with exactly that sign-in; one call has it at a time.
+Every call still checks all rights right before it is sent. A changed right, a disconnect or a new sign-in closes the
+sessions concerned in every copy. The server's address is checked for every new session. The tools a server listed are
+remembered as long as it allows (`ttlMs`), or 10 minutes. All of this is only in memory.
+
+A call whose answer was lost is never sent again. It is sent a second time only when the server said that it did not
+take it, because it no longer knew the session.
+
 ## Permission requests
 
 Somebody who can find a connection but not use it, or only use some of its tools, can ask for more. The request stores

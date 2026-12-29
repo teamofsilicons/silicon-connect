@@ -4,6 +4,7 @@ use crate::{
     calls, confirmations,
     connections::{self as con, ConnectionRecord},
     error::{Error, Result},
+    sessions::{self, Key, Open},
     state::{App, hash, now},
 };
 use axum::{
@@ -14,8 +15,10 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use silicon_connect_core::{ApiError, HostJobResult, Invocation, RpcInput, RpcOutput};
-use silicon_connect_mcp::{Endpoint, ExecutionOptions, McpSession, NetworkPolicy};
-use std::{collections::BTreeMap, time::Duration};
+use silicon_connect_mcp::{
+    Catalog, Endpoint, ExecutionOptions, McpSession, NetworkPolicy, ToolSchemas,
+};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 /// How long a finished call keeps its input and result. The privacy policy and the
@@ -117,6 +120,7 @@ pub fn invalidated_error(unknown: bool) -> ApiError {
     ApiError{code:"access_changed".into(),message:"Access, account configuration or connection state changed while this request was pending.".into(),recovery:Some("Refresh access and inspect activity before repeating an action.".into()),outcome_unknown:unknown}
 }
 pub fn invalidate_connection(app: &App, cid: &str) -> Result<()> {
+    sessions::close_for(app, cid);
     cancel_pending(
         app,
         |r| r.invocation.connection_id == cid,
@@ -253,6 +257,7 @@ pub fn result_expired_error(id: &str) -> Error {
 }
 /// End the pending work of an account that signed out, lost access or was deleted.
 pub fn cancel_account_work(app: &App, uuid: &str) -> Result<()> {
+    sessions::close_for(app, uuid);
     cancel_pending(
         app,
         |r| r.caller_uuid == uuid,
@@ -363,6 +368,18 @@ async fn remote(
         headers,
         bearer_token: bearer,
     };
+    let account = r.execution_account_uuid.as_deref();
+    let key = Key::new(&c, &r.caller_uuid, account, &endpoint, policy);
+    let whole_list = r.invocation.method == "tools/list" && r.params.get("cursor").is_none();
+    if whole_list
+        && let Some(catalog) = app.sessions.listed(&key)
+        && catalog.complete
+    {
+        let (actor, c) = revalidate(app, r).await?;
+        let mut result = sessions::as_result(&catalog);
+        listed_tools(app, &c, &actor.account, r, &mut result).await?;
+        return Ok(result);
+    }
     let (tx, mut rx) = tokio::sync::mpsc::channel::<Value>(16);
     let progress_app = app.clone();
     let progress_id = r.invocation.id.clone();
@@ -374,57 +391,167 @@ async fn remote(
             });
         }
     });
-    let mut options = ExecutionOptions {
+    let _progress = tokio_util::task::AbortOnDropHandle::new(progress_task);
+    let options = ExecutionOptions {
         timeout: Duration::from_millis(r.timeout_ms),
         network_policy: policy,
         cancellation,
         progress: Some(tx),
         ..Default::default()
     };
-    let mut session = match McpSession::connect(&endpoint, &options).await {
-        Ok(session) => session,
-        Err(error) => {
-            progress_task.abort();
-            return Err(error.into());
-        }
+    let provider = Provider {
+        app,
+        r,
+        sender,
+        key,
+        endpoint,
+        options,
+        answer,
     };
-    // Asked while the tool is looked up: reading may rest on an answer from a moment ago,
-    // anything else may not.
-    let signed_in = async {
-        match r.invocation.method.as_str() {
-            "tools/call" => {
-                app.accounts
-                    .ensure_active(sender.token(), sender.uuid(), true)
-                    .await
+    let mut fresh = false;
+    loop {
+        let mut open = match app.sessions.take(app, &provider.key) {
+            Some(open) if !fresh => open,
+            other => {
+                sessions::close(app, other.into_iter().map(|open| open.session).collect());
+                provider.open().await?
             }
-            _ => Ok(()),
+        };
+        let mut sent = false;
+        let remembered = app.sessions.listed(&provider.key);
+        let outcome = provider
+            .send(&mut open.session, remembered.clone(), &mut sent)
+            .await;
+        let code = outcome.as_ref().err().map(|e| e.1.code.as_str());
+        let reused = open.reused;
+        // Only after an answer is the session surely as it was before the call.
+        match code {
+            None | Some("upstream_error" | "invalid_arguments" | "tool_not_found") => {
+                app.sessions.give_back(app, provider.key.clone(), open)
+            }
+            _ => sessions::close(app, vec![open.session]),
         }
-    };
-    let prepare = async {
-        if r.invocation.method == "tools/call" {
+        let wrong_tools = matches!(
+            code,
+            Some("upstream_error" | "invalid_arguments" | "invalid_schema" | "invalid_result")
+        );
+        if remembered.is_some() && wrong_tools {
+            // The tools may have changed since they were listed.
+            app.sessions.forget_list(&provider.key);
+            if !sent {
+                continue;
+            }
+        }
+        // What was sent is only sent again when the provider said that it did not take it.
+        let not_taken = match code {
+            Some("session_expired") => true,
+            Some("upstream_transport_error" | "dispatch_failed" | "connection_lost") => !sent,
+            _ => false,
+        };
+        if reused && not_taken {
+            fresh = true;
+            continue;
+        }
+        return outcome;
+    }
+}
+/// One call to a provider.
+struct Provider<'a> {
+    app: &'a App,
+    r: &'a CallRecord,
+    sender: &'a Auth,
+    key: Key,
+    endpoint: Endpoint,
+    options: ExecutionOptions,
+    answer: Map<String, Value>,
+}
+impl Provider<'_> {
+    async fn open(&self) -> Result<Open> {
+        let Endpoint::Http { url, .. } = &self.endpoint else {
+            return Err(Error::internal());
+        };
+        let sessions = &self.app.sessions;
+        let closings = sessions.closings();
+        let mut options = self.options.clone();
+        options.legacy_handshake = sessions.older(url);
+        let mut session = McpSession::connect(&self.endpoint, &options).await;
+        if options.legacy_handshake
+            && (session.as_ref().err()).is_some_and(|error| error.code == "connection_failed")
+        {
+            // It may have been replaced by a newer server.
+            options.legacy_handshake = false;
+            session = McpSession::connect(&self.endpoint, &options).await;
+        }
+        Ok(sessions.opened(url, session?, closings))
+    }
+    /// `sent` says afterwards whether the request itself may have left.
+    async fn send(
+        &self,
+        session: &mut McpSession,
+        remembered: Option<Arc<Catalog>>,
+        sent: &mut bool,
+    ) -> Result<Value> {
+        let (app, r) = (self.app, self.r);
+        let mut options = self.options.clone();
+        let calls_tool = r.invocation.method == "tools/call";
+        // Asked while the tool is looked up: reading may rest on an answer from a moment ago,
+        // anything else may not.
+        let signed_in = async {
+            match calls_tool {
+                true => {
+                    app.accounts
+                        .ensure_active(self.sender.token(), self.sender.uuid(), true)
+                        .await
+                }
+                false => Ok(()),
+            }
+        };
+        let prepare = async {
+            if !calls_tool {
+                return Ok(None);
+            }
             let target = r
                 .invocation
                 .tool_name
                 .as_deref()
                 .ok_or_else(|| Error::bad("A tool name is required."))?;
-            return Ok(Some(session.tool_schemas(target, &options).await?));
-        }
-        Ok::<_, Error>(None)
-    };
-    let (schemas, signed_in) = tokio::join!(prepare, signed_in);
-    let outcome = async {
+            if let Some(catalog) = remembered
+                && let Some(schemas) = ToolSchemas::find(&catalog.tools, target)?
+            {
+                return Ok(Some(schemas));
+            }
+            let catalog = Arc::new(session.catalog(target, &options).await?);
+            app.sessions.remember(&self.key, catalog.clone());
+            Ok::<_, Error>(ToolSchemas::find(&catalog.tools, target)?)
+        };
+        let (schemas, signed_in) = tokio::join!(prepare, signed_in);
         signed_in?;
         if let Some(schemas) = schemas? {
             options.input_schema = Some(schemas.input_schema);
             options.output_schema = schemas.output_schema;
-            options.confirmation = Some(answer);
+            options.confirmation = Some(self.answer.clone());
         }
         // Discovery may take time; re-check policy immediately before actual dispatch.
         let (current_actor, current_connection) = revalidate(app, r).await?;
-        let mut result = session
-            .request(&r.invocation.method, r.params.clone(), options)
-            .await?;
+        let request = session.request(&r.invocation.method, r.params.clone(), options);
+        let mut result = match request.await {
+            // These are found before anything is sent.
+            Err(error) if !error.outcome_unknown => {
+                *sent = !matches!(error.code.as_str(), "invalid_arguments" | "invalid_schema");
+                return Err(error.into());
+            }
+            answer => {
+                *sent = true;
+                answer?
+            }
+        };
         if r.invocation.method == "tools/list" {
+            if r.params.get("cursor").is_none()
+                && let Some(catalog) = Catalog::of(&result)
+                && catalog.complete
+            {
+                app.sessions.remember(&self.key, Arc::new(catalog));
+            }
             listed_tools(
                 app,
                 &current_connection,
@@ -436,10 +563,6 @@ async fn remote(
         }
         Ok(result)
     }
-    .await;
-    session.close().await;
-    progress_task.abort();
-    outcome
 }
 /// Mark which tools of a `tools/list` result the caller can use, and remember the
 /// list when a manager asked for it.

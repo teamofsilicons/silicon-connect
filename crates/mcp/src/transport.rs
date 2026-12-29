@@ -21,10 +21,15 @@ type HttpError = StreamableHttpError<std::io::Error>;
 fn protocol_error(message: &str) -> HttpError {
     StreamableHttpError::UnexpectedServerResponse(message.to_owned().into())
 }
+/// The server refused the request because it does not know its session.
+pub const SESSION_EXPIRED: &str = "session_expired";
+/// No connection was made, so nothing was sent.
+pub const NOT_CONNECTED: &str = "the server cannot be reached";
 /// The reason `BoundedHttp` gave for a failure. Its own words only, so it is safe to show.
 pub fn failure(error: &(dyn std::error::Error + Send + Sync + 'static)) -> String {
     match error.downcast_ref::<HttpError>() {
         Some(StreamableHttpError::UnexpectedServerResponse(reason)) => reason.to_string(),
+        Some(StreamableHttpError::SessionExpired) => SESSION_EXPIRED.into(),
         _ => "the connection closed during the handshake".into(),
     }
 }
@@ -154,7 +159,13 @@ impl StreamableHttpClient for BoundedHttp {
             .json(&message)
             .send()
             .await
-            .map_err(|_| protocol_error("MCP HTTP request failed"))?;
+            .map_err(|error| {
+                protocol_error(if error.is_connect() {
+                    NOT_CONNECTED
+                } else {
+                    "MCP HTTP request failed"
+                })
+            })?;
         let status = response.status();
         if matches!(status.as_u16(), 202 | 204) {
             return Ok(StreamableHttpPostResponse::Accepted);
@@ -175,6 +186,7 @@ impl StreamableHttpClient for BoundedHttp {
             .and_then(|x| x.to_str().ok())
             .unwrap_or("")
             .to_owned();
+        let in_session = session.is_some();
         let session = response
             .headers()
             .get("mcp-session-id")
@@ -193,6 +205,17 @@ impl StreamableHttpClient for BoundedHttp {
             && !matches!(message, ClientJsonRpcMessage::Request(_))
         {
             return Ok(StreamableHttpPostResponse::Accepted);
+        }
+        // Some servers say with a 400 that they do not know the session. Their answer names
+        // no request, because they read none.
+        if status.as_u16() == 400
+            && in_session
+            && let ClientJsonRpcMessage::Request(request) = &message
+            && let Ok(answer) = serde_json::from_slice::<serde_json::Value>(&body)
+            && answer["error"].is_object()
+            && Some(&answer["id"]) != serde_json::to_value(&request.id).ok().as_ref()
+        {
+            return Err(StreamableHttpError::SessionExpired);
         }
         if !status.is_success() {
             // Some legacy servers reject discovery with a generic HTTP error.

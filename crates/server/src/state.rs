@@ -301,6 +301,7 @@ pub struct App {
     pub accounts: Arc<Accounts>,
     pub http: reqwest::Client,
     pub copies: Arc<Copies>,
+    pub sessions: Arc<crate::sessions::Sessions>,
     /// Work that must end properly even when nobody waits for it any more: running calls
     /// and renewals of a sign-in. The program stops after them.
     pub tasks: TaskTracker,
@@ -382,6 +383,7 @@ impl App {
             store,
             accounts: Arc::new(accounts),
             copies,
+            sessions: Default::default(),
             tasks: TaskTracker::new(),
             stopping: CancellationToken::new(),
             http: reqwest::Client::builder()

@@ -117,13 +117,27 @@ pub async fn validated_http_client(
     connect_timeout: Duration,
     timeout: Duration,
 ) -> Result<reqwest::Client, McpError> {
+    http_client(url, policy, connect_timeout, timeout, 0).await
+}
+/// The same, which keeps up to `idle` connections open for the next request.
+pub(crate) async fn http_client(
+    url: &str,
+    policy: NetworkPolicy,
+    connect_timeout: Duration,
+    timeout: Duration,
+    idle: usize,
+) -> Result<reqwest::Client, McpError> {
     let (url, addresses) = resolve_endpoint(url, policy, connect_timeout).await?;
     let mut builder = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(connect_timeout)
         .timeout(timeout)
-        .pool_max_idle_per_host(0);
+        // Never send anything twice.
+        .retry(reqwest::retry::never())
+        // Many servers and load balancers close a quiet connection after 60 seconds.
+        .pool_idle_timeout(Duration::from_secs(50))
+        .pool_max_idle_per_host(idle);
     if let Some(Host::Domain(host)) = url.host() {
         builder = builder.resolve_to_addrs(host, &addresses);
     }
