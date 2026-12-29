@@ -1195,3 +1195,103 @@ async fn tings_arrive_although_ting_keeps_an_older_description() {
     let types = types.lock().unwrap();
     assert_eq!((types.len(), &types[kind]), (10, &old));
 }
+
+#[tokio::test]
+async fn both_addresses_answer_and_errors_say_what_to_do() {
+    let f = fixture().await;
+    f.carbon("Ada", "c:ada");
+    for path in ["/v1/me", "/api/v1/me"] {
+        let (status, body) = f.as_("Ada", "GET", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"]["id"], "c:ada");
+    }
+    for (path, name, other) in [
+        ("/v1/connections/none?a=b", "hint", "recovery"),
+        ("/api/v1/connections/none", "recovery", "hint"),
+        ("/v1/no-such-route", "hint", "recovery"),
+    ] {
+        let (status, body) = f.as_("Ada", "GET", path, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"]["code"], "not_found");
+        assert!(body["error"][name].is_string(), "{body}");
+        assert!(body["error"].get(other).is_none(), "{body}");
+        // The program reads both.
+        let read: silicon_connect_core::ErrorEnvelope = serde_json::from_value(body).unwrap();
+        assert!(read.error.recovery.is_some());
+    }
+    let (_, body) = f.call("GET", "/health", None, None).await;
+    assert_eq!(body, json!({"status":"ok"}));
+}
+
+#[tokio::test]
+async fn connections_come_in_pages() {
+    let f = fixture().await;
+    f.carbon("Ada", "c:ada");
+    for n in 0..5 {
+        let input = crate::test_support::connection(&format!("c{n}"), "none", "circle");
+        ok(&f, "Ada", "POST", "/v1/connections", Some(input)).await;
+    }
+    let (mut names, mut cursor, mut pages) = (Vec::new(), String::new(), 0);
+    loop {
+        let path = format!("/v1/connections?limit=2{cursor}");
+        let (status, body) = f.as_("Ada", "GET", &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let data = body["data"].as_array().unwrap();
+        assert!(data.len() <= 2);
+        names.extend(data.iter().map(|c| c["name"].as_str().unwrap().to_owned()));
+        pages += 1;
+        match body["next_cursor"].as_str() {
+            Some(next) => cursor = format!("&cursor={next}"),
+            None => break,
+        }
+    }
+    names.sort();
+    assert_eq!(
+        (pages, names),
+        (3, ["c0", "c1", "c2", "c3", "c4"].map(String::from).to_vec())
+    );
+    let (_, body) = f.as_("Ada", "GET", "/v1/connections", None).await;
+    assert_eq!(body["data"].as_array().unwrap().len(), 5);
+    let (status, _) = f
+        .as_("Ada", "GET", "/v1/connections?limit=2&cursor=x", None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// `docs/openapi.yaml` has every route with its methods, and no others.
+#[test]
+fn the_api_description_has_every_route() {
+    const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
+    let code = include_str!("main.rs");
+    let mut routes = std::collections::BTreeSet::new();
+    for route in code.split(".route(").skip(1) {
+        let route = route.split(".fallback(").next().unwrap();
+        let path = route.split('"').nth(1).unwrap();
+        let Some(path) = path.strip_prefix("/api/v1/") else {
+            continue;
+        };
+        for method in METHODS {
+            let used = route
+                .match_indices(&format!("{method}("))
+                .any(|(at, _)| !route[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_'));
+            if used {
+                routes.insert(format!("{method} /v1/{path}"));
+            }
+        }
+    }
+    let (mut path, mut described) = ("", std::collections::BTreeSet::new());
+    let yaml = include_str!("../../../docs/openapi.yaml");
+    for line in yaml.split("\npaths:").nth(1).unwrap().lines() {
+        let name = line.trim().trim_end_matches(':');
+        match line.len() - line.trim_start().len() {
+            2 => path = name,
+            4 if METHODS.contains(&name) && path.starts_with("/v1/") => {
+                described.insert(format!("{name} {path}"));
+            }
+            _ => {}
+        }
+    }
+    assert!(routes.len() > 60, "{}", routes.len());
+    let missing: Vec<_> = routes.symmetric_difference(&described).collect();
+    assert!(missing.is_empty(), "{missing:#?}");
+}

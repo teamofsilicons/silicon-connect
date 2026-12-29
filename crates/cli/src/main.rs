@@ -1508,7 +1508,7 @@ mod tests {
         assert!(
             requests
                 .iter()
-                .all(|(_, path, _)| path == "/api/v1/directory/abc")
+                .all(|(_, path, _)| path == "/v1/directory/abc")
         );
         assert!(!store.directory.exists());
         server.abort();

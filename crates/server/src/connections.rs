@@ -21,7 +21,10 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use silicon_connect_core::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 /// Stored connection. `other` keeps unknown fields verbatim; never shown.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -705,7 +708,41 @@ fn visibility(requested: &str) -> Result<&'static str> {
         _ => Err(Error::bad("Choose invited or circle visibility.")),
     }
 }
-pub async fn list(State(app): State<App>, a: Auth) -> Result<Json<Value>> {
+type Usable = Vec<(ConnectionRecord, Access)>;
+/// Which part of a list, newest first. Without a `limit` it is all of it.
+#[derive(Deserialize)]
+pub struct Page {
+    limit: Option<usize>,
+    /// `next_cursor` of the page before.
+    cursor: Option<String>,
+}
+impl Page {
+    /// The connections on this page, and the cursor of the next one.
+    fn of(&self, mut all: Usable) -> Result<(Usable, Option<String>)> {
+        let Some(limit) = self.limit else {
+            return Ok((all, None));
+        };
+        let place = |c: &ConnectionRecord| (Reverse(c.created_at), c.id.clone());
+        all.sort_by_cached_key(|(c, _)| place(c));
+        if let Some(cursor) = &self.cursor {
+            let after = cursor
+                .split_once('.')
+                .and_then(|(at, id)| Some((Reverse(at.parse::<i64>().ok()?), id.to_owned())))
+                .ok_or_else(|| Error::bad("This cursor is not from an earlier page."))?;
+            all.retain(|(c, _)| place(c) > after);
+        }
+        let more = all.len() > limit.clamp(1, 200);
+        all.truncate(limit.clamp(1, 200));
+        let last = all.last().filter(|_| more);
+        let next = last.map(|(c, _)| format!("{}.{}", c.created_at, c.id));
+        Ok((all, next))
+    }
+}
+pub async fn list(
+    State(app): State<App>,
+    a: Auth,
+    Query(page): Query<Page>,
+) -> Result<Json<Value>> {
     let all = app
         .store
         .list::<ConnectionRecord>("connection", Some(ENV))?;
@@ -722,8 +759,12 @@ pub async fn list(State(app): State<App>, a: Auth) -> Result<Json<Value>> {
             Ok::<_, Error>(usable)
         })
         .await?;
-    let data = views(&app, usable, &a.account)?;
-    Ok(Json(json!({"data":data})))
+    let (usable, next) = page.of(usable)?;
+    let mut answer = json!({"data":views(&app, usable, &a.account)?});
+    if let Some(next) = next {
+        answer["next_cursor"] = json!(next);
+    }
+    Ok(Json(answer))
 }
 /// `view` for many, with a few statements for all of them together.
 fn views(

@@ -6,8 +6,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-silicon-connect-core = { path = "../core", version = "0.3.0" }
-silicon-connect-mcp = { path = "../mcp", version = "0.3.0" }
+silicon-connect-core = { path = "../core", version = "0.4.0" }
+silicon-connect-mcp = { path = "../mcp", version = "0.4.0" }
 anyhow = "1"
 axum = { version = "0.8", features = ["macros"] }
 tokio = { version = "1", features = ["full"] }
@@ -33,6 +33,7 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 subtle = "2"
+tower = { version = "0.5", features = ["util"] }
 silicon-accounts-client = "0.11.0"
 clap = { version = "4.5", features = ["derive", "env"] }
 
@@ -40,4 +41,3 @@ clap = { version = "4.5", features = ["derive", "env"] }
 ed25519-dalek = "3.0.0"
 tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
-tower = { version = "0.5", features = ["util"] }

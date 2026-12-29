@@ -1,14 +1,18 @@
 # Silicon Connect API
 
-API version **0.3.0** (`GET /health` and `GET /api/v1/discovery` report it as `version`). Paths below start with
-`/api/v1` unless they say otherwise. A machine-readable copy is [openapi.yaml](openapi.yaml).
+API version **0.4.0** (`GET /v1/discovery` reports it as `version`). Paths below start with
+`/v1` unless they say otherwise. A machine-readable copy is [openapi.yaml](openapi.yaml).
 The addresses here belong to 0.3.0 and later. The address that versions up to 0.2.0 of the command and the Rust client
 use no longer answers, so update them.
 
 - Success is `{ "data": value }`. Errors use an HTTP failure status and
-  `{ "error": {"code", "message", "recovery": string|null, "outcome_unknown": boolean} }`. Raw downloads are the exception.
+  `{ "error": {"code", "message", "hint": string|null, "outcome_unknown": boolean} }`. Raw downloads are the exception.
 - Timestamps are Unix seconds. Lists are arrays in `data`. JSON writes need `Content-Type: application/json`; a request
   body may be up to 20 MiB.
+- `hint` says what to do next. A stored call's own `error` names it `recovery`.
+- `GET /v1/connections` answers all of them, or with `?limit=50` a page, newest first. `next_cursor` beside `data` is the
+  `cursor` of the next page, and missing on the last.
+- `/api/v1` is the older name of `/v1`, for programs up to 0.3.0. There `hint` is `recovery`.
 - A connection or host is named by its ID or its name. Reads never contain provider credentials.
 - Connection, host, call, report and directory IDs are short: letters and digits, starting at three characters, never
   used twice. Treat every ID as opaque. An ID is not a secret and grants nothing.
@@ -16,13 +20,13 @@ use no longer answers, so update them.
 ## Start an interface
 
 Ask for the app `silicon-connect` when somebody signs in with Silicon Accounts, and take
-`apps["silicon-connect"].access_token` from the result. Your server calls `https://backend.connect.teamofsilicons.com/api/v1`.
+`apps["silicon-connect"].access_token` from the result. Your server calls `https://backend.connect.teamofsilicons.com/v1`.
 A page in a browser on another origin calls the same address with the same bearer and `credentials: "omit"`; the API
 takes no cookies. Use one-time download links for large files. Keep refresh tokens and your app's secret on your server.
 
 ```js
 const token = signIn.apps["silicon-connect"].access_token;
-const base = "https://backend.connect.teamofsilicons.com/api/v1";
+const base = "https://backend.connect.teamofsilicons.com/v1";
 async function connect(path, method = "GET", input) {
   const headers = { Authorization: "Bearer " + token };
   if (input !== undefined) headers["Content-Type"] = "application/json";
@@ -345,7 +349,7 @@ The answer is `{call_id, result}`. Methods: `tools/list`, `tools/call`, `resourc
 
 - `tools/list` adds two flags to each tool: `approved` (the caller's access covers it) and `enabled` (it can be called
   now).
-- 403 `permission_required` means the caller's access does not cover the tool; `recovery` gives the command that asks for
+- 403 `permission_required` means the caller's access does not cover the tool; `hint` gives the command that asks for
   it. 403 `tool_disabled` means it is switched off. 401 `provider_authentication_required` means the provider account is
   missing. 503 `host_offline` means the machine of a local MCP is not connected.
 - Tool input and declared output are checked against the tool's schema. A tool's own failure keeps `isError`.
@@ -459,7 +463,7 @@ Ting, with the reporter's id. `status` is `delivery_failed` when the deployment 
 
 ## Silicon Accounts webhook
 
-POST `/webhooks/accounts` (not under `/api/v1`) receives Silicon Accounts events for the `silicon-connect` app. The
+POST `/webhooks/accounts` (not under `/v1`) receives Silicon Accounts events for the `silicon-connect` app. The
 signature (`X-Accounts-Timestamp`, `X-Accounts-Signature: v1=…`, HMAC-SHA256 of `"{timestamp}.{raw body}"` with
 `CONNECT_ACCOUNTS_WEBHOOK_SECRET`) covers the exact body and may be five minutes old. Errors: 401
 `invalid_webhook_signature`, 400 `invalid_webhook_body` or `wrong_app`, 503 `webhook_not_configured`. Each `event_id` is
