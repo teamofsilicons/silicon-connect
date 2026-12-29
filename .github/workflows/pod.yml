@@ -1,26 +1,11 @@
 name: Pod
-# For every change of the backend: builds the image once, runs all backend tests with it as two copies in small
-# containers, and the tests that need PostgreSQL. It publishes nothing. A change of text runs nothing.
+# For every change: builds the image once, runs all backend tests with it as two copies in small
+# containers, and the tests that need PostgreSQL. It publishes nothing.
 on:
   pull_request:
     branches: [staging]
-    paths: &backend
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**'
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'deploy/pods/**'
-      - 'tests/pods/**'
-      - 'tests/e2e/**'
-      - '.github/workflows/pod.yml'
-      - '.github/shown.sh'
-      - '!**/*.md'
-      - 'docs/API.md'
-      - 'docs/openapi.yaml'
   push:
     branches: [staging]
-    paths: *backend
   workflow_dispatch:
 permissions:
   contents: read

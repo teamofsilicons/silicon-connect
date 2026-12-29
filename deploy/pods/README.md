@@ -33,8 +33,8 @@ deploy/pods/large-move.sh connect:work   # how long a large database takes to mo
 `two-copies.sh` prints one line for each point, with pass or fail. People, Accounts, Ting and the MCP servers are made up
 ([world.py](world.py)), and everything is removed at the end.
 
-`.github/workflows/pod.yml` builds the image and runs `test.sh` with it, for every pull request and every push to `main`
-that changes the backend. An image that did not pass goes nowhere.
+`.github/workflows/pod.yml` builds the image and runs `test.sh` with it, for every pull request and every push to
+`staging`. An image that did not pass goes nowhere.
 
 ## Moving the data
 
