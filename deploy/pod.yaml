@@ -44,6 +44,7 @@ calls: [accounts, organizations, contacts, ting]   # and every MCP server on the
 size: { cpu: 100m, memory: 128Mi, memory_limit: 512Mi }
 scale: { min: 1, max: 6, cpu_percent: 70 }
 live_connections: false      # hosts ask again every 20 seconds
+signed_in_path: /v1/me       # answers 401 without a sign-in; the job that watches a release asks it
 max_request_mb: 20
 max_request_seconds: 620     # one call to a service can last ten minutes, silent until the answer
 stop_seconds: 600            # so that such a call can finish
