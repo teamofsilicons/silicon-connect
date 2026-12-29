@@ -213,40 +213,40 @@ class Run:
         self.check("Carbon signed in on the hosted pages; the code exchange returned an silicon-connect access token",
                    account["kind"] == "carbon" and account["id"] == "c:" + f"silicon-connect-e2e-c1-{self.n}" and token.count(".") == 2,
                    {"account": {k: account.get(k) for k in ("uuid", "id", "kind")}})
-        _, me = self.api("GET", "/api/me", token, expect=200)
-        self.check("GET /api/me names the Carbon by uuid and current id",
+        _, me = self.api("GET", "/api/v1/me", token, expect=200)
+        self.check("GET /api/v1/me names the Carbon by uuid and current id",
                    me["data"]["uuid"] == account["uuid"] and me["data"]["id"] == account["id"] and me["data"]["kind"] == "carbon", me)
         self.check("…with the display name and photo the Carbon shares with Silicon Connect (from the user base)",
                    me["data"]["display_name"] == account["display_name"] and me["data"].get("pfp_url") == account["pfp_url"], me)
-        status, body = self.api("GET", "/api/connections")
+        status, body = self.api("GET", "/api/v1/connections")
         self.check("No bearer token: 401 authentication_required", status == 401 and body["error"]["code"] == "authentication_required", body)
-        status, body = self.api("GET", "/api/connections", token[:-4] + ("AAAA" if not token.endswith("AAAA") else "BBBB"))
+        status, body = self.api("GET", "/api/v1/connections", token[:-4] + ("AAAA" if not token.endswith("AAAA") else "BBBB"))
         self.check("A token with a broken signature: 401", status == 401 and body["error"]["code"] in ("invalid_token", "token_expired"), body)
 
-        created = self.api("POST", "/api/connections", token, {
+        created = self.api("POST", "/api/v1/connections", token, {
             "name": "api-notes", "description": "Made through the API", "transport": "http",
             "url": self.cfg["providers_url"] + "/mcp/public", "auth_mode": "none"}, expect=200)[1]["data"]
         self.check("Create: the Carbon owns the new connection (invited, owner access)",
                    created["owner"]["uuid"] == account["uuid"] and created["access"] == "owner" and created["visibility"] == "invited", created)
-        listed = self.api("GET", "/api/connections", token, expect=200)[1]["data"]
+        listed = self.api("GET", "/api/v1/connections", token, expect=200)[1]["data"]
         self.check("List: the connection is listed for its owner", [c["id"] for c in listed if c["id"] == created["id"]] == [created["id"]])
-        read = self.api("GET", f"/api/connections/{created['id']}", token, expect=200)[1]["data"]
+        read = self.api("GET", f"/api/v1/connections/{created['id']}", token, expect=200)[1]["data"]
         self.check("Read: the connection by id", read["name"] == "api-notes" and read["can_manage"] is True, read)
-        updated = self.api("PATCH", f"/api/connections/{created['id']}", token,
+        updated = self.api("PATCH", f"/api/v1/connections/{created['id']}", token,
                            {"description": "Updated through the API", "version": read["version"]}, expect=200)[1]["data"]
         self.check("Update (live route): description changed and version moved on",
                    updated["description"] == "Updated through the API" and updated["version"] > read["version"], updated)
-        stale = self.api("PATCH", f"/api/connections/{created['id']}", token, {"description": "stale", "version": read["version"]})
+        stale = self.api("PATCH", f"/api/v1/connections/{created['id']}", token, {"description": "stale", "version": read["version"]})
         self.check("Update with a stale version is refused (409)", stale[0] == 409, stale[1])
-        call = self.api("POST", f"/api/connections/{created['id']}/mcp", token,
+        call = self.api("POST", f"/api/v1/connections/{created['id']}/mcp", token,
                         {"method": "tools/call", "params": {"name": "echo", "arguments": {"message": "from the API"}}}, expect=200)[1]["data"]
         self.check("Use: a tool call through the API runs and is recorded",
                    call["result"]["structuredContent"]["arguments"]["message"] == "from the API" and call["call_id"], call)
-        history = self.api("GET", f"/api/calls/{call['call_id']}", token, expect=200)[1]["data"]
+        history = self.api("GET", f"/api/v1/calls/{call['call_id']}", token, expect=200)[1]["data"]
         self.check("The call is in the Carbon's activity, caller = the Carbon",
                    history["caller"]["uuid"] == account["uuid"] and history["status"] == "completed", history)
-        self.api("DELETE", f"/api/connections/{created['id']}", token, expect=200)
-        gone = self.api("GET", f"/api/connections/{created['id']}", token)
+        self.api("DELETE", f"/api/v1/connections/{created['id']}", token, expect=200)
+        gone = self.api("GET", f"/api/v1/connections/{created['id']}", token)
         self.check("Delete: the connection is gone (404 not_found)", gone[0] == 404 and gone[1]["error"]["code"] == "not_found", gone[1])
 
     # -- scenario 2: a Silicon on the CLI ----------------------------------------------------------------------
@@ -276,7 +276,7 @@ class Run:
         self.log("download", first=first[0], second=second[0])
         self.check("asset link: a one-time link downloads without a token once, then answers 404 download_expired",
                    first[0] == 200 and first[1][:8] == b"\x89PNG\r\n\x1a\n" and second[0] == 404
-                   and b"download_expired" in second[1] and link["url"].startswith(self.cfg["backend_url"] + "/api/downloads/"),
+                   and b"download_expired" in second[1] and link["url"].startswith(self.cfg["backend_url"] + "/api/v1/downloads/"),
                    {"first": first[0], "second": [second[0], second[1][:200].decode(errors="replace")]})
 
     def refresh_rotation(self, name):
@@ -311,7 +311,7 @@ class Run:
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             first = json.loads(process.stdout.readline())
-            status, _ = self.first_party("POST", f"/device/{first['user_code']}/deny", self.c1_first_party())
+            status, _ = self.first_party("POST", f"/v1/device/{first['user_code']}/deny", self.c1_first_party())
             out, err = process.communicate(timeout=90)
         except BaseException:
             process.kill()
@@ -452,7 +452,7 @@ class Run:
                    detail["caller"]["uuid"] == c1["uuid"], detail)
 
         # The custodian's other Silicon is in the same circle.
-        status, made = self.first_party("POST", "/me/silicons", self.c1_first_party(),
+        status, made = self.first_party("POST", "/v1/me/silicons", self.c1_first_party(),
                                         {"id": "si:" + self.handle["s2"], "display_name": "e2e second Silicon"}, expect=(200, 201))
         self.who["s2"] = {"uuid": made["silicon"]["uuid"], "id": made["silicon"]["id"], "stk": made["stk"]}
         self.silicon_cli_login("s2", self.who["s2"]["id"], made["stk"])
@@ -596,14 +596,14 @@ class Run:
         return shown["owner"]["id"]
 
     def change_silicon_id(self, new_id):
-        self.first_party("POST", f"/me/silicons/{self.who['s1']['uuid']}/id", self.c1_first_party(), {"id": new_id}, expect=200)
+        self.first_party("POST", f"/v1/me/silicons/{self.who['s1']['uuid']}/id", self.c1_first_party(), {"id": new_id}, expect=200)
         return self.wait(f"the service shows {new_id}", lambda: self.owner_id("c1", self.who["s1"]["connection"]) == new_id)
 
     def id_change_delivery(self, new_id):
-        _, page = self.accounts_app("GET", "/apps/silicon-connect/webhook/deliveries?limit=100", expect=200)
+        _, page = self.accounts_app("GET", "/v1/apps/silicon-connect/webhook/deliveries?limit=100", expect=200)
         for item in page["items"]:
             if item["type"] == "account.id_changed" and item.get("account_uuid") == self.who["s1"]["uuid"]:
-                _, detail = self.accounts_app("GET", f"/apps/silicon-connect/webhook/deliveries/{item['id']}", expect=200)
+                _, detail = self.accounts_app("GET", f"/v1/apps/silicon-connect/webhook/deliveries/{item['id']}", expect=200)
                 if detail["payload"]["data"]["new_id"] == new_id:
                     return detail
         return None
@@ -622,11 +622,11 @@ class Run:
         self.change_silicon_id(second_id)
         first = self.wait("the first id change's delivery", lambda: self.id_change_delivery(first_id))
         self.check("Silicon Accounts delivered the first id change", first["status"] == "delivered", {k: first.get(k) for k in ("id", "status", "event_id")})
-        _, replay = self.accounts_app("POST", "/apps/silicon-connect/webhook/replay", {"delivery_ids": [first["id"]]}, expect=200)
+        _, replay = self.accounts_app("POST", "/v1/apps/silicon-connect/webhook/replay", {"delivery_ids": [first["id"]]}, expect=200)
         self.check("Silicon Accounts replays the first event (same event_id)", first["id"] in replay["replayed"], replay)
 
         def replayed():
-            _, detail = self.accounts_app("GET", f"/apps/silicon-connect/webhook/deliveries/{first['id']}", expect=200)
+            _, detail = self.accounts_app("GET", f"/v1/apps/silicon-connect/webhook/deliveries/{first['id']}", expect=200)
             # attempt_count restarts with each replay; the attempts list keeps every attempt.
             done = (detail.get("manual_replays", 0) >= 1 and detail["status"] == "delivered"
                     and len(detail.get("attempts") or []) > len(first.get("attempts") or []))
@@ -657,14 +657,14 @@ class Run:
         old_token = self.session_access_token("s1")
         s1["removed_token"] = old_token
         self.check("The Silicon's current access token works before it removes Silicon Connect",
-                   self.api("GET", "/api/connections", old_token)[0] == 200)
+                   self.api("GET", "/api/v1/connections", old_token)[0] == 200)
         removed = self.sa("s1", "--json", "apps", "remove", "silicon-connect")
-        self.check("The Silicon removes Silicon Connect at Silicon Accounts (DELETE /me/apps/silicon-connect)", removed.returncode == 0, removed.stdout[-300:])
+        self.check("The Silicon removes Silicon Connect at Silicon Accounts (DELETE /v1/me/apps/silicon-connect)", removed.returncode == 0, removed.stdout[-300:])
         refused = self.wait("the old token to be refused",
-                            lambda: (lambda r: r if r[0] == 401 else None)(self.api("GET", "/api/connections", old_token)))
+                            lambda: (lambda r: r if r[0] == 401 else None)(self.api("GET", "/api/v1/connections", old_token)))
         self.check("membership.access_removed reached Silicon Connect: the old access token is refused (401 signed_out)",
                    refused[1]["error"]["code"] == "signed_out", refused[1])
-        live = self.api("POST", f"/api/connections/{conn}/mcp", old_token, {"method": "tools/list"})
+        live = self.api("POST", f"/api/v1/connections/{conn}/mcp", old_token, {"method": "tools/list"})
         self.check("…on live routes too", live[0] == 401, live[1])
         ended = self.mc("s1", "connection", "ls", ok=False)
         self.check("The CLI says the sign-in ended (refresh refused) and how to sign in again",
@@ -687,23 +687,23 @@ class Run:
         # silicon-connect logout revokes one sign-in (app_revoked, which Silicon Connect ignores); live routes see it at once.
         token = self.session_access_token("s2")
         self.mc("s2", "logout")
-        read = self.api("GET", "/api/connections", token)
-        live = self.api("POST", f"/api/connections/{s2_conn}/mcp", token, {"method": "tools/list"})
+        read = self.api("GET", "/api/v1/connections", token)
+        live = self.api("POST", f"/api/v1/connections/{s2_conn}/mcp", token, {"method": "tools/list"})
         self.check("After silicon-connect logout the old access token still reads until it expires, but live routes refuse it (sign_in_revoked)",
                    read[0] == 200 and live[0] == 401 and live[1]["error"]["code"] == "sign_in_revoked", {"read": read[0], "live": live[1]})
         self.silicon_cli_login("s2", s2["id"], s2["stk"])
 
         # The custodian renames the Silicon: account.updated carries the new display name.
-        self.first_party("PATCH", f"/me/silicons/{s2['uuid']}", self.c1_first_party(), {"display_name": "Renamed by its custodian"}, expect=200)
+        self.first_party("PATCH", f"/v1/me/silicons/{s2['uuid']}", self.c1_first_party(), {"display_name": "Renamed by its custodian"}, expect=200)
         renamed = self.wait("the new display name to show",
                             lambda: (lambda c: c if c and c["owner"]["display_name"] == "Renamed by its custodian" else None)(self.visible("c1", s2_conn)))
         self.check("account.updated: the custodian's rename shows on the Silicon's connection", renamed is not None)
 
         # The custodian rotates the Silicon's STK: every sign-in ends (membership.signed_out, stk_rotated).
         token = self.session_access_token("s2")
-        _, rotated = self.first_party("POST", f"/me/silicons/{s2['uuid']}/stk", self.c1_first_party(), {}, expect=200)
+        _, rotated = self.first_party("POST", f"/v1/me/silicons/{s2['uuid']}/stk", self.c1_first_party(), {}, expect=200)
         refused = self.wait("the old token to be refused after the STK rotation",
-                            lambda: (lambda r: r if r[0] == 401 else None)(self.api("GET", "/api/connections", token)))
+                            lambda: (lambda r: r if r[0] == 401 else None)(self.api("GET", "/api/v1/connections", token)))
         self.check("STK rotated: membership.signed_out (stk_rotated) refuses the Silicon's older tokens", refused[1]["error"]["code"] == "signed_out", refused[1])
         self.check("The CLI reports the ended sign-in", self.mc("s2", "connection", "ls", ok=False)["error"]["code"] == "sign_in_ended")
         s2["stk"] = rotated["stk"]
@@ -712,11 +712,11 @@ class Run:
         self.check("With the new STK the Silicon signs in again", self.visible("s2", s2_conn) is not None)
 
         # The Silicon moves to another custodian: silicon.custodian_changed moves custodian powers and its circle.
-        _, transfer = self.first_party("POST", f"/me/silicons/{s2['uuid']}/transfer", self.c1_first_party(), {"to": c2["id"]}, expect=(200, 201))
-        _, pending = self.first_party("GET", "/me/custodian-requests", self.c2_first_party(), expect=200)
+        _, transfer = self.first_party("POST", f"/v1/me/silicons/{s2['uuid']}/transfer", self.c1_first_party(), {"to": c2["id"]}, expect=(200, 201))
+        _, pending = self.first_party("GET", "/v1/me/custodian-requests", self.c2_first_party(), expect=200)
         request = next((r for r in pending["items"] if r["id"] == transfer["request"]["id"]), None)
         self.check("The transfer is waiting for the second Carbon", request is not None, pending)
-        self.first_party("POST", f"/me/custodian-requests/{request['id']}/accept", self.c2_first_party(), expect=(200, 204))
+        self.first_party("POST", f"/v1/me/custodian-requests/{request['id']}/accept", self.c2_first_party(), expect=(200, 204))
         moved = self.wait("the new custodian to see the Silicon's connection",
                           lambda: (lambda c: c if c and c["access"] == "custodian" else None)(self.visible("c2", s2_conn)))
         self.check("Custodian changed: the new custodian manages the Silicon's connection", moved["can_manage"] is True, moved)
@@ -726,9 +726,9 @@ class Run:
 
         # The new custodian deletes the Silicon: account.deleted removes what it owned.
         token = self.session_access_token("s2")
-        self.first_party("DELETE", f"/me/silicons/{s2['uuid']}", self.c2_first_party(), {"confirm": s2["id"]}, expect=(200, 204))
+        self.first_party("DELETE", f"/v1/me/silicons/{s2['uuid']}", self.c2_first_party(), {"confirm": s2["id"]}, expect=(200, 204))
         deleted = self.wait("the deleted Silicon's token to be refused",
-                            lambda: (lambda r: r if r[0] == 401 else None)(self.api("GET", "/api/connections", token)))
+                            lambda: (lambda r: r if r[0] == 401 else None)(self.api("GET", "/api/v1/connections", token)))
         self.check("account.deleted: the Silicon's tokens are refused (account_deleted)", deleted[1]["error"]["code"] == "account_deleted", deleted[1])
         gone = self.mc("c2", "connection", "show", s2_conn, ok=False)
         self.check("…and its connections are deleted", gone["error"]["code"] == "not_found", gone)
@@ -736,7 +736,7 @@ class Run:
 
         # The second Carbon deletes its account: what it owned goes, what others own only loses its access.
         before = {c["name"] for c in self.mc("s1", "connection", "ls")}
-        self.first_party("DELETE", "/me", self.c2_first_party(), {"confirm": c2["id"]}, expect=(200, 204))
+        self.first_party("DELETE", "/v1/me", self.c2_first_party(), {"confirm": c2["id"]}, expect=(200, 204))
         self.wait("the deleted Carbon's connections to disappear",
                   lambda: "c2-tools" not in {c["name"] for c in self.mc("s1", "connection", "ls")})
         self.check("account.deleted for a Carbon: the connections it shared are gone for the Silicon it shared with",
@@ -749,7 +749,7 @@ class Run:
         # (membership.signed_out, refresh_token_reuse) and Silicon Connect refuses every older token, the thief's included.
         path = self.session_file("s1")
         stored = json.loads(path.read_text())
-        status, stolen = http("POST", self.cfg["accounts_api_url"] + "/oauth/token",
+        status, stolen = http("POST", self.cfg["accounts_api_url"] + "/v1/oauth/token",
                               body={"grant_type": "refresh_token", "refresh_token": stored["refresh_token"], "client_id": "silicon-connect"})
         self.check("A copy of the Silicon's refresh token is redeemed elsewhere (public client)", status == 200 and "access_token" in stolen,
                    {"status": status, "error": (stolen or {}).get("error")})
@@ -760,8 +760,8 @@ class Run:
         self.check("The CLI's own refresh is now a reuse: the sign-in ended, and the CLI says so",
                    ended["error"]["code"] == "sign_in_ended" and "already used" in ended["error"]["message"], ended)
         thief = self.wait("the stolen access token to be refused",
-                          lambda: (lambda r: r if r[0] == 401 else None)(self.api("GET", "/api/connections", stolen["access_token"])))
-        status, again = http("POST", self.cfg["accounts_api_url"] + "/oauth/token",
+                          lambda: (lambda r: r if r[0] == 401 else None)(self.api("GET", "/api/v1/connections", stolen["access_token"])))
+        status, again = http("POST", self.cfg["accounts_api_url"] + "/v1/oauth/token",
                              body={"grant_type": "refresh_token", "refresh_token": stolen["refresh_token"], "client_id": "silicon-connect"})
         self.check("refresh_token_reuse reached Silicon Connect: the stolen access token is refused and its refresh token is dead",
                    thief[1]["error"]["code"] == "signed_out" and status == 400 and again.get("error") == "invalid_grant", thief[1])
@@ -770,7 +770,7 @@ class Run:
     # -- scenario 6: proofs from other apps ----------------------------------------------------------------------
 
     def scenario_6(self):
-        made_up = self.api("GET", "/api/connections", "sap_not-a-real-proof", scheme="Proof")
+        made_up = self.api("GET", "/api/v1/connections", "sap_not-a-real-proof", scheme="Proof")
         self.check("Authorization: Proof … is refused with proof_not_accepted", made_up[0] == 401 and made_up[1]["error"]["code"] == "proof_not_accepted", made_up[1])
         interface = self.stack.get("apps", {}).get("interface", {}).get("app_secret")
         if not interface:
@@ -779,15 +779,15 @@ class Run:
         tokens = self.mint("app-signin", "--app", "interface", "--email", self.email["c1"], "--redirect",
                            "http://127.0.0.1:9593/interface/callback", "--exchange")["tokens"]
         self.revoke_later.append(("interface", interface, tokens["refresh_token"]))
-        status, proof = self.accounts_app("POST", "/proofs/user-verification", {
+        status, proof = self.accounts_app("POST", "/v1/proofs/user-verification", {
             "subject_token": tokens["access_token"], "receiving_app": "silicon-connect", "scopes": ["silicon-connect.connections.read"]},
             app="interface", expect=(200, 201))
         self.check("Silicon Accounts issued a real User verification proof from 'interface' to 'silicon-connect'",
                    proof["proof_token"].startswith("sap_") and proof["receiving_app"] == "silicon-connect", {k: proof.get(k) for k in ("kind", "issuing_app", "receiving_app", "scopes")})
-        real = self.api("GET", "/api/connections", proof["proof_token"], scheme="Proof")
+        real = self.api("GET", "/api/v1/connections", proof["proof_token"], scheme="Proof")
         self.check("Silicon Connect honours no proof scopes yet: the valid proof is refused (401 proof_not_accepted)",
                    real[0] == 401 and real[1]["error"]["code"] == "proof_not_accepted", real[1])
-        self.accounts_app("POST", "/proofs/revoke", {"proof_id": proof["proof_id"]}, app="interface", expect=(200, 204))
+        self.accounts_app("POST", "/v1/proofs/revoke", {"proof_id": proof["proof_id"]}, app="interface", expect=(200, 204))
 
     # -- scenario 7: discovery commands from a packed archive ----------------------------------------------------
 
@@ -841,9 +841,9 @@ class Run:
         self.check("The Carbon's stored sign-in still works after the restart (stateless tokens)", any(c["id"] == self.who["s1"]["connection"] for c in listed))
         call = self.mc("s1", "tool", "call", self.who["s1"]["connection"], "echo", "--input", '{"message":"after a restart"}')
         self.check("The Silicon's stored sign-in still works after the restart", call["result"]["isError"] is False, call)
-        me = self.api("GET", "/api/me", self.who["c1"]["api_token"])
+        me = self.api("GET", "/api/v1/me", self.who["c1"]["api_token"])
         self.check("The API token from scenario 1 is still accepted", me[0] == 200 and me[1]["data"]["uuid"] == self.who["c1"]["uuid"], me[1])
-        refused = self.api("GET", "/api/connections", self.who["s1"]["removed_token"])
+        refused = self.api("GET", "/api/v1/connections", self.who["s1"]["removed_token"])
         self.check("Revocations persisted: the Silicon's token from before it removed Silicon Connect is still refused",
                    refused[0] == 401 and refused[1]["error"]["code"] == "signed_out", refused[1])
         raw, headers = self.sign_webhook(self.who["ping"])
@@ -879,7 +879,7 @@ class Run:
             if ("accounts-" + name) in self.homes:
                 self.sa(name, "logout", "-q", ok=False)
         for app, secret, refresh in self.revoke_later:
-            http("POST", self.cfg["accounts_api_url"] + "/oauth/revoke", body={"token": refresh, "token_type_hint": "refresh_token"}, basic=(app, secret))
+            http("POST", self.cfg["accounts_api_url"] + "/v1/oauth/revoke", body={"token": refresh, "token_type_hint": "refresh_token"}, basic=(app, secret))
         if self.started_stack and not self.args.keep_running:
             subprocess.run([sys.executable, "-I", str(ROOT / "scripts/dev_accounts.py"), "down"], capture_output=True, timeout=60)
 

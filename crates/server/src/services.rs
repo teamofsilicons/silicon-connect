@@ -1119,7 +1119,7 @@ mod tests {
         f.as_(
             who,
             "POST",
-            &format!("/api/connections/{connection}/mcp"),
+            &format!("/api/v1/connections/{connection}/mcp"),
             Some(json!({"method":"tools/call","params":{"name":tool,"arguments":{}}})),
         )
         .await
@@ -1176,7 +1176,7 @@ mod tests {
             &f,
             "Root",
             "PUT",
-            "/api/admin/services/mail",
+            "/api/v1/admin/services/mail",
             Some(mail(&f)),
         )
         .await;
@@ -1184,16 +1184,16 @@ mod tests {
             &f,
             "Root",
             "POST",
-            "/api/admin/services/mail/answer",
+            "/api/v1/admin/services/mail/answer",
             Some(json!({"add":true})),
         )
         .await;
 
         // Rex belongs to Bo, and Ada has connected nothing.
-        let status = "/api/services/mail/status?from=c:ada";
+        let status = "/api/v1/services/mail/status?from=c:ada";
         assert_eq!(ok(&f, "Rex", "GET", status, None).await["connected"], false);
         let ask = json!({"service":"mail","from":"c:ada","reason":"Sort the inbox"});
-        let r = ok(&f, "Rex", "POST", "/api/requests", Some(ask.clone())).await;
+        let r = ok(&f, "Rex", "POST", "/api/v1/requests", Some(ask.clone())).await;
         let id = r["id"].as_str().unwrap().to_owned();
         assert!(
             r["url"]
@@ -1209,16 +1209,16 @@ mod tests {
             .collect();
         assert_eq!(names, ["Read", "Send", "Everything else"]);
         assert_eq!(
-            code(&f, "Rex", "POST", "/api/requests", ask.clone()).await,
+            code(&f, "Rex", "POST", "/api/v1/requests", ask.clone()).await,
             "request_pending"
         );
         assert_eq!(ok(&f, "Rex", "GET", status, None).await["request_id"], id);
         // Only Silicons may ask strangers, and strangers cannot read the request.
         assert_eq!(
-            code(&f, "Bo", "POST", "/api/requests", ask.clone()).await,
+            code(&f, "Bo", "POST", "/api/v1/requests", ask.clone()).await,
             "silicons_only"
         );
-        let path = format!("/api/requests/{id}");
+        let path = format!("/api/v1/requests/{id}");
         assert_eq!(
             f.as_("Bo", "GET", &path, None).await.0,
             StatusCode::NOT_FOUND
@@ -1240,7 +1240,7 @@ mod tests {
             &f,
             "Ada",
             "POST",
-            "/api/services/mail/connect",
+            "/api/v1/services/mail/connect",
             Some(json!({})),
         )
         .await;
@@ -1251,7 +1251,7 @@ mod tests {
             &f,
             "Ada",
             "POST",
-            "/api/services/mail/connect",
+            "/api/v1/services/mail/connect",
             Some(json!({})),
         )
         .await;
@@ -1295,7 +1295,7 @@ mod tests {
             &f,
             "Root",
             "PUT",
-            "/api/admin/services/mail",
+            "/api/v1/admin/services/mail",
             Some(changed),
         )
         .await;
@@ -1309,9 +1309,9 @@ mod tests {
         );
 
         // Asking again leaves out what it has; "don't ask again" holds until Ada shares.
-        let r = ok(&f, "Rex", "POST", "/api/requests", Some(ask.clone())).await;
+        let r = ok(&f, "Rex", "POST", "/api/v1/requests", Some(ask.clone())).await;
         assert_eq!(r["tools"].as_array().unwrap().len(), 1, "{r}");
-        let decide = format!("/api/requests/{}/decision", r["id"].as_str().unwrap());
+        let decide = format!("/api/v1/requests/{}/decision", r["id"].as_str().unwrap());
         ok(
             &f,
             "Ada",
@@ -1321,7 +1321,7 @@ mod tests {
         )
         .await;
         assert_eq!(
-            code(&f, "Rex", "POST", "/api/requests", ask.clone()).await,
+            code(&f, "Rex", "POST", "/api/v1/requests", ask.clone()).await,
             "requests_refused"
         );
         f.app.store.allow("Rex", "Ada", "Rex").unwrap();
@@ -1329,17 +1329,17 @@ mod tests {
             &f,
             "Ada",
             "POST",
-            &format!("/api/connections/{connection}/access"),
+            &format!("/api/v1/connections/{connection}/access"),
             Some(json!({"account":"si:rex","tools":["group:read"]})),
         )
         .await;
-        ok(&f, "Rex", "POST", "/api/requests", Some(ask)).await;
+        ok(&f, "Rex", "POST", "/api/v1/requests", Some(ask)).await;
         assert_eq!(
             code(
                 &f,
                 "Ada",
                 "POST",
-                &format!("/api/connections/{connection}/access"),
+                &format!("/api/v1/connections/{connection}/access"),
                 json!({"account":"si:scout","tools":["group:nope"]})
             )
             .await,
@@ -1355,11 +1355,11 @@ mod tests {
             &f,
             "Root",
             "PUT",
-            "/api/admin/services/mail",
+            "/api/v1/admin/services/mail",
             Some(signs_in),
         )
         .await;
-        let path = "/api/services/mail/connect";
+        let path = "/api/v1/services/mail/connect";
         let own = json!({"client_id":"bos-app"});
         let c = ok(&f, "Bo", "POST", path, Some(own)).await;
         assert!(c["authorization_url"].is_string(), "{c}");
@@ -1398,7 +1398,7 @@ mod tests {
             &f,
             "Ada",
             "POST",
-            "/api/service-requests",
+            "/api/v1/service-requests",
             Some(json!({"name":"Acme Mail","note":"For work"})),
         )
         .await;
@@ -1410,7 +1410,7 @@ mod tests {
             &f,
             "Bo",
             "POST",
-            "/api/service-requests",
+            "/api/v1/service-requests",
             Some(json!({"name":"acme mail"})),
         )
         .await;
@@ -1419,7 +1419,7 @@ mod tests {
             &f,
             "Bo",
             "DELETE",
-            "/api/service-requests/acme-mail",
+            "/api/v1/service-requests/acme-mail",
             None,
         )
         .await;
@@ -1427,7 +1427,7 @@ mod tests {
             &f,
             "Bo",
             "POST",
-            "/api/service-requests",
+            "/api/v1/service-requests",
             Some(json!({"name":"Acme Mail"})),
         )
         .await
@@ -1440,20 +1440,20 @@ mod tests {
                 .any(|s| s["slug"] == "acme-mail")
         };
         assert!(listed(
-            &ok(&f, "Ada", "GET", "/api/services", None).await
+            &ok(&f, "Ada", "GET", "/api/v1/services", None).await
         ));
         assert!(!listed(
-            &ok(&f, "Rex", "GET", "/api/services", None).await
+            &ok(&f, "Rex", "GET", "/api/v1/services", None).await
         ));
 
         // Nobody else sees or changes anything here.
         for who in ["Ada", "Rex"] {
             assert_eq!(
-                f.as_(who, "GET", "/api/admin", None).await.0,
+                f.as_(who, "GET", "/api/v1/admin", None).await.0,
                 StatusCode::FORBIDDEN
             );
             assert_eq!(
-                code(&f, who, "PUT", "/api/admin/services/mail", mail(&f)).await,
+                code(&f, who, "PUT", "/api/v1/admin/services/mail", mail(&f)).await,
                 "admins_only"
             );
             assert_eq!(
@@ -1461,7 +1461,7 @@ mod tests {
                     &f,
                     who,
                     "PUT",
-                    "/api/admin/apps",
+                    "/api/v1/admin/apps",
                     json!({"issuer":"https://login.example","client_id":"x"})
                 )
                 .await,
@@ -1472,7 +1472,7 @@ mod tests {
                     &f,
                     who,
                     "POST",
-                    "/api/admin/services/acme-mail/answer",
+                    "/api/v1/admin/services/acme-mail/answer",
                     json!({"add":true})
                 )
                 .await,
@@ -1488,14 +1488,14 @@ mod tests {
                 .unwrap()
                 .clone()
         };
-        let seen = find(ok(&f, "Root", "GET", "/api/admin", None).await);
+        let seen = find(ok(&f, "Root", "GET", "/api/v1/admin", None).await);
         assert_eq!(
             (&seen["waiting"], &seen["suggested"]),
             (&json!(2), &json!(true))
         );
 
         // It needs an address and then keys before it can be added.
-        let answer = "/api/admin/services/acme-mail/answer";
+        let answer = "/api/v1/admin/services/acme-mail/answer";
         assert_eq!(
             code(&f, "Root", "POST", answer, json!({"add":true})).await,
             "address_missing"
@@ -1508,7 +1508,7 @@ mod tests {
             &f,
             "Root",
             "PUT",
-            "/api/admin/services/acme-mail",
+            "/api/v1/admin/services/acme-mail",
             Some(def),
         )
         .await;
@@ -1516,17 +1516,17 @@ mod tests {
             code(&f, "Root", "POST", answer, json!({"add":true})).await,
             "keys_missing"
         );
-        ok(&f, "Root", "PUT", "/api/admin/apps", Some(json!({"issuer":"https://login.example","client_id":"id-1","client_secret":"s3cret"}))).await;
+        ok(&f, "Root", "PUT", "/api/v1/admin/apps", Some(json!({"issuer":"https://login.example","client_id":"id-1","client_secret":"s3cret"}))).await;
         // Changing nothing but the id's neighbours keeps the secret; it is never shown.
         ok(
             &f,
             "Root",
             "PUT",
-            "/api/admin/apps",
+            "/api/v1/admin/apps",
             Some(json!({"issuer":"https://login.example","client_id":"id-1"})),
         )
         .await;
-        let all = ok(&f, "Root", "GET", "/api/admin", None).await;
+        let all = ok(&f, "Root", "GET", "/api/v1/admin", None).await;
         assert!(!all.to_string().contains("s3cret"));
         let app = all["apps"]
             .as_array()
@@ -1559,7 +1559,7 @@ mod tests {
         )
         .await;
         assert!(notices(&f) > 0);
-        let services = ok(&f, "Rex", "GET", "/api/services", None).await;
+        let services = ok(&f, "Rex", "GET", "/api/v1/services", None).await;
         let s = services
             .as_array()
             .unwrap()
@@ -1571,7 +1571,7 @@ mod tests {
             (&json!(true), &json!(false))
         );
         assert_eq!(
-            find(ok(&f, "Root", "GET", "/api/admin", None).await)["waiting"],
+            find(ok(&f, "Root", "GET", "/api/v1/admin", None).await)["waiting"],
             0
         );
         assert_eq!(
@@ -1579,7 +1579,7 @@ mod tests {
                 &f,
                 "Ada",
                 "POST",
-                "/api/service-requests",
+                "/api/v1/service-requests",
                 json!({"service":"acme-mail"})
             )
             .await,
@@ -1590,7 +1590,7 @@ mod tests {
             &f,
             "Root",
             "DELETE",
-            "/api/admin/apps?issuer=https://login.example",
+            "/api/v1/admin/apps?issuer=https://login.example",
             None,
         )
         .await;
@@ -1599,7 +1599,7 @@ mod tests {
                 &f,
                 "Ada",
                 "POST",
-                "/api/services/acme-mail/connect",
+                "/api/v1/services/acme-mail/connect",
                 json!({})
             )
             .await,
@@ -1610,7 +1610,7 @@ mod tests {
     #[tokio::test]
     async fn every_customer_connects_their_own_server() {
         let f = people().await;
-        let service = ok(&f, "Ada", "GET", "/api/services/salesforce", None).await;
+        let service = ok(&f, "Ada", "GET", "/api/v1/services/salesforce", None).await;
         assert_eq!(service["ready"], false);
         assert!(service["address"].as_str().unwrap().contains('*'));
         assert!(!service["steps"].as_array().unwrap().is_empty());
@@ -1620,7 +1620,7 @@ mod tests {
                 &f,
                 "Ada",
                 "POST",
-                "/api/service-requests",
+                "/api/v1/service-requests",
                 json!({"service":"salesforce"})
             )
             .await,
@@ -1639,7 +1639,7 @@ mod tests {
                     &f,
                     "Ada",
                     "POST",
-                    "/api/services/salesforce/connect",
+                    "/api/v1/services/salesforce/connect",
                     input
                 )
                 .await,
@@ -1651,7 +1651,7 @@ mod tests {
             f.as_(
                 "Ada",
                 "POST",
-                "/api/services/notion/connect",
+                "/api/v1/services/notion/connect",
                 Some(json!({"client_id":"id","url":own}))
             )
             .await

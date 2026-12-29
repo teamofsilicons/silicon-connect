@@ -5,7 +5,7 @@ It speaks the parts of the Silicon Accounts API that Silicon Connect uses, with 
 silicon-accounts/docs/reference/api): Ed25519-signed access tokens and their JWKS, the device flow and short-lived
 token exchange for Silicon Connect's public client, rotating refresh tokens (presenting a used one revokes the sign-in),
 revocation, introspection, account lookups (public identity only), Silicon Connect's user base (names and photos), the
-app webhook (configured with PUT /apps/silicon-connect/webhook, deliveries signed `v1=` HMAC-SHA256 over
+app webhook (configured with PUT /v1/apps/silicon-connect/webhook, deliveries signed `v1=` HMAC-SHA256 over
 "{timestamp}.{body}") and its test ping.
 
 Fixture-only endpoints under /fixture/ create Carbons and Silicons, mint short-lived tokens, approve or deny device
@@ -496,19 +496,19 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"keys": [{"kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig", "kid": fake.kid, "x": b64url(fake.public)}]}
         if method == "GET" and path == "/.well-known/openid-configuration":
             return 200, {"issuer": fake.origin, "authorization_endpoint": f"{fake.origin}/authorize",
-                         "token_endpoint": f"{fake.origin}/oauth/token", "jwks_uri": f"{fake.origin}/.well-known/jwks.json"}
-        if method == "POST" and path == "/device/authorize":
+                         "token_endpoint": f"{fake.origin}/v1/oauth/token", "jwks_uri": f"{fake.origin}/.well-known/jwks.json"}
+        if method == "POST" and path == "/v1/device/authorize":
             return 200, fake.device_authorize(body)
-        if method == "POST" and path == "/oauth/token":
+        if method == "POST" and path == "/v1/oauth/token":
             self.client(body)
             return 200, fake.token(body)
-        if method == "POST" and path == "/oauth/revoke":
+        if method == "POST" and path == "/v1/oauth/revoke":
             self.client(body)
             return 200, fake.revoke(body)
-        if method == "POST" and path == "/oauth/introspect":
+        if method == "POST" and path == "/v1/oauth/introspect":
             self.require_app()
             return 200, fake.introspect(body)
-        if parts[:1] == ["accounts"] and method == "GET":
+        if parts[:2] == ["v1", "accounts"] and method == "GET":
             self.require_app()
             with fake.lock:
                 fake.stats["lookups"] += 1
@@ -521,9 +521,9 @@ class Handler(BaseHTTPRequestHandler):
                 if account["status"] == "deleted":
                     raise ApiError(404, "account_deleted", "This account was deleted.")
                 return 200, fake.public_view(account)
-        if parts[:2] == ["apps", APP_ID]:
+        if parts[:3] == ["v1", "apps", APP_ID]:
             self.require_app()
-            return self.app_route(method, parts[2:], body)
+            return self.app_route(method, parts[3:], body)
         if parts[:1] == ["fixture"]:
             return self.fixture_route(method, parts[1:], body)
         raise ApiError(404, "route_not_found", f"The fake Silicon Accounts has no {method} {path}.")
@@ -575,7 +575,7 @@ class Handler(BaseHTTPRequestHandler):
             fake.decide_device(rest[1], rest[2], body.get("uuid"))
             return 200, {"decided": rest[2], "user_code": rest[1]}
         if rest == ["replay-last"] and method == "POST":
-            # Like POST /apps/{app}/webhook/replay: the same event (and event_id), signed again.
+            # Like POST /v1/apps/{app}/webhook/replay: the same event (and event_id), signed again.
             with fake.lock:
                 record = next((r for r in reversed(list(fake.deliveries.values())) if r["type"] == body["type"]), None)
                 url, secret = fake.webhook["url"], fake.webhook["secret"]

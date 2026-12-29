@@ -755,14 +755,14 @@ mod tests {
             .as_(
                 owner,
                 "POST",
-                "/api/hosts",
+                "/api/v1/hosts",
                 Some(json!({"name":"studio"})),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let host = body["data"]["host"]["id"].as_str().unwrap().to_owned();
         let token = body["data"]["host_token"].as_str().unwrap().to_owned();
-        let (status, body) = f.as_(owner, "POST", "/api/connections", Some(json!({"name":"figma","transport":"http","url":"http://127.0.0.1:3845/mcp","host_id":host,"auth_mode":auth_mode,"visibility":"circle"}))).await;
+        let (status, body) = f.as_(owner, "POST", "/api/v1/connections", Some(json!({"name":"figma","transport":"http","url":"http://127.0.0.1:3845/mcp","host_id":host,"auth_mode":auth_mode,"visibility":"circle"}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         (host, token, body["data"]["id"].as_str().unwrap().to_owned())
     }
@@ -774,29 +774,29 @@ mod tests {
         f.silicon("Scout", "si:scout", "Ada");
         f.carbon("Cy", "c:cy");
         let (host, _, _) = host_with_connection(&f, "Scout", "none").await;
-        let (_, body) = f.as_("Ada", "GET", "/api/hosts", None).await;
+        let (_, body) = f.as_("Ada", "GET", "/api/v1/hosts", None).await;
         assert_eq!(body["data"][0]["id"], host.as_str());
         assert_eq!(body["data"][0]["owner"]["id"], "si:scout");
         assert_eq!(
-            f.as_("Cy", "GET", "/api/hosts", None).await.1["data"],
+            f.as_("Cy", "GET", "/api/v1/hosts", None).await.1["data"],
             json!([])
         );
         assert_eq!(
-            f.as_("Cy", "GET", &format!("/api/hosts/{host}"), None)
+            f.as_("Cy", "GET", &format!("/api/v1/hosts/{host}"), None)
                 .await
                 .0,
             StatusCode::NOT_FOUND
         );
-        let (status, body) = f.as_("Ada", "POST", "/api/connections", Some(json!({"name":"mine","transport":"http","url":"http://127.0.0.1:3845/mcp","host_id":host,"auth_mode":"none"}))).await;
+        let (status, body) = f.as_("Ada", "POST", "/api/v1/connections", Some(json!({"name":"mine","transport":"http","url":"http://127.0.0.1:3845/mcp","host_id":host,"auth_mode":"none"}))).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         assert_eq!(
-            f.as_("Ada", "DELETE", &format!("/api/hosts/{host}"), None)
+            f.as_("Ada", "DELETE", &format!("/api/v1/hosts/{host}"), None)
                 .await
                 .0,
             StatusCode::OK
         );
         assert_eq!(
-            f.as_("Scout", "GET", &format!("/api/hosts/{host}"), None)
+            f.as_("Scout", "GET", &format!("/api/v1/hosts/{host}"), None)
                 .await
                 .0,
             StatusCode::NOT_FOUND
@@ -842,7 +842,7 @@ mod tests {
                 use tower::ServiceExt;
                 crate::router(app)
                     .oneshot(
-                        axum::http::Request::post(format!("/api/connections/{connection}/mcp"))
+                        axum::http::Request::post(format!("/api/v1/connections/{connection}/mcp"))
                             .header("authorization", format!("Bearer {caller_token}"))
                             .header("content-type", "application/json")
                             .body(axum::body::Body::from(
@@ -864,7 +864,7 @@ mod tests {
         let (status, _) = f
             .call(
                 "POST",
-                &format!("/api/hosts/{host}/jobs/{}/result", job.id),
+                &format!("/api/v1/hosts/{host}/jobs/{}/result", job.id),
                 Some(token),
                 Some(json!({"result":{"tools":[{"name":"echo"}]},"error":null})),
             )

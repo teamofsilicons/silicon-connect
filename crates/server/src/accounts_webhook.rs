@@ -394,7 +394,7 @@ mod tests {
         );
         assert_eq!(f.webhook(&renamed).await.0, StatusCode::OK);
         // A token minted before the change still carries the old id; the newer event wins.
-        let (_, me) = f.as_("Ada", "GET", "/api/me", None).await;
+        let (_, me) = f.as_("Ada", "GET", "/api/v1/me", None).await;
         assert_eq!(me["data"]["id"], "c:ada2");
         let older = event(
             "evt_0",
@@ -443,19 +443,19 @@ mod tests {
             .as_(
                 "Scout",
                 "POST",
-                "/api/connections",
+                "/api/v1/connections",
                 Some(connection("scout-tools", "none", "")),
             )
             .await;
         let id = body["data"]["id"].as_str().unwrap().to_owned();
         assert_eq!(
-            f.as_("Ada", "GET", &format!("/api/connections/{id}"), None)
+            f.as_("Ada", "GET", &format!("/api/v1/connections/{id}"), None)
                 .await
                 .0,
             StatusCode::OK
         );
         assert_eq!(
-            f.as_("Bob", "GET", &format!("/api/connections/{id}"), None)
+            f.as_("Bob", "GET", &format!("/api/v1/connections/{id}"), None)
                 .await
                 .0,
             StatusCode::NOT_FOUND
@@ -480,13 +480,13 @@ mod tests {
         );
         assert_eq!(f.webhook(&late).await.0, StatusCode::OK);
         assert_eq!(
-            f.as_("Ada", "GET", &format!("/api/connections/{id}"), None)
+            f.as_("Ada", "GET", &format!("/api/v1/connections/{id}"), None)
                 .await
                 .0,
             StatusCode::NOT_FOUND
         );
         let (status, body) = f
-            .as_("Bob", "GET", &format!("/api/connections/{id}"), None)
+            .as_("Bob", "GET", &format!("/api/v1/connections/{id}"), None)
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["data"]["access"], "custodian");
@@ -498,7 +498,7 @@ mod tests {
         f.carbon("Ada", "c:ada");
         let old = f.token_with("Ada", |c| c["iat"] = json!(now() - 300));
         assert_eq!(
-            f.call("GET", "/api/me", Some(&old), None).await.0,
+            f.call("GET", "/api/v1/me", Some(&old), None).await.0,
             StatusCode::OK
         );
         let pending = crate::execution::CallRecord {
@@ -524,12 +524,12 @@ mod tests {
         };
         f.webhook(&signed_out("evt_a", "app_revoked")).await;
         assert_eq!(
-            f.call("GET", "/api/me", Some(&old), None).await.0,
+            f.call("GET", "/api/v1/me", Some(&old), None).await.0,
             StatusCode::OK,
             "one machine's logout"
         );
         f.webhook(&signed_out("evt_b", "session_revoked")).await;
-        let (status, body) = f.call("GET", "/api/me", Some(&old), None).await;
+        let (status, body) = f.call("GET", "/api/v1/me", Some(&old), None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["error"]["code"], "signed_out");
         let call = f
@@ -541,7 +541,7 @@ mod tests {
         assert_eq!(call.invocation.status, "cancelled");
         assert_eq!(call.invocation.error.unwrap().code, "access_changed");
         assert_eq!(
-            f.as_("Ada", "GET", "/api/me", None).await.0,
+            f.as_("Ada", "GET", "/api/v1/me", None).await.0,
             StatusCode::OK,
             "a new sign-in works"
         );
@@ -556,17 +556,17 @@ mod tests {
             .as_(
                 "Ada",
                 "POST",
-                "/api/connections",
+                "/api/v1/connections",
                 Some(connection("ada-tools", "none", "")),
             )
             .await;
         let ada_connection = body["data"]["id"].as_str().unwrap().to_owned();
-        f.as_("Ada", "POST", "/api/hosts", Some(json!({"name":"mac"})))
+        f.as_("Ada", "POST", "/api/v1/hosts", Some(json!({"name":"mac"})))
             .await;
         f.as_(
             "Ada",
             "POST",
-            "/api/directory",
+            "/api/v1/directory",
             Some(json!({"name":"Ada setup"})),
         )
         .await;
@@ -574,7 +574,7 @@ mod tests {
             .as_(
                 "Bob",
                 "POST",
-                "/api/connections",
+                "/api/v1/connections",
                 Some(connection("bob-tools", "none", "")),
             )
             .await;
@@ -582,21 +582,21 @@ mod tests {
         f.as_(
             "Bob",
             "POST",
-            &format!("/api/connections/{bob_connection}/access"),
+            &format!("/api/v1/connections/{bob_connection}/access"),
             Some(json!({"account":"c:ada"})),
         )
         .await;
         f.as_(
             "Bob",
             "POST",
-            &format!("/api/connections/{ada_connection}/access"),
+            &format!("/api/v1/connections/{ada_connection}/access"),
             Some(json!({"account":"c:bob"})),
         )
         .await;
         f.as_(
             "Ada",
             "POST",
-            &format!("/api/connections/{ada_connection}/access"),
+            &format!("/api/v1/connections/{ada_connection}/access"),
             Some(json!({"account":"c:bob"})),
         )
         .await;
@@ -609,7 +609,7 @@ mod tests {
         );
         f.webhook(&removed).await;
         assert_eq!(
-            f.call("GET", "/api/connections", Some(&old), None)
+            f.call("GET", "/api/v1/connections", Some(&old), None)
                 .await
                 .0,
             StatusCode::UNAUTHORIZED
@@ -630,7 +630,7 @@ mod tests {
             f.as_(
                 "Bob",
                 "GET",
-                &format!("/api/connections/{ada_connection}"),
+                &format!("/api/v1/connections/{ada_connection}"),
                 None
             )
             .await
@@ -662,7 +662,7 @@ mod tests {
             .as_(
                 "Bob",
                 "GET",
-                &format!("/api/connections/{bob_connection}/access"),
+                &format!("/api/v1/connections/{bob_connection}/access"),
                 None,
             )
             .await;
@@ -671,7 +671,7 @@ mod tests {
         let row = f.app.store.account("Ada").unwrap().unwrap();
         assert_eq!((row.status.as_str(), row.id.as_str()), ("deleted", ""));
         assert_eq!(
-            f.as_("Ada", "GET", "/api/me", None).await.0,
+            f.as_("Ada", "GET", "/api/v1/me", None).await.0,
             StatusCode::UNAUTHORIZED
         );
     }

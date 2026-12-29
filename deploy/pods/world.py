@@ -23,7 +23,7 @@ WEBHOOK_SECRET = "whsec_made_up_for_two_copies"
 
 class Accounts(accounts_fake.Handler):
     def route(self, method, path, parts, body):
-        if method == "POST" and parts[:2] == ["proofs"]:
+        if method == "POST" and parts[:2] == ["v1", "proofs"]:
             self.require_app()
             return 200, {"proof_id": "made-up", "proof_token": "sap_made_up"}
         return super().route(method, path, parts, body)
@@ -33,10 +33,10 @@ class Ting(accounts_fake.Handler):
     arrived = collections.Counter()
 
     def route(self, method, path, parts, body):
-        if parts[:2] == ["integrations"]:  # Organizations: nobody is in one
+        if parts[:2] == ["v1", "integrations"]:  # Organizations: nobody is in one
             claims = self.fake.introspect({"token": self.headers.get("Authorization", "").removeprefix("Bearer ")})
             return 200, {"account_uuid": claims.get("sub"), "organizations": [], "groups": [], "share_targets": []}
-        if path == "/tings":
+        if path == "/v1/tings":
             time.sleep(0.2)  # enough for a second copy to send the same one
             self.arrived[body["key"]] += 1
         return 200, {"id": "made-up", "items": [], "total": 0, "arrived": self.arrived} if method == "GET" else {"id": "made-up", "items": []}
