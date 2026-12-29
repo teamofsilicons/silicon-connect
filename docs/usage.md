@@ -112,6 +112,9 @@ silicon-connect tool call docs search_cloudflare_documentation --input '{"query"
 silicon-connect tool call docs search_cloudflare_documentation --input @query.json --json
 ```
 
+`tool ls` prints one line for each tool you can use. `--search TEXT` looks for one, `--all` also shows those you cannot
+use and why, and `tool show` gives one tool's schemas. `tool ls --json` prints everything the provider sends.
+
 `--input` takes JSON, `@file` or `-` for standard input. A tool's own failure keeps its result and exits 1. `resource`,
 `prompt` and `completion` work the same way when the MCP offers them.
 

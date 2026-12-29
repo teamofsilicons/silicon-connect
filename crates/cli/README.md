@@ -47,6 +47,9 @@ silicon-connect tool show docs search_cloudflare_documentation
 silicon-connect tool call docs search_cloudflare_documentation --input '{"query":"Workers queues"}' --json
 ```
 
+`tool ls` prints one line for each tool you can use, `--search TEXT` looks for one, and `tool show` gives one tool's
+schemas.
+
 `--input` takes JSON, `@file.json` or `-` for stdin. Results keep text, structured content, media and links. A tool's own
 failure keeps its `isError` result and exits 1. `tool call --idempotency-key <key> --timeout-ms <ms>` controls one call; a
 lost answer is never repeated automatically.
