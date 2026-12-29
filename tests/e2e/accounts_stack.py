@@ -584,9 +584,9 @@ class Run:
         removed = self.mc("c1", "host", "rm", host["host"]["id"])
         self.check("host rm deletes the host and stops its daemon", removed.get("deleted") is True, removed)
 
-        # A bug report with no mail service configured is not a silent success.
+        # A bug report that no admin gets is not a silent success.
         report = self.mc("c1", "report", f"End-to-end report {self.n}: nothing is wrong; this checks the report path.", ok=False)
-        self.check("A report without a configured mail service is recorded and says delivery_failed",
+        self.check("A report without an admin to get it is recorded and says delivery_failed",
                    report.get("status") == "delivery_failed" and bool(report.get("id")), report)
 
     # -- scenario 5: webhooks ------------------------------------------------------------------------------------

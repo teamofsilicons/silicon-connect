@@ -41,7 +41,7 @@ this page explains the code.
 | `oauth.rs` | Signing in to a provider such as Google, and keeping its tokens fresh |
 | `execution.rs`, `hosts.rs`, `assets.rs` | Calls, computers with a daemon, files in results |
 | `confirmations.rs` | Questions a provider asks before it runs a tool, and the answers |
-| `ting.rs`, `operations.rs` | Notices through Silicon Ting, bug reports by mail |
+| `ting.rs`, `operations.rs` | Notices through Silicon Ting, bug reports |
 | `store.rs`, `database.rs`, `postgres_store.rs`, `identity_store.rs`, `public_ids.rs` | Encrypted records on SQLite or PostgreSQL, and short IDs |
 
 [`catalog`](catalog/README.md) has the services and the community list that are built into the program.

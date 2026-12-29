@@ -420,6 +420,7 @@ Silicon Connect sends its notices through [Silicon Ting](https://ting.teamofsili
 | `silicon-connect.confirmationAnswered` | The caller | That call ended: done, declined, or not answered in time |
 | `silicon-connect.serviceAnswered` | Everybody who waited | A service they asked for was added, or will not be |
 | `silicon-connect.releaseRequested` | The admins | An entry waits for review |
+| `silicon-connect.bugReported` | The admins | Somebody reported a problem |
 | `silicon-connect.releaseReviewed` | The creator | Its release was reviewed |
 
 Each carries `{resource_id, name, url, account?, tools?, message?, status?}`; `url` opens the right page on the website.
@@ -453,8 +454,8 @@ host's owner can add connections to it.
 
 ## Reports
 
-POST `/reports` `{message, pr?}` → `{id, status, delivery_detail, repository_url}` sends a bug report to the team, with
-the reporter's id. Text that looks like a credential is refused.
+POST `/reports` `{message, pr?}` → `{id, status, delivery_detail, repository_url}` sends a bug report to the admins as a
+Ting, with the reporter's id. `status` is `delivery_failed` when the deployment names no admins. Text that looks like a credential is refused.
 
 ## Silicon Accounts webhook
 

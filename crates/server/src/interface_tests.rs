@@ -1193,5 +1193,5 @@ async fn tings_arrive_although_ting_keeps_an_older_description() {
     assert!(arrived.is_ok(), "no Ting arrived");
     assert_eq!(f.stub.tings.lock().unwrap()[0]["for"], "Bob");
     let types = types.lock().unwrap();
-    assert_eq!((types.len(), &types[kind]), (9, &old));
+    assert_eq!((types.len(), &types[kind]), (10, &old));
 }

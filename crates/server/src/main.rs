@@ -423,7 +423,6 @@ async fn serve(config: Config) -> anyhow::Result<()> {
 
     let upkeep = tokio::spawn(calls::upkeep(app.clone()));
     for worker in [
-        tokio::spawn(operations::report_worker(app.clone())),
         tokio::spawn(accounts::account_worker(app.clone())),
         tokio::spawn(ting::worker(app.clone())),
         tokio::spawn(execution::expiry_worker(app.clone())),

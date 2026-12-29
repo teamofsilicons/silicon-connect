@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use silicon_accounts_client::types::IssueAppVerification;
 
 const TING: &str = "ting";
-const TYPES: [(&str, &str); 9] = [
+const TYPES: [(&str, &str); 10] = [
     (
         "connectionShared",
         "A Carbon or Silicon shared a Silicon Connect connection with you.",
@@ -48,6 +48,10 @@ const TYPES: [(&str, &str); 9] = [
     (
         "confirmationAnswered",
         "A call of yours that waited for a confirmation ended.",
+    ),
+    (
+        "bugReported",
+        "Somebody reported a problem with Silicon Connect.",
     ),
 ];
 fn unavailable() -> Error {

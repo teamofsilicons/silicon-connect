@@ -21,22 +21,14 @@ people's computers. `.github/workflows/backend.yml` does it.
   `main` releases nothing.
 - [pod.yaml](pod.yaml) says what the infrastructure must provide, and [pods/README.md](pods/README.md) how the pods behave
   and how to try them on your own computer.
-- `dns.py` changes one record of Silicon Connect and keeps the rest of the zone. Without `--apply` it only shows the plan.
 
 ## Settings and data
 
 [pod.yaml](pod.yaml) lists the backend's settings and secrets by name. The settings' values are in silicon-infrastructure,
 the website's in Vercel, and secrets only in the secret stores of both, never here. All data is in PostgreSQL.
 
-## The old server
-
-Until 26 December 2026 the backend ran on a server of its own, with SQLite. That server is gone. `server/` still has its
-files, because `pods/from-live.sh` uses them to test the move of old data. Nothing there goes live any more.
-
 ## Things that surprise people
 
 - `migrate` changes the database before a new version starts. Before going back to an older one, check that it can work
   with the changed tables.
-- `dns.py` needs a `silicon-write` checkout next to this one, and the DNS company replaces the whole zone on every write:
-  never run two such changes at once.
 - The new backend must work with the website of the release before, because it is live first.

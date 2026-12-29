@@ -64,9 +64,6 @@ jobs:
           persist-credentials: false
       - id: build
         run: .github/shown.sh docker build --build-arg CONNECT_BUILD_REVISION -t "$IMAGE" . && docker image ls "$IMAGE"
-      # Only until the live data has moved.
-      - name: Move the data of the program that runs live
-        run: .github/shown.sh bash deploy/pods/from-live.sh "$IMAGE"
       - name: Every backend test, with the finished image
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: .github/shown.sh bash deploy/pods/test.sh "$IMAGE"
