@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 name=connect-pods-api-$$
 python=${PYTHON_IMAGE:-python:3-alpine}
-postgres=$(sed -n 's/^ *image: *\(postgres:.*\)/\1/p' .github/workflows/server.yml | head -1)
+postgres=$(sed -n 's/^ *image: *\(postgres:.*\)/\1/p' .github/workflows/pod.yml | head -1)
 work=$(mktemp -d)
 remove() {
   docker ps -aq --filter "label=$name" | xargs docker rm -fv >/dev/null 2>&1 || true

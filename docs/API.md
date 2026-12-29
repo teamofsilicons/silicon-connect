@@ -1,14 +1,18 @@
 # Silicon Connect API
 
-API version **0.3.0** (`GET /health` and `GET /api/v1/discovery` report it as `version`). Paths below start with
-`/api/v1` unless they say otherwise. A machine-readable copy is [openapi.yaml](openapi.yaml).
+API version **0.4.0** (`GET /v1/discovery` reports it as `version`). Paths below start with
+`/v1` unless they say otherwise. A machine-readable copy is [openapi.yaml](openapi.yaml).
 The addresses here belong to 0.3.0 and later. The address that versions up to 0.2.0 of the command and the Rust client
 use no longer answers, so update them.
 
 - Success is `{ "data": value }`. Errors use an HTTP failure status and
-  `{ "error": {"code", "message", "recovery": string|null, "outcome_unknown": boolean} }`. Raw downloads are the exception.
+  `{ "error": {"code", "message", "hint": string|null, "outcome_unknown": boolean} }`. Raw downloads are the exception.
 - Timestamps are Unix seconds. Lists are arrays in `data`. JSON writes need `Content-Type: application/json`; a request
   body may be up to 20 MiB.
+- `hint` says what to do next. A stored call's own `error` names it `recovery`.
+- `GET /v1/connections` answers all of them, or with `?limit=50` a page, newest first. `next_cursor` beside `data` is the
+  `cursor` of the next page, and missing on the last.
+- `/api/v1` is the older name of `/v1`, for programs up to 0.3.0. There `hint` is `recovery`.
 - A connection or host is named by its ID or its name. Reads never contain provider credentials.
 - Connection, host, call, report and directory IDs are short: letters and digits, starting at three characters, never
   used twice. Treat every ID as opaque. An ID is not a secret and grants nothing.
@@ -16,13 +20,13 @@ use no longer answers, so update them.
 ## Start an interface
 
 Ask for the app `silicon-connect` when somebody signs in with Silicon Accounts, and take
-`apps["silicon-connect"].access_token` from the result. Your server calls `https://backend.connect.teamofsilicons.com/api/v1`.
+`apps["silicon-connect"].access_token` from the result. Your server calls `https://backend.connect.teamofsilicons.com/v1`.
 A page in a browser on another origin calls the same address with the same bearer and `credentials: "omit"`; the API
 takes no cookies. Use one-time download links for large files. Keep refresh tokens and your app's secret on your server.
 
 ```js
 const token = signIn.apps["silicon-connect"].access_token;
-const base = "https://backend.connect.teamofsilicons.com/api/v1";
+const base = "https://backend.connect.teamofsilicons.com/v1";
 async function connect(path, method = "GET", input) {
   const headers = { Authorization: "Bearer " + token };
   if (input !== undefined) headers["Content-Type"] = "application/json";
@@ -305,14 +309,18 @@ manager); or `per-user` (each caller connects their own; it never falls back to 
 
 | Method and path | Behaviour |
 |---|---|
-| GET `/connections/{connection}/account?account=` | `{connected, account, label, kind, sign_in_again}`, never secrets. `account=` names a Silicon the caller looks after. |
+| GET `/connections/{connection}/account?account=` | `{connected, account, connected_by, label, kind, sign_in_again}`, never secrets. `account=` names a Silicon the caller looks after. |
 | POST `/connections/{connection}/account` | `{kind:"bearer"|"header", secret, label?, header_name?}`. A custom header must start with `X-`. |
 | DELETE `/connections/{connection}/account?account=` | `{disconnected:true}`. Also erases the results of the calls that ran through that account. A custodian can disconnect its Silicon's account, but never connect one for it. |
 | POST `/connections/{connection}/account/authorize` | `{client_id?, client_secret?, default_app?}` → `{authorization_url, state}`. Starts the provider's OAuth sign-in. |
 
 `connected` says that an account is saved. `sign_in_again` says that its sign-in stopped working: the provider did not
-renew it, or it ended and cannot be renewed. Calls then fail with `provider_reconnect_required` until whoever signs in for
+renew it, it ended and cannot be renewed, or whoever made it left Silicon Connect. Calls then fail with `provider_reconnect_required` until whoever signs in for
 this connection does it again with `/account/authorize`. The connection keeps its ID and everybody's access.
+
+A provider sign-in belongs to the person who made it, `connected_by`, also when a whole team works with it. They can
+disconnect it at any time, even when they may no longer use the connection, and it is deleted together with their
+account. Sign-ins of organizations and teams from before 29 December 2026 have to be made once more.
 
 Open `authorization_url` within ten minutes. It first shows a page that names the account, then goes to the provider.
 Silicon Connect identifies itself to the provider with the first of these that is available:
@@ -341,7 +349,7 @@ The answer is `{call_id, result}`. Methods: `tools/list`, `tools/call`, `resourc
 
 - `tools/list` adds two flags to each tool: `approved` (the caller's access covers it) and `enabled` (it can be called
   now).
-- 403 `permission_required` means the caller's access does not cover the tool; `recovery` gives the command that asks for
+- 403 `permission_required` means the caller's access does not cover the tool; `hint` gives the command that asks for
   it. 403 `tool_disabled` means it is switched off. 401 `provider_authentication_required` means the provider account is
   missing. 503 `host_offline` means the machine of a local MCP is not connected.
 - Tool input and declared output are checked against the tool's schema. A tool's own failure keeps `isError`.
@@ -416,6 +424,7 @@ Silicon Connect sends its notices through [Silicon Ting](https://ting.teamofsili
 | `silicon-connect.confirmationAnswered` | The caller | That call ended: done, declined, or not answered in time |
 | `silicon-connect.serviceAnswered` | Everybody who waited | A service they asked for was added, or will not be |
 | `silicon-connect.releaseRequested` | The admins | An entry waits for review |
+| `silicon-connect.bugReported` | The admins | Somebody reported a problem |
 | `silicon-connect.releaseReviewed` | The creator | Its release was reviewed |
 
 Each carries `{resource_id, name, url, account?, tools?, message?, status?}`; `url` opens the right page on the website.
@@ -449,12 +458,12 @@ host's owner can add connections to it.
 
 ## Reports
 
-POST `/reports` `{message, pr?}` → `{id, status, delivery_detail, repository_url}` sends a bug report to the team, with
-the reporter's id. Text that looks like a credential is refused.
+POST `/reports` `{message, pr?}` → `{id, status, delivery_detail, repository_url}` sends a bug report to the admins as a
+Ting, with the reporter's id. `status` is `delivery_failed` when the deployment names no admins. Text that looks like a credential is refused.
 
 ## Silicon Accounts webhook
 
-POST `/webhooks/accounts` (not under `/api/v1`) receives Silicon Accounts events for the `silicon-connect` app. The
+POST `/webhooks/accounts` (not under `/v1`) receives Silicon Accounts events for the `silicon-connect` app. The
 signature (`X-Accounts-Timestamp`, `X-Accounts-Signature: v1=…`, HMAC-SHA256 of `"{timestamp}.{raw body}"` with
 `CONNECT_ACCOUNTS_WEBHOOK_SECRET`) covers the exact body and may be five minutes old. Errors: 401
 `invalid_webhook_signature`, 400 `invalid_webhook_body` or `wrong_app`, 503 `webhook_not_configured`. Each `event_id` is

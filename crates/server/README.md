@@ -9,7 +9,7 @@ this page explains the code.
 
 ## How a call runs
 
-`POST /api/v1/connections/{connection}/mcp` is the main request. From start to end:
+`POST /v1/connections/{connection}/mcp` is the main request. From start to end:
 
 1. `main.rs` has every route. `auth.rs` takes the bearer, checks its signature, app, issuer and expiry
    (`accounts.rs`), and asks Silicon Accounts whether the sign-in is still live. Every request does this.
@@ -41,7 +41,7 @@ this page explains the code.
 | `oauth.rs` | Signing in to a provider such as Google, and keeping its tokens fresh |
 | `execution.rs`, `hosts.rs`, `assets.rs` | Calls, computers with a daemon, files in results |
 | `confirmations.rs` | Questions a provider asks before it runs a tool, and the answers |
-| `ting.rs`, `operations.rs` | Notices through Silicon Ting, bug reports by mail |
+| `ting.rs`, `operations.rs` | Notices through Silicon Ting, bug reports |
 | `store.rs`, `database.rs`, `postgres_store.rs`, `identity_store.rs`, `public_ids.rs` | Encrypted records on SQLite or PostgreSQL, and short IDs |
 
 [`catalog`](catalog/README.md) has the services and the community list that are built into the program.
@@ -49,7 +49,7 @@ this page explains the code.
 ## API
 
 [OpenAPI](../../docs/openapi.yaml) and [the guide](../../docs/API.md). The service also serves them, at `/openapi.yaml`
-and `/interface-api`. Outside `/api/v1` there are only `/health`, `/healthz`, `/readyz`, `/webhooks/accounts` and the three
+and `/interface-api`. Outside `/v1` there are only `/health`, `/healthz`, `/readyz`, `/webhooks/accounts` and the three
 `/oauth/` addresses that providers use.
 
 ## Run and test

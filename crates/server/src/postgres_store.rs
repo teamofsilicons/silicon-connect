@@ -11,6 +11,7 @@ pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS metadata(name TEXT PRIMARY 
          CREATE TABLE IF NOT EXISTS records(rowid BIGSERIAL UNIQUE NOT NULL,kind TEXT NOT NULL,id TEXT NOT NULL,environment TEXT NOT NULL,org_id TEXT NOT NULL,owner_id TEXT NOT NULL,name TEXT,revision BIGINT NOT NULL DEFAULT 1,value TEXT NOT NULL,PRIMARY KEY(kind,id),UNIQUE(kind,environment,org_id,name));
          CREATE INDEX IF NOT EXISTS tenant_records ON records(kind,environment,org_id,owner_id);
          CREATE INDEX IF NOT EXISTS owner_records ON records(owner_id,kind);
+         CREATE INDEX IF NOT EXISTS named_records ON records(kind,name);
          CREATE TABLE IF NOT EXISTS public_id_allocator(singleton BIGINT PRIMARY KEY CHECK(singleton=1),cursor TEXT NOT NULL,seed BYTEA NOT NULL CHECK(octet_length(seed)=32));
          CREATE TABLE IF NOT EXISTS public_ids(id TEXT PRIMARY KEY NOT NULL);
          CREATE TABLE IF NOT EXISTS public_id_replays(kind TEXT NOT NULL,replay_key TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(kind,replay_key),FOREIGN KEY(kind,id) REFERENCES records(kind,id) ON DELETE CASCADE);
@@ -29,7 +30,7 @@ pub const RUNNING: &str = "CREATE TABLE IF NOT EXISTS pending_calls(id TEXT PRIM
          CREATE TABLE IF NOT EXISTS limits(name TEXT NOT NULL,minute BIGINT NOT NULL,used BIGINT NOT NULL,PRIMARY KEY(name,minute));";
 /// Raise it with every change of the tables. `serve` starts with this one or a later one,
 /// so that the version before an update can still start next to it.
-const REVISION: i64 = 1;
+const REVISION: i64 = 2;
 /// The name in `metadata` of when a server first worked on this database. From then on
 /// it holds newer data than the SQLite file, so `move-data` leaves it alone.
 pub const SERVED: &str = "served_at";

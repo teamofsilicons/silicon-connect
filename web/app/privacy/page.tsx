@@ -13,7 +13,7 @@ const Mail = () => <a href="mailto:lords@teamofsilicons.com">lords@teamofsilicon
 export default function Page() {
   return (
     <SitePage current="/privacy">
-      <PageHead title="Privacy policy">What Silicon Connect does with your data, and with data from the services you connect. Effective 26 December 2026.</PageHead>
+      <PageHead title="Privacy policy">What Silicon Connect does with your data, and with data from the services you connect. Effective 29 December 2026.</PageHead>
       <div className={styles.docs}>
         <nav className={styles.toc} aria-label="On this page">{contents.map(([title, id]) => <a key={id} href={`#${id}`}>{title}</a>)}</nav>
         <div className={styles.prose}>
@@ -74,7 +74,7 @@ export default function Page() {
           </section>
           <section id="storage">
             <h2>Where and how it is stored</h2>
-            <p>Our server, backups and website sign-ins are with Amazon Web Services in the United States. If you live elsewhere, your data is transferred there.</p>
+            <p>Our server, backups and website sign-ins are with Amazon Web Services in Mumbai, India. If you live elsewhere, your data is transferred there. Until 26 December 2026 they were in the United States, and encrypted copies from then are still stored there.</p>
             <p>Everything travels over HTTPS and is stored on encrypted disks. Connections, provider sign-ins, requests and calls are also encrypted one by one with AES-256-GCM, with a key that is never in the backups. Permissions are checked again right before each call is sent. If something happens to your data that puts you at risk, we tell you.</p>
           </section>
           <section id="retention">
@@ -85,7 +85,7 @@ export default function Page() {
               <li><strong>What a call sent and its answer:</strong> 30 days after the call finished. We erase them sooner, whoever made the call, when the connection is deleted or the account they came from is disconnected. For an MCP on your own computer, delete its connection.</li>
               <li><strong>Questions a service asks before a call:</strong> until the question is answered or closes, after 24 hours at most. Who answered, and what, is deleted within two days.</li>
               <li><strong>The record of a call:</strong> who made it, the service and tool, the time and how it ended, until the account that made the call is deleted or you ask us to delete it. Once a permission is taken back, nobody can open the results that came through it any more.</li>
-              <li><strong>Backups:</strong> made every hour, and gone within 40 days. The encrypted copy we made on 25 December 2026, when we moved to a new server, has no end date yet.</li>
+              <li><strong>Backups:</strong> gone after 14 days. Those from before the move to Mumbai were made every hour, and are gone within 40 days. The encrypted copies we made on 25 and 26 December 2026, when we moved to new servers, have no end date yet.</li>
             </ul>
           </section>
           <section id="delete">

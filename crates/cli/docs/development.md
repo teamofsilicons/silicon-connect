@@ -5,7 +5,7 @@ Last updated: 2026-12-26
 ## How the pieces fit
 
 - `silicon-connect-core`: the wire types shared by the service and its clients.
-- `silicon-connect-api`: the stateless HTTP client for `/api/v1`. Every request carries an explicit Silicon Accounts access
+- `silicon-connect-api`: the stateless HTTP client for `/v1`. Every request carries an explicit Silicon Accounts access
   token for the `silicon-connect` app. Nothing is retried, refreshed or read from disk.
 - `silicon-connect-client`: the package Rust applications use. It re-exports `silicon-connect-api` and adds, behind
   features, sign-in with Silicon Accounts (`accounts`, default), one stored sign-in that refreshes itself (`session`) and
@@ -48,7 +48,7 @@ The CLI is a public client at Silicon Accounts: it holds no secret.
   token with time left is still used.
 - Sign-out: `POST /v1/oauth/revoke` with `token`, `token_type_hint=refresh_token` and `client_id`. Signing in again in
   the same home revokes the sign-in it replaces.
-- Before it spends a code or token, `silicon-connect login` reads the backend's `GET /api/v1/discovery` and stops when the
+- Before it spends a code or token, `silicon-connect login` reads the backend's `GET /v1/discovery` and stops when the
   backend trusts another Silicon Accounts or app id (`accounts_mismatch`, `app_id_mismatch`). It compares the issuer the
   backend trusts with the one that Silicon Accounts names in `/.well-known/openid-configuration`.
 

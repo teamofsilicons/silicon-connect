@@ -12,7 +12,7 @@ use crate::{
     error::{Error, Result},
     organizations::{is_group, org_of},
     state::{App, hash, now},
-    store::ENV,
+    store::{Ahead, ENV},
 };
 use axum::{
     Json,
@@ -21,7 +21,10 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use silicon_connect_core::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 /// Stored connection. `other` keeps unknown fields verbatim; never shown.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -111,6 +114,10 @@ pub struct ProviderGrant {
     /// Whose provider account this is (the owner for shared, the caller for per-user).
     #[serde(default)]
     pub owner_uuid: String,
+    /// The account that signed it in, and that it belongs to. Versions before 0.4.0 did
+    /// not record it.
+    #[serde(default)]
+    pub connected_by: Option<String>,
     pub label: String,
     pub kind: String,
     pub secret: String,
@@ -118,6 +125,20 @@ pub struct ProviderGrant {
     pub oauth: Option<Value>,
     #[serde(flatten)]
     pub other: Map<String, Value>,
+}
+
+impl ProviderGrant {
+    fn made_by(&self, uuid: &str) -> bool {
+        self.connected_by.as_deref() == Some(uuid)
+    }
+    /// Whether the account that made it has left: then nobody uses it any more.
+    pub fn maker_left(&self, app: &App) -> Result<bool> {
+        let maker = match &self.connected_by {
+            Some(uuid) => app.store.account(uuid)?,
+            None => None,
+        };
+        Ok(maker.is_some_and(|maker| !maker.active()))
+    }
 }
 
 pub fn grant_key(connection: &str, account: &str) -> String {
@@ -222,8 +243,8 @@ pub async fn access(app: &App, c: &ConnectionRecord, who: &AccountRow) -> Result
     }
     granted(app, c, who)
 }
-/// The grants that cover `who`: its own and, inside an organization, its groups'.
-fn grants_for(app: &App, c: &ConnectionRecord, who: &AccountRow) -> Result<Vec<GrantRecord>> {
+/// Whom a grant that covers `who` can name: `who` and, inside an organization, its groups.
+fn subjects<'a>(c: &ConnectionRecord, who: &'a AccountRow) -> Vec<&'a str> {
     let mut subjects = vec![who.uuid.as_str()];
     if is_group(&c.owner_uuid)
         && let Some(ctx) = &who.organization
@@ -236,8 +257,12 @@ fn grants_for(app: &App, c: &ConnectionRecord, who: &AccountRow) -> Result<Vec<G
                 .filter(|group| org_of(group) == org),
         );
     }
+    subjects
+}
+/// The grants that cover `who`.
+fn grants_for(app: &App, c: &ConnectionRecord, who: &AccountRow) -> Result<Vec<GrantRecord>> {
     let mut out = Vec::new();
-    for subject in subjects {
+    for subject in subjects(c, who) {
         out.extend(
             app.store
                 .get::<GrantRecord>("grant", &grant_key(&c.id, subject))?
@@ -273,28 +298,6 @@ pub fn scope(
     }
     crate::services::expand(app, c, tools).map(Some)
 }
-/// Whether `who`, whose `access` was just resolved, may run `method` (and `tool`,
-/// for a tool call) on `c`.
-pub fn permitted(
-    app: &App,
-    c: &ConnectionRecord,
-    who: &AccountRow,
-    access: Access,
-    method: &str,
-    tool: Option<&str>,
-) -> Result<bool> {
-    let approved = match (scope(app, c, who, access)?, tool) {
-        (None, _) => true,
-        (Some(tools), Some(tool)) => tools.contains(tool),
-        // Approval for named tools does not cover resources, prompts or completion.
-        (Some(_), None) => method == "tools/list",
-    };
-    Ok(approved
-        && match tool {
-            Some(tool) => tool_enabled(app, c, &who.uuid, tool)?,
-            None => true,
-        })
-}
 /// The owner's tool switches, apart from who was approved for the tool.
 pub fn tool_enabled(app: &App, c: &ConnectionRecord, who: &str, name: &str) -> Result<bool> {
     let global = app
@@ -305,6 +308,134 @@ pub fn tool_enabled(app: &App, c: &ConnectionRecord, who: &str, name: &str) -> R
         .get::<PolicyRecord>("policy", &policy_key(&c.id, name, Some(who)))?;
     Ok(!global.is_some_and(|p| !p.enabled) && !personal.is_some_and(|p| !p.enabled))
 }
+/// Fetch what `access` reads about `found`.
+fn access_ahead(
+    app: &App,
+    ahead: &mut Ahead,
+    who: &AccountRow,
+    found: &[ConnectionRecord],
+) -> Result<()> {
+    let others = || found.iter().filter(|c| c.owner_uuid != who.uuid);
+    let grants = others()
+        .flat_map(|c| {
+            (subjects(c, who).into_iter()).map(|subject| ("grant", grant_key(&c.id, subject)))
+        })
+        .collect();
+    let owners = others()
+        .filter(|c| !is_group(&c.owner_uuid))
+        .map(|c| c.owner_uuid.clone());
+    ahead.knows(who);
+    app.store.fetch(ahead, grants)?;
+    app.store.fetch_accounts(ahead, owners.collect())
+}
+/// The records that `account_status` reads about `c`.
+fn status_keys(c: &ConnectionRecord, who: &str) -> Vec<(&'static str, String)> {
+    let key = || credential_key(&c.id, execution_account(c, who));
+    match &c.host_id {
+        Some(host) => vec![("host", host.clone())],
+        None if c.auth_mode == "none" => vec![],
+        None => vec![("own_app", key()), ("credential", key())],
+    }
+}
+/// The accounts that `account_status` names, once `status_keys` are in `ahead`.
+fn status_accounts(
+    app: &App,
+    ahead: Ahead,
+    who: &str,
+    found: &[ConnectionRecord],
+) -> Result<Ahead> {
+    // Only what is in `ahead` is read here.
+    let (ahead, uuids) = ahead.look(|| {
+        let mut uuids = Vec::new();
+        for c in found.iter().filter(|c| c.auth_mode != "none") {
+            let owner = execution_account(c, who);
+            uuids.push(owner.to_owned());
+            if c.host_id.is_none()
+                && let Some(g) =
+                    (app.store).get::<ProviderGrant>("credential", &credential_key(&c.id, owner))?
+            {
+                uuids.extend(g.connected_by);
+            }
+        }
+        Ok::<_, Error>(uuids)
+    });
+    let mut ahead = ahead;
+    let mut uuids = uuids?;
+    uuids.retain(|uuid| !is_group(uuid));
+    app.store.fetch_accounts(&mut ahead, uuids)?;
+    Ok(ahead)
+}
+/// What `who` may do with a connection right now.
+pub struct Checked {
+    pub connection: ConnectionRecord,
+    /// The only tools it was approved for: see `scope`.
+    pub approved: Option<BTreeSet<String>>,
+    /// Whether the tool asked about is switched on.
+    pub enabled: bool,
+    /// Whether the provider account it would use is there.
+    pub connected: bool,
+    pub owner_active: bool,
+}
+impl Checked {
+    /// Whether it may run `method`, with the `tool` that was asked about.
+    pub fn permits(&self, method: &str, tool: Option<&str>) -> bool {
+        self.enabled
+            && match (&self.approved, tool) {
+                (None, _) => true,
+                (Some(tools), Some(tool)) => tools.contains(tool),
+                // Approval for named tools does not cover resources, prompts or completion.
+                (Some(_), None) => method == "tools/list",
+            }
+    }
+}
+/// Everything a call asks before it runs, read together.
+pub async fn check(
+    app: &App,
+    who: &AccountRow,
+    selector: &str,
+    tool: Option<&str>,
+) -> Result<Checked> {
+    let found = app
+        .store
+        .called::<ConnectionRecord>("connection", selector)?;
+    let mut ahead = Ahead::default();
+    let mut keys = Vec::new();
+    for c in &found {
+        keys.extend(status_keys(c, &who.uuid));
+        if let Some(tool) = tool {
+            keys.push(("policy", policy_key(&c.id, tool, None)));
+            keys.push(("policy", policy_key(&c.id, tool, Some(&who.uuid))));
+        }
+        if c.owner_uuid != who.uuid {
+            let grants = subjects(c, who)
+                .into_iter()
+                .map(|s| ("grant", grant_key(&c.id, s)));
+            keys.extend(grants);
+        }
+    }
+    app.store.fetch(&mut ahead, keys)?;
+    ahead.knows(who);
+    let owners = found
+        .iter()
+        .map(|c| c.owner_uuid.clone())
+        .filter(|o| !is_group(o));
+    app.store.fetch_accounts(&mut ahead, owners.collect())?;
+    let check = async {
+        let (c, access) = pick(app, who, selector, found).await?;
+        let owner = app.store.account(&c.owner_uuid)?;
+        Ok(Checked {
+            approved: scope(app, &c, who, access)?,
+            enabled: match tool {
+                Some(tool) => tool_enabled(app, &c, &who.uuid, tool)?,
+                None => true,
+            },
+            connected: is_connected(app, &c, &who.uuid)?,
+            owner_active: owner.is_none_or(|owner| owner.active()),
+            connection: c,
+        })
+    };
+    ahead.during(check).await
+}
 /// Find a usable connection by exact id, then by name: the caller's own first,
 /// then the ones it looks after or was given. Ambiguity answers 409 with the ids.
 pub async fn resolve(
@@ -313,54 +444,12 @@ pub async fn resolve(
     selector: &str,
     manage: bool,
 ) -> Result<(ConnectionRecord, Access)> {
-    let mut found = None;
-    if let Some(c) = app.store.get::<ConnectionRecord>("connection", selector)?
-        && let Some(access) = access(app, &c, who).await?
-    {
-        found = Some((c, access));
-    }
-    if found.is_none() {
-        let mut candidates = Vec::new();
-        for c in app
-            .store
-            .list::<ConnectionRecord>("connection", Some(ENV))?
-        {
-            if c.name == selector
-                && let Some(access) = access(app, &c, who).await?
-            {
-                candidates.push((c, access));
-            }
-        }
-        if candidates
-            .iter()
-            .filter(|(_, a)| *a == Access::Owner)
-            .count()
-            == 1
-        {
-            candidates.retain(|(_, a)| *a == Access::Owner);
-        }
-        if candidates.len() > 1 {
-            let listed = candidates
-                .iter()
-                .map(|(c, _)| {
-                    format!(
-                        "{} (owner {})",
-                        c.id,
-                        accounts::reference(app, &c.owner_uuid).id
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(Error::new(
-                409,
-                "ambiguous_name",
-                format!("More than one connection you can use is named `{selector}`: {listed}."),
-                "Use the connection ID shown by connection ls.",
-            ));
-        }
-        found = candidates.pop();
-    }
-    let (c, access) = found.ok_or_else(Error::missing)?;
+    let found = app
+        .store
+        .called::<ConnectionRecord>("connection", selector)?;
+    let mut ahead = Ahead::default();
+    access_ahead(app, &mut ahead, who, &found)?;
+    let (c, access) = ahead.during(pick(app, who, selector, found)).await?;
     if manage && !access.manages() {
         return Err(Error::new(
             403,
@@ -371,7 +460,71 @@ pub async fn resolve(
     }
     Ok((c, access))
 }
+async fn pick(
+    app: &App,
+    who: &AccountRow,
+    selector: &str,
+    found: Vec<ConnectionRecord>,
+) -> Result<(ConnectionRecord, Access)> {
+    let mut candidates = Vec::new();
+    for c in found {
+        if let Some(access) = access(app, &c, who).await? {
+            if c.id == selector {
+                return Ok((c, access));
+            }
+            candidates.push((c, access));
+        }
+    }
+    let mut own = candidates.iter().filter(|(_, a)| *a == Access::Owner);
+    if own.next().is_some() && own.next().is_none() {
+        candidates.retain(|(_, a)| *a == Access::Owner);
+    }
+    if candidates.len() > 1 {
+        let listed = candidates
+            .iter()
+            .map(|(c, _)| {
+                format!(
+                    "{} (owner {})",
+                    c.id,
+                    accounts::reference(app, &c.owner_uuid).id
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(Error::new(
+            409,
+            "ambiguous_name",
+            format!("More than one connection you can use is named `{selector}`: {listed}."),
+            "Use the connection ID shown by connection ls.",
+        ));
+    }
+    candidates.pop().ok_or_else(Error::missing)
+}
 
+/// Whether the provider account that runs `who`'s calls on `c` is there.
+fn is_connected(app: &App, c: &ConnectionRecord, who: &str) -> Result<bool> {
+    if c.auth_mode == "none" {
+        return Ok(true);
+    }
+    let owner = execution_account(c, who);
+    let Some(host) = &c.host_id else {
+        let key = credential_key(&c.id, owner);
+        return Ok(app
+            .store
+            .get::<ProviderGrant>("credential", &key)?
+            .is_some());
+    };
+    let host = app.store.get::<crate::hosts::HostRecord>("host", host)?;
+    let capability = host.and_then(|h| h.capabilities.get(&c.id).cloned());
+    let said = |name| capability.as_ref().and_then(|v| v.get(name));
+    Ok(if c.auth_mode == "shared" {
+        said("shared_account_disconnected") != Some(&Value::Bool(true))
+    } else {
+        said("account_owners")
+            .and_then(Value::as_array)
+            .is_some_and(|owners| owners.iter().any(|v| v.as_str() == Some(owner)))
+    })
+}
 /// The provider account status `account` has on `c`.
 pub fn account_status(
     app: &App,
@@ -382,6 +535,7 @@ pub fn account_status(
         return Ok(AccountStatus {
             connected: true,
             account: None,
+            connected_by: None,
             label: "No authentication".into(),
             kind: "none".into(),
             own_app: false,
@@ -390,27 +544,11 @@ pub fn account_status(
     }
     let owner = execution_account(c, &account.uuid).to_owned();
     let reference = Some(accounts::reference(app, &owner));
-    if let Some(hid) = &c.host_id {
-        let capability = app
-            .store
-            .get::<crate::hosts::HostRecord>("host", hid)?
-            .and_then(|h| h.capabilities.get(&c.id).cloned());
-        let configured = if c.auth_mode == "shared" {
-            !capability
-                .as_ref()
-                .and_then(|v| v.get("shared_account_disconnected"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-        } else {
-            capability
-                .as_ref()
-                .and_then(|v| v.get("account_owners"))
-                .and_then(Value::as_array)
-                .is_some_and(|owners| owners.iter().any(|v| v.as_str() == Some(owner.as_str())))
-        };
+    if c.host_id.is_some() {
         return Ok(AccountStatus {
-            connected: configured,
+            connected: is_connected(app, c, &account.uuid)?,
             account: reference,
+            connected_by: None,
             label: if c.auth_mode == "shared" {
                 "Host application account"
             } else {
@@ -429,7 +567,11 @@ pub fn account_status(
         Some(g) => AccountStatus {
             connected: true,
             account: reference,
-            sign_in_again: crate::oauth::stopped_working(&g).is_some(),
+            sign_in_again: crate::oauth::stopped_working(&g).is_some() || g.maker_left(app)?,
+            connected_by: g
+                .connected_by
+                .as_deref()
+                .map(|uuid| accounts::reference(app, uuid)),
             label: g.label,
             kind: g.kind,
             own_app,
@@ -437,6 +579,7 @@ pub fn account_status(
         None => AccountStatus {
             connected: false,
             account: reference,
+            connected_by: None,
             label: "Not connected".into(),
             kind: c.auth_mode.clone(),
             own_app,
@@ -565,21 +708,102 @@ fn visibility(requested: &str) -> Result<&'static str> {
         _ => Err(Error::bad("Choose invited or circle visibility.")),
     }
 }
-pub async fn list(State(app): State<App>, a: Auth) -> Result<Json<Value>> {
-    let mut out = Vec::new();
-    for c in app
-        .store
-        .list::<ConnectionRecord>("connection", Some(ENV))?
-    {
-        if let Some(access) = access(&app, &c, &a.account).await? {
-            out.push(view(&app, c, access, &a.account)?);
+type Usable = Vec<(ConnectionRecord, Access)>;
+/// Which part of a list, newest first. Without a `limit` it is all of it.
+#[derive(Deserialize)]
+pub struct Page {
+    limit: Option<usize>,
+    /// `next_cursor` of the page before.
+    cursor: Option<String>,
+}
+impl Page {
+    /// The connections on this page, and the cursor of the next one.
+    fn of(&self, mut all: Usable) -> Result<(Usable, Option<String>)> {
+        let Some(limit) = self.limit else {
+            return Ok((all, None));
+        };
+        let place = |c: &ConnectionRecord| (Reverse(c.created_at), c.id.clone());
+        all.sort_by_cached_key(|(c, _)| place(c));
+        if let Some(cursor) = &self.cursor {
+            let after = cursor
+                .split_once('.')
+                .and_then(|(at, id)| Some((Reverse(at.parse::<i64>().ok()?), id.to_owned())))
+                .ok_or_else(|| Error::bad("This cursor is not from an earlier page."))?;
+            all.retain(|(c, _)| place(c) > after);
         }
+        let more = all.len() > limit.clamp(1, 200);
+        all.truncate(limit.clamp(1, 200));
+        let last = all.last().filter(|_| more);
+        let next = last.map(|(c, _)| format!("{}.{}", c.created_at, c.id));
+        Ok((all, next))
     }
-    Ok(Json(json!({"data":out})))
+}
+pub async fn list(
+    State(app): State<App>,
+    a: Auth,
+    Query(page): Query<Page>,
+) -> Result<Json<Value>> {
+    let all = app
+        .store
+        .list::<ConnectionRecord>("connection", Some(ENV))?;
+    let mut ahead = Ahead::default();
+    access_ahead(&app, &mut ahead, &a.account, &all)?;
+    let usable = ahead
+        .during(async {
+            let mut usable = Vec::new();
+            for c in all {
+                if let Some(access) = access(&app, &c, &a.account).await? {
+                    usable.push((c, access));
+                }
+            }
+            Ok::<_, Error>(usable)
+        })
+        .await?;
+    let (usable, next) = page.of(usable)?;
+    let mut answer = json!({"data":views(&app, usable, &a.account)?});
+    if let Some(next) = next {
+        answer["next_cursor"] = json!(next);
+    }
+    Ok(Json(answer))
+}
+/// `view` for many, with a few statements for all of them together.
+fn views(
+    app: &App,
+    usable: Vec<(ConnectionRecord, Access)>,
+    who: &AccountRow,
+) -> Result<Vec<Connection>> {
+    let mut ahead = Ahead::default();
+    let mut keys = Vec::new();
+    let mut accounts = Vec::new();
+    for (c, access) in &usable {
+        keys.extend(status_keys(c, &who.uuid));
+        keys.extend(c.host_id.is_none().then(|| ("tools", c.id.clone())));
+        keys.extend(c.host_id.iter().map(|host| ("host", host.clone())));
+        if *access == Access::Invited {
+            let grants = subjects(c, who)
+                .into_iter()
+                .map(|s| ("grant", grant_key(&c.id, s)));
+            keys.extend(grants);
+        }
+        accounts.push(c.owner_uuid.clone());
+    }
+    app.store.fetch(&mut ahead, keys)?;
+    app.store.fetch_all(&mut ahead, "service")?;
+    accounts.retain(|uuid| !is_group(uuid));
+    ahead.knows(who);
+    let (connections, _): (Vec<_>, Vec<_>) = usable.iter().cloned().unzip();
+    let mut ahead = status_accounts(app, ahead, &who.uuid, &connections)?;
+    app.store.fetch_accounts(&mut ahead, accounts)?;
+    ahead.while_in(|| {
+        (usable.into_iter())
+            .map(|(c, access)| view(app, c, access, who))
+            .collect()
+    })
 }
 pub async fn get(State(app): State<App>, a: Auth, Path(name): Path<String>) -> Result<Json<Value>> {
-    let (c, access) = resolve(&app, &a.account, &name, false).await?;
-    Ok(Json(json!({"data":view(&app, c, access, &a.account)?})))
+    let found = resolve(&app, &a.account, &name, false).await?;
+    let data = views(&app, vec![found], &a.account)?.pop();
+    Ok(Json(json!({"data":data})))
 }
 pub async fn create(
     State(app): State<App>,
@@ -760,7 +984,7 @@ pub async fn remove(
     }
     app.store.delete_connection(&c.id)?;
     crate::execution::invalidate_connection(&app, &c.id)?;
-    crate::execution::erase_content(&app, |r| r.invocation.connection_id == c.id)?;
+    crate::execution::forget_calls(&app, &c.id)?;
     Ok(Json(json!({"data":{"deleted":true}})))
 }
 
@@ -1268,6 +1492,7 @@ pub async fn account_set(
     let g = ProviderGrant {
         connection_id: c.id.clone(),
         owner_uuid: owner.clone(),
+        connected_by: Some(a.uuid().into()),
         label: input.label.unwrap_or_else(|| a.account.label().to_owned()),
         kind: input.kind,
         secret: input.secret,
@@ -1294,7 +1519,28 @@ pub async fn account_remove(
     Path(name): Path<String>,
     Query(query): Query<AccountQuery>,
 ) -> Result<Json<Value>> {
-    let (c, access) = resolve(&app, &a.account, &name, false).await?;
+    // Whoever signed the connection's account in can take it back, whatever became of
+    // their access to the connection.
+    let made = |c: &ConnectionRecord| {
+        app.store
+            .get::<ProviderGrant>("credential", &credential_key(&c.id, &c.owner_uuid))
+            .map(|g| c.auth_mode == "shared" && g.is_some_and(|g| g.made_by(a.uuid())))
+    };
+    let own = match app.store.get::<ConnectionRecord>("connection", &name)? {
+        Some(c) if made(&c)? => Some(c),
+        _ => None,
+    };
+    let (c, own) = match own {
+        Some(c) => (c, true),
+        None => {
+            let (c, access) = resolve(&app, &a.account, &name, false).await?;
+            let own = made(&c)?;
+            if c.auth_mode == "shared" && !access.manages() && !own {
+                return Err(Error::denied());
+            }
+            (c, own)
+        }
+    };
     if c.host_id.is_some() {
         return Err(Error::new(
             400,
@@ -1303,22 +1549,55 @@ pub async fn account_remove(
             "Run account disconnect on the registered host.",
         ));
     }
-    if c.auth_mode == "shared" && !access.manages() {
-        return Err(Error::denied());
-    }
     let subject = account_subject(&app, &a, &query).await?;
     let owner = execution_account(&c, &subject.uuid).to_owned();
     let key = credential_key(&c.id, &owner);
     let _guard = app.lock(&format!("credential:{key}")).await?;
-    resolve(&app, &a.account, &c.id, false).await?;
-    crate::oauth::bump_epoch(&app, &c, &owner)?;
-    app.store.delete("credential", &key)?;
-    crate::execution::invalidate_connection(&app, &c.id)?;
-    crate::execution::erase_content(&app, |r| {
-        r.invocation.connection_id == c.id
-            && r.execution_account_uuid.as_deref() == Some(owner.as_str())
-    })?;
+    if !own || !made(&c)? {
+        let (_, access) = resolve(&app, &a.account, &c.id, false).await?;
+        if c.auth_mode == "shared" && !access.manages() {
+            return Err(Error::denied());
+        }
+    }
+    disconnect(&app, &c, &owner)?;
     Ok(Json(json!({"data":{"disconnected":true}})))
+}
+/// Delete the provider account `owner` has on `c`, and what its calls sent and received.
+fn disconnect(app: &App, c: &ConnectionRecord, owner: &str) -> Result<()> {
+    drop_sign_in(app, c, owner)?;
+    crate::execution::erase_content(app, |r| {
+        r.invocation.connection_id == c.id && r.execution_account_uuid.as_deref() == Some(owner)
+    })
+}
+fn drop_sign_in(app: &App, c: &ConnectionRecord, owner: &str) -> Result<()> {
+    crate::oauth::bump_epoch(app, c, owner)?;
+    app.store
+        .delete("credential", &credential_key(&c.id, owner))?;
+    crate::execution::invalidate_connection(app, &c.id)
+}
+/// Disconnect every provider account that `uuid` signed in, also for a team.
+pub fn disconnect_made_by(app: &App, uuid: &str) -> Result<()> {
+    for g in app.store.list::<ProviderGrant>("credential", None)? {
+        if g.made_by(uuid)
+            && let Some(c) = app.store.get("connection", &g.connection_id)?
+        {
+            disconnect(app, &c, &g.owner_uuid)?;
+        }
+    }
+    Ok(())
+}
+/// Forget the sign-ins of organizations and teams from before their maker was recorded:
+/// nobody could be asked about them, and they would outlive every account.
+pub fn drop_unowned(app: &App) -> Result<()> {
+    for g in app.store.list::<ProviderGrant>("credential", None)? {
+        if is_group(&g.owner_uuid)
+            && g.connected_by.is_none()
+            && let Some(c) = app.store.get("connection", &g.connection_id)?
+        {
+            drop_sign_in(app, &c, &g.owner_uuid)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

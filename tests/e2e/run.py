@@ -4,7 +4,7 @@
 Starts tests/e2e/accounts_fake.py, then the MCP fixtures and silicon-connect-server through scripts/dev_accounts.py (the same
 code that runs Silicon Connect against a real local Silicon Accounts stack), all on loopback ports: a free block of four by
 default (website, service, providers, Silicon Accounts), or --base. Homes and data are fresh, under the run
-directory. Never touches production Silicon Accounts or Postmark, and prints only fixture data.
+directory. Never touches production Silicon Accounts, and prints only fixture data.
 
     python3 tests/e2e/run.py [--no-build] [--run-dir NEW_DIR] [--base PORT]
 
@@ -40,7 +40,7 @@ import directory_journey  # noqa: E402
 OPENER = build_opener(ProxyHandler({}))
 # Variables that would point the development stack somewhere else than the fake.
 FOREIGN = ("SILICON_ACCOUNTS_BACKEND_URL", "SILICON_CONNECT_BACKEND_URL", "CONNECT_APP_SECRET", "CONNECT_TEST_STACK", "CONNECT_DEV_DIR", "CONNECT_DEV_PIDS",
-           "CONNECT_DEV_BASE", "CONNECT_SERVER_BIN", "POSTMARK_SERVER_TOKEN", "DATABASE_URL", "CONNECT_MASTER_KEY")
+           "CONNECT_DEV_BASE", "CONNECT_SERVER_BIN", "DATABASE_URL", "CONNECT_MASTER_KEY")
 
 
 def free_block(size=4):
@@ -759,8 +759,8 @@ class Journey:
                    gone["error"]["code"] == "account_deleted" and grants == [])
 
     def operations(self):
-        report = self.cli("owner", "report", "Fixture report with no mail configuration", expected=False)
-        self.check("Missing Postmark configuration is not silent success", report["status"] == "delivery_failed" and bool(report["id"]))
+        report = self.cli("owner", "report", "Fixture report")
+        self.check("A report is on its way to the admins", report["status"] == "delivery_pending" and bool(report["id"]))
         resources = self.read_indexes("SELECT kind,id FROM records WHERE kind IN ('connection','host','call','report')")
         self.check("All public resource creation paths use globally unique three-character base62 IDs", {
             kind for kind, _ in resources

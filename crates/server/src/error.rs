@@ -61,9 +61,27 @@ impl Error {
         )
     }
 }
+/// The error in a response, for `with_hint`.
+#[derive(Clone)]
+struct Said(ApiError);
+/// The same answer in the words of `/v1`: what to do next is the `hint`, not `recovery`.
+pub fn with_hint(response: Response) -> Response {
+    let Some(Said(error)) = response.extensions().get::<Said>().cloned() else {
+        return response;
+    };
+    let (mut parts, _) = response.into_parts();
+    parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+    let body = serde_json::json!({"error":{
+        "code":error.code,"message":error.message,"hint":error.recovery,"outcome_unknown":error.outcome_unknown,
+    }});
+    Response::from_parts(parts, body.to_string().into())
+}
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        (self.0, Json(ErrorEnvelope { error: self.1 })).into_response()
+        let said = Said(self.1.clone());
+        let mut response = (self.0, Json(ErrorEnvelope { error: self.1 })).into_response();
+        response.extensions_mut().insert(said);
+        response
     }
 }
 impl From<rusqlite::Error> for Error {

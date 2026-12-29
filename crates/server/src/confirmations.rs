@@ -533,7 +533,7 @@ pub async fn answer(
     .ok_or_else(closed)?;
     if choice.effect != "no" {
         // The one continuation. A lost answer ends as "unknown" and is never sent again.
-        execution::start(&app, call.clone(), a.clone(), q.continuation(&choice));
+        execution::start(&app, call.clone(), None, a.clone(), q.continuation(&choice));
     }
     q.close();
     q.answered_by = Some(a.uuid().into());
@@ -951,6 +951,30 @@ pub(crate) mod tests {
         let (status, body) = desk.f.as_("Ada", "PUT", &path, Some(off)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(desk.send(next).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(desk.ran().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_tool_does_not_run_after_a_sign_out_that_nobody_told_us_about() {
+        let desk = Desk::open().await;
+        let id = desk.waits("send_message", "first").await;
+        desk.answer("Ada", &id, "ALLOW_TOOL_ALWAYS").await;
+        desk.ended(&id).await;
+        let token = desk.f.token("Scout");
+        let path = format!("/api/v1/connections/{}/mcp", desk.connection);
+        let call = |text: &str| {
+            Some(
+                json!({"method":"tools/call","params":{"name":"send_message","arguments":{"text":text}}}),
+            )
+        };
+        let (status, body) = desk.f.call("POST", &path, Some(&token), call("a")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(desk.ran().len(), 2);
+        desk.f.stub.inactive.lock().unwrap().insert(token.clone());
+        let (status, body) = desk.f.call("POST", &path, Some(&token), call("b")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+        assert_eq!(body["error"]["code"], "sign_in_revoked");
+        assert_eq!(body["error"]["outcome_unknown"], false);
         assert_eq!(desk.ran().len(), 2);
     }
 

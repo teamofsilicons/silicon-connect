@@ -1,5 +1,6 @@
 use crate::database::{Connection, Pool, Transaction};
 use crate::{
+    accounts::AccountRow,
     error::{Error, Result},
     public_ids::{Cursor, INITIAL_CURSOR},
 };
@@ -7,7 +8,7 @@ use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::AeadInPlace};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
-use std::path::Path;
+use std::{collections::HashMap, path::Path, sync::Arc};
 
 /// The only environment new records use. Rows of removed testing environments keep
 /// their own value and are never read again (they are not deleted).
@@ -15,6 +16,56 @@ pub const ENV: &str = "production";
 /// Where PostgreSQL keeps a value encrypted with the master key: its name in `metadata`
 /// and what binds it. A wrong key shows here before anything else is read.
 pub const KEY_CHECK: (&str, &str) = ("key_check", "connect.postgres.key-check.v1");
+/// `environment`, `org_id`, `owner_id` and the encrypted value of a record.
+type Sealed = (String, String, String, String);
+/// What a check is about to read, fetched with a few statements instead of one for each
+/// answer. While it is in use, `get`, `list` and `account` answer from it; what it does not
+/// hold is read as always. It is a moment's picture: make a new one for every check.
+#[derive(Default)]
+pub struct Ahead {
+    records: HashMap<(String, String), Option<Sealed>>,
+    lists: HashMap<String, Vec<(String, Sealed)>>,
+    accounts: HashMap<String, Option<AccountRow>>,
+}
+tokio::task_local!(static AHEAD: Arc<Ahead>);
+impl Ahead {
+    pub async fn during<F: Future>(self, check: F) -> F::Output {
+        AHEAD.scope(Arc::new(self), check).await
+    }
+    pub fn while_in<R>(self, check: impl FnOnce() -> R) -> R {
+        AHEAD.sync_scope(Arc::new(self), check)
+    }
+    /// Read from it without giving it away.
+    pub fn look<R>(self, read: impl FnOnce() -> R) -> (Self, R) {
+        let shared = Arc::new(self);
+        let result = AHEAD.sync_scope(shared.clone(), read);
+        (Arc::try_unwrap(shared).unwrap_or_default(), result)
+    }
+    pub fn knows(&mut self, row: &AccountRow) {
+        let mut row = row.clone();
+        row.organization = None;
+        self.accounts.insert(row.uuid.clone(), Some(row));
+    }
+}
+/// Run something that must see what is stored now, also inside a check.
+pub async fn anew<F: Future>(f: F) -> F::Output {
+    Ahead::default().during(f).await
+}
+pub fn account_ahead(uuid: &str) -> Option<Option<AccountRow>> {
+    AHEAD
+        .try_with(|ahead| ahead.accounts.get(uuid).cloned())
+        .ok()
+        .flatten()
+}
+/// `(?,?),(?,?)` and so on for `count` rows. Only a few lengths exist, because every
+/// connection remembers each statement it prepared: the caller repeats its last row.
+fn rows_of(columns: &str, count: usize) -> (String, usize) {
+    let size = count.next_power_of_two().max(4);
+    (vec![columns; size].join(","), size)
+}
+/// How many rows one statement asks for at most.
+const TOGETHER: usize = 4096;
+
 /// All record bodies, including provider grants, jobs and results, are encrypted.
 /// AAD binds ciphertext to its record and owner; indexes never contain secrets.
 /// `org_id` and `owner_id` both hold the owner: an account's uuid, or an organization
@@ -38,7 +89,8 @@ impl Store {
         db.busy_timeout(std::time::Duration::from_secs(10))?;
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
           CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NOT NULL,environment TEXT NOT NULL,org_id TEXT NOT NULL,owner_id TEXT NOT NULL,name TEXT,revision INTEGER NOT NULL DEFAULT 1,value TEXT NOT NULL,PRIMARY KEY(kind,id),UNIQUE(kind,environment,org_id,name));
-          CREATE INDEX IF NOT EXISTS tenant_records ON records(kind,environment,org_id,owner_id);")?;
+          CREATE INDEX IF NOT EXISTS tenant_records ON records(kind,environment,org_id,owner_id);
+          CREATE INDEX IF NOT EXISTS named_records ON records(kind,name);")?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch(
             "CREATE INDEX IF NOT EXISTS owner_records ON records(owner_id,kind);
@@ -319,16 +371,87 @@ impl Store {
     pub fn transaction<R>(&self, f: impl FnOnce(&RawTx<'_, '_>) -> Result<R>) -> Result<R> {
         let mut db = self.db.lock().map_err(|_| Error::internal())?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let raw = RawTx {
-            tx: &tx,
-            store: self,
-        };
-        let result = f(&raw)?;
+        let result = f(&RawTx::new(&tx, self))?;
         tx.commit()?;
         Ok(result)
     }
+    /// Add these records to `ahead`.
+    pub fn fetch(&self, ahead: &mut Ahead, mut keys: Vec<(&str, String)>) -> Result<()> {
+        keys.sort_unstable();
+        keys.dedup();
+        for keys in keys.chunks(TOGETHER) {
+            let (rows, size) = rows_of("(?,?)", keys.len());
+            let last = keys.last().expect("chunks are not empty");
+            let values: Vec<_> = (keys.iter())
+                .chain(std::iter::repeat_n(last, size - keys.len()))
+                .flat_map(|(kind, id)| [kind.to_string().into(), id.clone().into()])
+                .collect();
+            for (kind, id) in keys {
+                ahead.records.insert((kind.to_string(), id.clone()), None);
+            }
+            let db = self.db.lock()?;
+            let found = db
+                .prepare(&format!("SELECT kind,id,environment,org_id,owner_id,value FROM records WHERE (kind,id) IN (VALUES {rows})"))?
+                .query_map(values, |r| {
+                    let text = |i| r.get::<_, String>(i);
+                    Ok(((text(0)?, text(1)?), Some((text(2)?, text(3)?, text(4)?, text(5)?))))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            ahead.records.extend(found);
+        }
+        Ok(())
+    }
+    /// Add every record of `kind` to `ahead`.
+    pub fn fetch_all(&self, ahead: &mut Ahead, kind: &str) -> Result<()> {
+        ahead.lists.insert(kind.into(), self.sealed(kind, None)?);
+        Ok(())
+    }
+    /// Add these accounts to `ahead`.
+    pub fn fetch_accounts(&self, ahead: &mut Ahead, mut uuids: Vec<String>) -> Result<()> {
+        uuids.retain(|uuid| !ahead.accounts.contains_key(uuid));
+        uuids.sort_unstable();
+        uuids.dedup();
+        for uuids in uuids.chunks(TOGETHER) {
+            let (rows, size) = rows_of("?", uuids.len());
+            let mut values = uuids.to_vec();
+            values.resize(size, uuids.last().expect("chunks are not empty").clone());
+            let found = self.accounts_in(&rows, values)?;
+            ahead
+                .accounts
+                .extend(uuids.iter().map(|uuid| (uuid.clone(), None)));
+            let found = found.into_iter().map(|row| (row.uuid.clone(), Some(row)));
+            ahead.accounts.extend(found);
+        }
+        Ok(())
+    }
+    /// The records of `kind` in this environment with this name, and the one with this id.
+    pub fn called<T: DeserializeOwned>(&self, kind: &str, selector: &str) -> Result<Vec<T>> {
+        let rows = {
+            let db = self.db.lock()?;
+            let mut query = db.prepare("SELECT id,environment,org_id,owner_id,value FROM records WHERE kind=? AND (id=? OR (name=? AND environment=?)) ORDER BY rowid DESC")?;
+            query
+                .query_map(params![kind, selector, selector, ENV], sealed_row)?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        self.open_all(kind, rows)
+    }
     pub fn get<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>> {
-        let row: Option<(String, String, String, String)> = self
+        let ahead = AHEAD.try_with(|ahead| match ahead.lists.get(kind) {
+            Some(all) => Some(
+                all.iter()
+                    .find(|(i, _)| i == id)
+                    .map(|(_, row)| row.clone()),
+            ),
+            None => ahead.records.get(&(kind.into(), id.into())).cloned(),
+        });
+        if let Ok(Some(row)) = ahead {
+            return row
+                .map(|(env, org, owner, value)| {
+                    self.decrypt(&value, &Self::aad(kind, id, &env, &org, &owner))
+                })
+                .transpose();
+        }
+        let row: Option<Sealed> = self
             .db
             .lock()
             .map_err(|_| Error::internal())?
@@ -344,24 +467,54 @@ impl Store {
         .transpose()
     }
     pub fn list<T: DeserializeOwned>(&self, kind: &str, env: Option<&str>) -> Result<Vec<T>> {
-        let db = self.db.lock().map_err(|_| Error::internal())?;
-        let mut stmt=db.prepare("SELECT id,environment,org_id,owner_id,value FROM records WHERE kind=? AND (CAST(? AS TEXT) IS NULL OR environment=?) ORDER BY rowid DESC")?;
-        let rows = stmt
-            .query_map(params![kind, env, env], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?,
-                ))
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut rows = match AHEAD.try_with(|ahead| ahead.lists.get(kind).cloned()) {
+            Ok(Some(rows)) => rows,
+            _ => self.sealed(kind, env)?,
+        };
+        rows.retain(|(_, (environment, ..))| env.is_none_or(|env| env == environment));
+        self.open_all(kind, rows)
+    }
+    fn sealed(&self, kind: &str, env: Option<&str>) -> Result<Vec<(String, Sealed)>> {
+        let db = self.db.lock()?;
+        let mut query = db.prepare("SELECT id,environment,org_id,owner_id,value FROM records WHERE kind=? AND (CAST(? AS TEXT) IS NULL OR environment=?) ORDER BY rowid DESC")?;
+        Ok(query
+            .query_map(params![kind, env, env], sealed_row)?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    fn open_all<T: DeserializeOwned>(
+        &self,
+        kind: &str,
+        rows: Vec<(String, Sealed)>,
+    ) -> Result<Vec<T>> {
         rows.into_iter()
-            .map(|(id, env, org, owner, value)| {
+            .map(|(id, (env, org, owner, value))| {
                 self.decrypt(&value, &Self::aad(kind, &id, &env, &org, &owner))
             })
             .collect()
+    }
+    /// The records of `kind` after row `after`, oldest first. `f` gets each with its row
+    /// and answers whether to go on; it may use the store.
+    pub fn oldest_first<T: DeserializeOwned>(
+        &self,
+        kind: &str,
+        mut after: i64,
+        mut f: impl FnMut(i64, T) -> Result<bool>,
+    ) -> Result<()> {
+        loop {
+            let row: Option<(i64, String, Sealed)> = self.db.lock()?.query_row(
+                "SELECT rowid,id,environment,org_id,owner_id,value FROM records WHERE kind=? AND rowid>? ORDER BY rowid LIMIT 1",
+                params![kind, after],
+                |r| Ok((r.get(0)?, r.get(1)?, (r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))),
+            ).optional()?;
+            let Some((rowid, id, (env, org, owner, value))) = row else {
+                return Ok(());
+            };
+            after = rowid;
+            let value = self.decrypt(&value, &Self::aad(kind, &id, &env, &org, &owner))?;
+            if !f(rowid, value)? {
+                return Ok(());
+            }
+        }
     }
     /// Every record of `kind`, or of all kinds, newest first, with only about 4 MB of them
     /// in memory: one can hold a large result. `f` answers whether to go on; it may use the
@@ -458,7 +611,8 @@ impl Store {
         Ok(())
     }
     /// Remove a connection and all of its provider authority in one transaction.
-    /// Its call records stay for Activity; `execution::erase_content` empties them.
+    /// Its call records stay for Activity. The `erase` record says that they are still to
+    /// be emptied: see `execution::forget_calls`.
     pub fn delete_connection(&self, connection_id: &str) -> Result<()> {
         let mut db = self.db.lock().map_err(|_| Error::internal())?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -479,6 +633,7 @@ impl Store {
             "DELETE FROM records WHERE kind='connection' AND id=?",
             [connection_id],
         )?;
+        RawTx::new(&tx, self).insert("erase", connection_id, "", "", &connection_id.into())?;
         tx.commit()?;
         Ok(())
     }
@@ -499,10 +654,19 @@ impl Store {
     }
 }
 
+fn sealed_row(r: &crate::database::Row) -> rusqlite::Result<(String, Sealed)> {
+    Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+}
+
 /// Record writes inside one transaction (see `Store::transaction`).
 pub struct RawTx<'t, 'c> {
     tx: &'t Transaction<'c>,
     store: &'t Store,
+}
+impl<'t, 'c> RawTx<'t, 'c> {
+    pub(crate) fn new(tx: &'t Transaction<'c>, store: &'t Store) -> Self {
+        Self { tx, store }
+    }
 }
 impl RawTx<'_, '_> {
     /// Insert a new record unless (`kind`, `id`) exists. Returns whether it was inserted.
@@ -547,7 +711,7 @@ impl RawTx<'_, '_> {
 mod tests {
     use super::*;
     use serde_json::{Value, json};
-    use std::{collections::HashSet, sync::Arc};
+    use std::collections::HashSet;
 
     #[test]
     fn every_record_is_read_once_whatever_its_size() {

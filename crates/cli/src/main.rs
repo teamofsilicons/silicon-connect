@@ -187,7 +187,9 @@ fn finish(result: Result<Value>, machine: bool) -> ! {
 }
 
 fn print_value(value: &Value, compact: bool) -> Result<()> {
-    let output = if compact {
+    let output = if let (Value::String(text), false) = (value, compact) {
+        text.clone()
+    } else if compact {
         serde_json::to_string(value)?
     } else {
         serde_json::to_string_pretty(value)?
@@ -196,6 +198,57 @@ fn print_value(value: &Value, compact: bool) -> Result<()> {
     let mut handle = stdout.lock();
     writeln!(handle, "{output}")?;
     Ok(())
+}
+
+fn tool_matches(tool: &Value, text: &str) -> bool {
+    let text = text.to_lowercase();
+    ["name", "title", "description"].iter().any(|field| {
+        let field = tool.get(field).and_then(Value::as_str);
+        field.is_some_and(|field| field.to_lowercase().contains(&text))
+    })
+}
+/// One line for each tool: its name, and the first sentence about it. Tools the caller cannot
+/// use are only counted, unless it wants `all`.
+fn tool_lines(tools: &[Value], all: bool) -> String {
+    let text = |tool: &Value, field| {
+        let text = tool.get(field).and_then(Value::as_str).unwrap_or_default();
+        // A provider wrote it: nothing in it may control the terminal.
+        text.trim()
+            .replace(|c: char| c.is_control() && c != '\n', " ")
+    };
+    let is = |tool: &Value, field| tool.get(field) != Some(&Value::Bool(false));
+    let mut lines = Vec::new();
+    let mut hidden = 0;
+    for tool in tools {
+        let why = match (is(tool, "approved"), is(tool, "enabled")) {
+            (false, _) => " (not approved for you)",
+            (_, false) => " (switched off)",
+            _ => "",
+        };
+        if !why.is_empty() && !all {
+            hidden += 1;
+            continue;
+        }
+        let about = text(tool, "description");
+        let line = about.lines().next().unwrap_or_default();
+        let end = line.find(". ").map_or(line.len(), |dot| dot + 1);
+        let mut about: String = line[..end].chars().take(160).collect();
+        if about.len() < end {
+            about.push('…');
+        }
+        let name = text(tool, "name").replace('\n', " ");
+        lines.push(match about.is_empty() {
+            true => format!("{name}{why}"),
+            false => format!("{name}{why}: {about}"),
+        });
+    }
+    if lines.is_empty() {
+        lines.push("No tool you can use was found.".into());
+    }
+    if hidden > 0 {
+        lines.push(format!("{hidden} more that you cannot use: --all"));
+    }
+    lines.join("\n")
 }
 
 fn value<T: Serialize>(item: T) -> Result<Value> {
@@ -210,6 +263,7 @@ fn request_context(session: &StoredSignIn) -> RequestContext {
 }
 
 async fn run(cli: Cli) -> Result<Value> {
+    let machine = cli.json;
     if let Command::Daemon(DaemonCommand::Run { registry }) = &cli.command {
         let cancellation = tokio_util::sync::CancellationToken::new();
         let signal = cancellation.clone();
@@ -274,7 +328,15 @@ async fn run(cli: Cli) -> Result<Value> {
         command => {
             let session = signin::signed_in(&store, &target, false).await?;
             let context = request_context(&session);
-            let first = dispatch(&client, &context, &store, &session, command.clone()).await;
+            let first = dispatch(
+                &client,
+                &context,
+                &store,
+                &session,
+                command.clone(),
+                machine,
+            )
+            .await;
             match first {
                 // The service refused the token itself (expired early by clock skew, or a
                 // sign-out it learned about): refresh once and run the command again. If
@@ -286,7 +348,7 @@ async fn run(cli: Cli) -> Result<Value> {
                 {
                     let session = signin::signed_in(&store, &target, true).await?;
                     let context = request_context(&session);
-                    dispatch(&client, &context, &store, &session, command).await
+                    dispatch(&client, &context, &store, &session, command, machine).await
                 }
                 other => other,
             }
@@ -424,6 +486,7 @@ async fn dispatch(
     store: &Store,
     session: &StoredSignIn,
     command: Command,
+    machine: bool,
 ) -> Result<Value> {
     let backend = client.backend_url();
     let me = session.account.uuid.as_str();
@@ -657,8 +720,34 @@ async fn dispatch(
             }
         },
         Command::Tool(command) => match command {
-            ToolCommand::Ls { connection, cursor } => {
-                value(client.tools(ctx, &connection, cursor.as_deref()).await?)
+            ToolCommand::Ls {
+                connection,
+                search,
+                all,
+                mut cursor,
+            } => {
+                let mut found = Vec::new();
+                let mut visited = std::collections::BTreeSet::new();
+                loop {
+                    let mut page = client.tools(ctx, &connection, cursor.as_deref()).await?;
+                    if let Some(tools) = page.result.get_mut("tools").and_then(Value::as_array_mut)
+                    {
+                        if let Some(text) = &search {
+                            tools.retain(|tool| tool_matches(tool, text));
+                        }
+                        if !machine {
+                            found.append(tools);
+                        }
+                    }
+                    if machine {
+                        return value(page);
+                    }
+                    match page.result.get("nextCursor").and_then(Value::as_str) {
+                        Some(next) if visited.insert(next.to_owned()) => cursor = Some(next.into()),
+                        _ => break,
+                    }
+                }
+                Ok(Value::String(tool_lines(&found, all)))
             }
             ToolCommand::Show { connection, tool } => {
                 Ok(client.tool(ctx, &connection, &tool).await?)
@@ -1144,6 +1233,28 @@ mod tests {
     }
 
     #[test]
+    fn listed_tools_are_one_line_each_and_only_the_usable_ones() {
+        let tools = [
+            json!({"name":"search","description":"Find mail. Returns threads.\nMore about it.","enabled":true,"approved":true}),
+            json!({"name":"send","description":"Send\u{1b}[2J mail","enabled":false,"approved":true}),
+            json!({"name":"trash","enabled":false,"approved":false}),
+            json!({"name":"long","description":"é".repeat(500)}),
+        ];
+        let long = format!("long: {}…", "é".repeat(160));
+        assert_eq!(
+            tool_lines(&tools, false),
+            format!("search: Find mail.\n{long}\n2 more that you cannot use: --all")
+        );
+        assert_eq!(
+            tool_lines(&tools, true),
+            format!(
+                "search: Find mail.\nsend (switched off): Send [2J mail\ntrash (not approved for you)\n{long}"
+            )
+        );
+        assert!(tool_matches(&tools[0], "THREADS") && !tool_matches(&tools[2], "mail"));
+    }
+
+    #[test]
     fn template_overrides_control_endpoint_auth_visibility_and_process_arguments() {
         let mut entry = directory_fixture();
         let inherited = ConnectionDraft {
@@ -1366,6 +1477,7 @@ mod tests {
                 entry: "abc".into(),
                 input: format!("@{}", file.display()),
             }),
+            false,
         )
         .await
         .unwrap();
@@ -1381,7 +1493,7 @@ mod tests {
             "--dry-run",
         ])
         .unwrap();
-        let output = dispatch(&client, &ctx, &store, &session, preview.command)
+        let output = dispatch(&client, &ctx, &store, &session, preview.command, false)
             .await
             .unwrap();
         assert_eq!(output["dry_run"], true);
@@ -1396,7 +1508,7 @@ mod tests {
         assert!(
             requests
                 .iter()
-                .all(|(_, path, _)| path == "/api/v1/directory/abc")
+                .all(|(_, path, _)| path == "/v1/directory/abc")
         );
         assert!(!store.directory.exists());
         server.abort();

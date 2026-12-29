@@ -20,7 +20,10 @@ use std::{
     collections::{BTreeMap, HashSet},
     path::PathBuf,
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::sync::mpsc;
@@ -84,10 +87,57 @@ pub struct ExecutionOptions {
     pub confirmation: Option<Map<String, Value>>,
 }
 
+/// The tools a server listed.
+pub struct Catalog {
+    pub tools: Vec<Value>,
+    /// Whether these are all of its tools.
+    pub complete: bool,
+    /// How long the server allows to remember them, if it said so.
+    pub remember: Option<Duration>,
+}
+impl Catalog {
+    /// What a `tools/list` result holds.
+    pub fn of(result: &Value) -> Option<Self> {
+        Some(Self {
+            tools: result.get("tools")?.as_array()?.clone(),
+            complete: next_page(result).is_none(),
+            remember: result
+                .get("ttlMs")
+                .and_then(Value::as_u64)
+                .map(Duration::from_millis),
+        })
+    }
+}
+fn next_page(result: &Value) -> Option<&str> {
+    let next = result.get("nextCursor").and_then(Value::as_str);
+    next.filter(|next| !next.is_empty())
+}
+
 /// Schemas discovered through the exact execution session and provider account.
 pub struct ToolSchemas {
     pub input_schema: Value,
     pub output_schema: Option<Value>,
+}
+impl ToolSchemas {
+    /// Of the tool `name`, if it is one of `tools`.
+    pub fn find(tools: &[Value], name: &str) -> Result<Option<Self>, McpError> {
+        let named = |tool: &&Value| tool.get("name").and_then(Value::as_str) == Some(name);
+        let Some(tool) = tools.iter().find(named) else {
+            return Ok(None);
+        };
+        Ok(Some(Self {
+            input_schema: tool.get("inputSchema").cloned().ok_or_else(|| {
+                McpError::new(
+                    "invalid_schema",
+                    "The MCP tool did not provide an input schema.",
+                )
+            })?,
+            output_schema: tool
+                .get("outputSchema")
+                .filter(|value| !value.is_null())
+                .cloned(),
+        }))
+    }
 }
 impl Default for ExecutionOptions {
     fn default() -> Self {
@@ -144,7 +194,20 @@ fn handshake_failure(error: &ClientInitializeError) -> String {
 }
 
 fn connection_error(error: ClientInitializeError) -> McpError {
-    match handshake_failure(&error).as_str() {
+    let reason = handshake_failure(&error);
+    refused(&reason).unwrap_or_else(|| not_connected(&reason))
+}
+fn not_connected(reason: &str) -> McpError {
+    McpError::new(
+        "connection_failed",
+        format!(
+            "MCP connection failed: {reason}. Check endpoint availability, protocol support and provider authentication."
+        ),
+    )
+}
+/// What a server says before it does anything with a request.
+fn refused(reason: &str) -> Option<McpError> {
+    Some(match reason {
         "provider_authentication_required" => McpError::new(
             "provider_authentication_required",
             "The MCP provider rejected its credential. Connect or refresh this account before retrying.",
@@ -153,13 +216,12 @@ fn connection_error(error: ClientInitializeError) -> McpError {
             "provider_permission_denied",
             "The MCP provider denied the requested operation. Authorize the required provider scopes.",
         ),
-        reason => McpError::new(
-            "connection_failed",
-            format!(
-                "MCP connection failed: {reason}. Check endpoint availability, protocol support and provider authentication."
-            ),
+        transport::SESSION_EXPIRED => McpError::new(
+            "session_expired",
+            "The MCP server ended this session and did not take the request. Send it again.",
         ),
-    }
+        _ => return None,
+    })
 }
 
 type ProgressSink = Arc<Mutex<Option<(ProgressToken, mpsc::Sender<Value>)>>>;
@@ -167,6 +229,7 @@ type ProgressSink = Arc<Mutex<Option<(ProgressToken, mpsc::Sender<Value>)>>>;
 struct Handler {
     progress: ProgressSink,
     unsupported: Arc<Mutex<Option<&'static str>>>,
+    tools_changed: Arc<AtomicBool>,
 }
 impl Handler {
     fn unsupported(&self, capability: &'static str) -> rmcp::ErrorData {
@@ -208,6 +271,9 @@ impl ClientHandler for Handler {
         _: rmcp::service::RequestContext<RoleClient>,
     ) -> Result<rmcp::model::ElicitResult, rmcp::ErrorData> {
         Err(self.unsupported("interactive elicitation"))
+    }
+    async fn on_tool_list_changed(&self, _: NotificationContext<RoleClient>) {
+        self.tools_changed.store(true, Ordering::Relaxed);
     }
     async fn on_progress(
         &self,
@@ -361,6 +427,7 @@ impl McpSession {
         let handler = Handler {
             progress: Default::default(),
             unsupported: Default::default(),
+            tools_changed: Default::default(),
         };
         let lifecycle = if options.legacy_handshake {
             ClientLifecycleMode::Initialize
@@ -378,11 +445,12 @@ impl McpSession {
                 headers,
                 bearer_token,
             } => {
-                let client = validated_http_client(
+                let client = network::http_client(
                     url,
                     options.network_policy,
                     options.connect_timeout,
                     Duration::from_secs(600),
+                    1,
                 )
                 .await?;
                 let http = transport::BoundedHttp::new(client, options.max_response_bytes);
@@ -493,6 +561,18 @@ impl McpSession {
     pub fn is_closed(&self) -> bool {
         self.service.is_closed() || self.service.peer().is_transport_closed()
     }
+    /// Whether the server speaks a version that begins with the older handshake.
+    pub fn legacy(&self) -> bool {
+        self.service
+            .peer()
+            .peer_info()
+            .is_some_and(|server| server.protocol_version.has_initialize())
+    }
+    /// Whether the server said, since this session began, that its tools are others now.
+    pub fn tools_changed(&self) -> bool {
+        let changed = &self.service.service().tools_changed;
+        changed.load(Ordering::Relaxed)
+    }
     /// Find a tool in its current account's catalog, following bounded pagination.
     /// Errors here precede tool dispatch and never imply the tool may have acted.
     pub async fn tool_schemas(
@@ -500,6 +580,20 @@ impl McpSession {
         name: &str,
         options: &ExecutionOptions,
     ) -> Result<ToolSchemas, McpError> {
+        let catalog = self.catalog(name, options).await?;
+        Ok(ToolSchemas::find(&catalog.tools, name)?.expect("the catalog has the tool"))
+    }
+    /// The tools up to the page that has the tool `name`.
+    pub async fn catalog(
+        &mut self,
+        name: &str,
+        options: &ExecutionOptions,
+    ) -> Result<Catalog, McpError> {
+        let mut found = Catalog {
+            tools: Vec::new(),
+            complete: false,
+            remember: None,
+        };
         let deadline = tokio::time::Instant::now() + options.timeout;
         let mut cursor = None;
         let mut seen = HashSet::new();
@@ -518,7 +612,7 @@ impl McpSession {
             let params = cursor
                 .as_ref()
                 .map_or_else(|| json!({}), |cursor| json!({"cursor":cursor}));
-            let catalog = self
+            let page = self
                 .request("tools/list", params, discovery)
                 .await
                 .map_err(|mut error| {
@@ -528,36 +622,24 @@ impl McpSession {
                     error.outcome_unknown = false;
                     error
                 })?;
-            let tools = catalog
-                .get("tools")
-                .and_then(Value::as_array)
-                .ok_or_else(|| {
-                    McpError::new(
-                        "invalid_catalog",
-                        "The MCP provider did not return a valid tools catalog.",
-                    )
-                })?;
-            if let Some(tool) = tools
-                .iter()
-                .find(|tool| tool.get("name").and_then(Value::as_str) == Some(name))
-            {
-                return Ok(ToolSchemas {
-                    input_schema: tool.get("inputSchema").cloned().ok_or_else(|| {
-                        McpError::new(
-                            "invalid_schema",
-                            "The MCP tool did not provide an input schema.",
-                        )
-                    })?,
-                    output_schema: tool
-                        .get("outputSchema")
-                        .filter(|value| !value.is_null())
-                        .cloned(),
-                });
+            let page_of = Catalog::of(&page).ok_or_else(|| {
+                McpError::new(
+                    "invalid_catalog",
+                    "The MCP provider did not return a valid tools catalog.",
+                )
+            })?;
+            let has_it = ToolSchemas::find(&page_of.tools, name)?.is_some();
+            found.tools.extend(page_of.tools);
+            found.complete = page_of.complete;
+            found.remember = match (found.remember, page_of.remember) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            if has_it {
+                return Ok(found);
             }
-            match catalog.get("nextCursor").and_then(Value::as_str) {
-                Some(next) if !next.is_empty() && seen.insert(next.to_owned()) => {
-                    cursor = Some(next.to_owned())
-                }
+            match next_page(&page) {
+                Some(next) if seen.insert(next.to_owned()) => cursor = Some(next.to_owned()),
                 Some(_) => {
                     return Err(McpError::new(
                         "invalid_catalog",
@@ -728,11 +810,22 @@ async fn run_request(
                 ),
             ))
         }
-        Err(_) => Err(McpError::unknown(
-            "upstream_transport_error",
-            "The MCP transport failed before a result was received; its outcome is unknown.",
-        )),
+        Err(rmcp::ServiceError::TransportSend(error)) => {
+            let reason = transport::failure(&*error.error);
+            Err(match refused(&reason) {
+                Some(error) => error,
+                None if reason == transport::NOT_CONNECTED => not_connected(&reason),
+                None => transport_failed(),
+            })
+        }
+        Err(_) => Err(transport_failed()),
     }
+}
+fn transport_failed() -> McpError {
+    McpError::unknown(
+        "upstream_transport_error",
+        "The MCP transport failed before a result was received; its outcome is unknown.",
+    )
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # Checks and releases
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 ## Local checks
 
@@ -88,8 +88,9 @@ scripts/package-apps.sh 0.3.0 linux-x86_64 target/x86_64-unknown-linux-musl/rele
 
 ## Release workflow
 
-`.github/workflows/release.yml` runs on a `v*` tag (which must equal the CLI version) or
-by hand. It has read-only repository permissions and publishes nothing.
+`.github/workflows/release.yml` runs on every push to `staging`, on a `v*` tag (which must equal the
+CLI version) or by hand. On `staging` it first compares the version with what people have, and stops when nothing
+is new. It has read-only repository permissions and publishes nothing.
 
 | Target | Runner | Rust target | Tests on the runner |
 |---|---|---|---|
@@ -107,16 +108,17 @@ Each native job tests the CLI, client, daemon and MCP transports, builds the rel
 binary. The packaging job installs `silicon-apps-cli` 0.2.0, packs one archive per target
 (checking the Linux ones again, natively or through qemu; macOS and Windows ones by their
 native records), writes `SHA256SUMS` and uploads the artifact
-`silicon-connect-silicon-apps-release` (archives, `.sha256` files, `SHA256SUMS` and the check
-records in `checks/`).
+`silicon-connect-silicon-apps-release` (archives, `.sha256` files and `SHA256SUMS`). The check records stay in
+the artifacts of the native jobs.
 
-Today only the four Linux validation workers are live on Silicon Apps (`linux-x86_64`,
-`linux-i686`, `linux-aarch64`, `linux-armv7hf`), so only those archives can be uploaded.
-The macOS and Windows archives are built and kept for when their workers go live.
+## Publishing
 
-## Publishing (an operator, after review)
+**The ordinary way is a new version:** raise it in `Cargo.toml` and write `docs/releases/VERSION.md`, what people
+should know. `staging` builds, checks and keeps all eight archives, and the release of `main` publishes exactly
+those, after the backend. [deploy/packages.toml](../deploy/packages.toml) says what belongs to a package: a change
+there without a new version fails on `staging`.
 
-Sign in to Silicon Apps as an author of `silicon-connect`, then, from the downloaded artifact:
+By hand, for when that is not possible: sign in to Silicon Apps as an author of `silicon-connect`, then, from the downloaded artifact:
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -137,8 +139,8 @@ production release once it is promoted. Publish the crates in dependency order
 
 ## Service
 
-Every push to `main` tests the service and builds its image; [deploy/README.md](../deploy/README.md) explains how a new
-version goes live. The website deploys to Vercel ([deploy/vercel.md](../deploy/vercel.md)).
+[deploy/README.md](../deploy/README.md) explains how the service and the website
+go live.
 
 ## Community catalog
 

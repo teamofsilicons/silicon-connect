@@ -223,9 +223,11 @@ pub fn delete_account_data(app: &App, uuid: &str) -> Result<()> {
         if c.owner_uuid == uuid {
             app.store.delete_connection(&c.id)?;
             execution::invalidate_connection(app, &c.id)?;
-            execution::erase_content(app, |r| r.invocation.connection_id == c.id)?;
+            execution::forget_calls(app, &c.id)?;
         }
     }
+    // Before its own records go: a team's connection may run with a sign-in of this account.
+    crate::connections::disconnect_made_by(app, uuid)?;
     for (kind, id) in app.store.owned_by(
         uuid,
         &[

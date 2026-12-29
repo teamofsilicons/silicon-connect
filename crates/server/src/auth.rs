@@ -1,4 +1,5 @@
-//! Every caller token is verified locally and introspected for current Silicon Connect access.
+//! Every caller token is verified locally, and Silicon Accounts says whether its sign-in is
+//! still active: see `Accounts::ensure_active`.
 use crate::{
     accounts::{self, ACCOUNT_MAX_AGE, AccountRow, SIGN_IN_AGAIN},
     error::{Error, Result},
@@ -44,19 +45,19 @@ impl Auth {
     }
 }
 
-/// Marker for operations that require a current caller at the point of mutation.
+/// The caller of something that must not happen after a sign-out: Accounts is asked now.
 pub struct Live(pub Auth);
 
 impl FromRequestParts<App> for Auth {
     type Rejection = Error;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
-        authenticate(app, &parts.headers).await
+        authenticate(app, &parts.headers, false).await
     }
 }
 impl FromRequestParts<App> for Live {
     type Rejection = Error;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Result<Self> {
-        authenticate(app, &parts.headers).await.map(Live)
+        authenticate(app, &parts.headers, true).await.map(Live)
     }
 }
 
@@ -122,7 +123,7 @@ fn from_website(app: &App, headers: &HeaderMap, token: &str) -> bool {
 }
 
 /// Verify the request's access token and return the caller.
-pub async fn authenticate(app: &App, headers: &HeaderMap) -> Result<Auth> {
+pub async fn authenticate(app: &App, headers: &HeaderMap, live: bool) -> Result<Auth> {
     let token = access_token(headers)?;
     let claims = app.accounts.verify(&token).await?;
     if !crate::accounts::valid_account_uuid(&claims.sub) {
@@ -151,13 +152,15 @@ pub async fn authenticate(app: &App, headers: &HeaderMap) -> Result<Auth> {
             return Err(signed_out());
         }
     }
+    // Times are whole seconds: only Accounts knows whether a token from the second of a
+    // sign-out was issued before it or after.
+    let same_second = |row: &AccountRow| row.revoked_before > 0 && iat == row.revoked_before;
+    let live = live || previous.as_ref().is_some_and(same_second);
     app.accounts
-        .ensure_active(&token, &claims.sub)
+        .ensure_active(&token, &claims.sub, live)
         .await
         .map_err(|err| {
-            if err.1.code == "sign_in_revoked"
-                && previous.is_some_and(|row| row.revoked_before > 0 && iat == row.revoked_before)
-            {
+            if err.1.code == "sign_in_revoked" && previous.as_ref().is_some_and(same_second) {
                 signed_out()
             } else {
                 err
@@ -165,7 +168,7 @@ pub async fn authenticate(app: &App, headers: &HeaderMap) -> Result<Auth> {
         })?;
     let mut verdict = None;
     let mut lookup = false;
-    let row = app.store.update_account(&claims.sub, |current| {
+    let mut sign_in = |current: Option<AccountRow>| {
         lookup = current.is_none();
         let mut row = current.unwrap_or_else(|| AccountRow::new(&claims.sub, kind));
         if row.status == "deleted" {
@@ -194,7 +197,12 @@ pub async fn authenticate(app: &App, headers: &HeaderMap) -> Result<Auth> {
             lookup = true;
         }
         Some(row)
-    })?;
+    };
+    // Most requests change nothing, and then nothing is written.
+    let row = match sign_in(previous.clone()) {
+        same if same.is_some() && same == previous => same,
+        _ => app.store.update_account(&claims.sub, sign_in)?,
+    };
     if let Some(error) = verdict {
         return Err(error);
     }
@@ -328,8 +336,9 @@ mod tests {
         assert_eq!(body["data"]["kind"], "silicon");
         assert_eq!(body["data"]["custodian"]["uuid"], "Ca1");
         assert_eq!(body["data"]["custodian"]["id"], "c:ada");
-        // The JWKS was fetched once and reused. Accounts confirmed both access tokens.
-        assert_eq!(f.stub.jwks_requests.load(Ordering::SeqCst), 1);
+        // The JWKS was fetched once here and once by the token checker, and reused. Accounts
+        // confirmed both access tokens.
+        assert_eq!(f.stub.jwks_requests.load(Ordering::SeqCst), 2);
         assert_eq!(f.stub.introspections.load(Ordering::SeqCst), 2);
     }
 
@@ -489,13 +498,17 @@ mod tests {
             f.as_("Ca1", "GET", "/api/v1/me", None).await.0,
             StatusCode::OK
         );
+        // The token checker reads the keys again after 30 seconds at the earliest.
+        tokio::time::pause();
+        tokio::time::advance(std::time::Duration::from_secs(31)).await;
+        tokio::time::resume();
         // Accounts rotates to a new key: the first token signed with it refetches.
         let rotated = TestKey::new("k2", 11);
         f.stub.keys.lock().unwrap().push(rotated.jwk());
         let token = rotated.sign(&f.claims("Ca1"));
         let (status, body) = f.call("GET", "/api/v1/me", Some(&token), None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(f.stub.jwks_requests.load(Ordering::SeqCst), 2);
+        assert_eq!(f.stub.jwks_requests.load(Ordering::SeqCst), 4);
         // A flood of unknown kids within the interval does not reach Accounts.
         for seed in 20..25 {
             let token = TestKey::new(&format!("forged-{seed}"), seed).sign(&f.claims("Ca1"));
@@ -503,7 +516,7 @@ mod tests {
             assert_eq!(status, StatusCode::UNAUTHORIZED);
             assert_eq!(body["error"]["code"], "unknown_signing_key");
         }
-        assert_eq!(f.stub.jwks_requests.load(Ordering::SeqCst), 2);
+        assert_eq!(f.stub.jwks_requests.load(Ordering::SeqCst), 4);
     }
 
     #[tokio::test]
@@ -626,7 +639,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_account_request_checks_current_access() {
+    async fn changes_ask_accounts_each_time_and_reads_remember_the_answer() {
         let f = fixture().await;
         f.carbon("Ca1", "c:ada");
         let token = f.token("Ca1");
@@ -652,22 +665,16 @@ mod tests {
         assert_eq!(
             f.stub.introspections.load(Ordering::SeqCst),
             2,
-            "each request is checked"
+            "each change is checked"
         );
-        // Reads share the same verification boundary.
+        // A read uses the answer from just now.
         assert_eq!(
             f.call("GET", "/api/v1/hosts", Some(&token), None).await.0,
             StatusCode::OK
         );
-        assert_eq!(f.stub.introspections.load(Ordering::SeqCst), 3);
-        // Accounts says the sign-in ended: sensitive routes refuse at once.
+        assert_eq!(f.stub.introspections.load(Ordering::SeqCst), 2);
+        // Accounts says the sign-in ended: changes are refused at once, and then reads too.
         f.stub.inactive.lock().unwrap().insert(token.clone());
-        assert_eq!(
-            f.call("GET", "/api/v1/connections", Some(&token), None)
-                .await
-                .0,
-            StatusCode::UNAUTHORIZED
-        );
         let (status, body) = f
             .call(
                 "POST",
@@ -678,6 +685,12 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(body["error"]["code"], "sign_in_revoked");
+        assert_eq!(
+            f.call("GET", "/api/v1/connections", Some(&token), None)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     #[tokio::test]
