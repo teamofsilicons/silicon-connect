@@ -283,7 +283,7 @@ fn check_reads_a_stopped_a_killed_and_a_locked_folder_without_a_trace() {
     assert_eq!(files(folder.path()).len(), 2);
     let text = moved(folder.path(), None).unwrap();
     assert!(text.ends_with("Nothing was written.\n"), "{text}");
-    assert_eq!(text.lines().count(), 13, "{text}");
+    assert_eq!(text.lines().count(), 14, "{text}");
     assert!(
         text.contains("\n  credential                     2\n"),
         "{text}"

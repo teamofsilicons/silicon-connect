@@ -1,6 +1,6 @@
 use crate::{
     accounts::{self, AccountRow},
-    auth::{self, Auth, Live},
+    auth::{self, Auth},
     calls, confirmations,
     connections::{self as con, ConnectionRecord},
     error::{Error, Result},
@@ -154,31 +154,71 @@ fn erase_while(
 ) -> Result<()> {
     app.store.each::<CallRecord>(Some("call"), |r| {
         if !r.erased && !r.pending() && select(&r) {
-            app.store
-                .update::<CallRecord>("call", &r.invocation.id, |current| {
-                    current.params = Value::Null;
-                    current.progress = None;
-                    current.invocation.result = None;
-                    current.erased = true;
-                    true
-                })?;
+            erase(app, &r.invocation.id)?;
         }
         Ok(go_on())
     })
 }
-/// Erase what is older than `CONTENT_DAYS`, and what a connection that no longer
-/// exists left behind (deleted by an earlier release, or just before a stop).
+fn erase(app: &App, id: &str) -> Result<()> {
+    app.store.update::<CallRecord>("call", id, |current| {
+        current.params = Value::Null;
+        current.progress = None;
+        current.invocation.result = None;
+        current.erased = true;
+        true
+    })?;
+    Ok(())
+}
+/// Empty the calls of a deleted connection, and forget that this was still to be done.
+pub fn forget_calls(app: &App, connection: &str) -> Result<()> {
+    erase_content(app, |r| r.invocation.connection_id == connection)?;
+    app.store.delete("erase", connection)
+}
+/// The row up to which every call is empty, for `expire_content`.
+const EMPTIED: &str = "calls-emptied";
+/// Erase what is older than `CONTENT_DAYS`, and what a deleted connection left behind when
+/// this service stopped just then. Calls are in the order they were made, so this reads
+/// only from the oldest one that still has content to the first one that is not due.
 fn expire_content(app: &App) -> Result<()> {
     let oldest = now() - CONTENT_DAYS * 86_400;
     let go_on = || !app.stopping.is_cancelled();
-    erase_while(app, go_on, |r| {
-        r.invocation.completed_at.unwrap_or(r.invocation.created_at) <= oldest
-            || matches!(
-                app.store
-                    .get::<Value>("connection", &r.invocation.connection_id),
-                Ok(None)
-            )
-    })
+    let due =
+        |r: &CallRecord| r.invocation.completed_at.unwrap_or(r.invocation.created_at) <= oldest;
+    for connection in app.store.list::<String>("erase", None)? {
+        forget_calls(app, &connection)?;
+    }
+    let Some(mut emptied) = app.store.kept::<i64>(EMPTIED)? else {
+        // The first time: an earlier version left no word of the connections it deleted.
+        erase_while(app, go_on, |r| {
+            due(r)
+                || matches!(
+                    app.store
+                        .get::<Value>("connection", &r.invocation.connection_id),
+                    Ok(None)
+                )
+        })?;
+        if go_on() {
+            app.store.keep(EMPTIED, &0, now() + 10 * 365 * 86_400)?;
+        }
+        return Ok(());
+    };
+    let mut all = true;
+    app.store
+        .oldest_first::<CallRecord>("call", emptied, |row, r| {
+            if r.invocation.created_at > oldest {
+                return Ok(false);
+            }
+            if !r.erased && !r.pending() && due(&r) {
+                erase(app, &r.invocation.id)?;
+            } else {
+                all &= r.erased;
+            }
+            if all {
+                emptied = row;
+            }
+            Ok(go_on())
+        })?;
+    app.store.keep(EMPTIED, &emptied, now() + 10 * 365 * 86_400)
 }
 /// Erase old content and sign-ins that nobody finished once an hour, in one of the copies.
 pub async fn expiry_worker(app: App) {
@@ -186,7 +226,7 @@ pub async fn expiry_worker(app: App) {
     loop {
         tokio::select! { _ = app.stopping.cancelled() => break, _ = interval.tick() => {} }
         let worker = app.clone();
-        // It reads every call, which takes a while when there are many.
+        // There can be many to erase.
         let erased =
             tokio::task::spawn_blocking(move || match worker.store.claim("erase", 3500)? {
                 true => crate::oauth::sweep(&worker)
@@ -227,7 +267,7 @@ pub fn cancel_account_work(app: &App, uuid: &str) -> Result<()> {
     )
 }
 /// Re-check stored work against current account state, connection access, tool
-/// policy and provider account, as the caller that started it.
+/// policy and provider account, as the caller that started it. Memberships are read anew.
 pub async fn revalidate(app: &App, r: &CallRecord) -> Result<(Auth, ConnectionRecord)> {
     let mut a = auth::for_account(app, &r.caller_uuid, r.invocation.created_at)?;
     crate::organizations::restore(
@@ -236,8 +276,13 @@ pub async fn revalidate(app: &App, r: &CallRecord) -> Result<(Auth, ConnectionRe
         r.other.get("work_session").and_then(Value::as_str),
     )
     .await?;
-    let (c, access) = con::resolve(app, &a.account, &r.invocation.connection_id, false).await?;
-    if c.version != r.connection_version {
+    let c = still_allowed(app, r, &a.account).await?;
+    Ok((a, c))
+}
+async fn still_allowed(app: &App, r: &CallRecord, who: &AccountRow) -> Result<ConnectionRecord> {
+    let tool = r.invocation.tool_name.as_deref();
+    let checked = con::check(app, who, &r.invocation.connection_id, tool).await?;
+    if checked.connection.version != r.connection_version {
         return Err(Error::new(
             409,
             "connection_changed",
@@ -245,17 +290,10 @@ pub async fn revalidate(app: &App, r: &CallRecord) -> Result<(Auth, ConnectionRe
             "Refresh connection details and start a new request.",
         ));
     }
-    if !con::permitted(
-        app,
-        &c,
-        &a.account,
-        access,
-        &r.invocation.method,
-        r.invocation.tool_name.as_deref(),
-    )? {
+    if !checked.permits(&r.invocation.method, tool) {
         return Err(Error::denied());
     }
-    if !con::account_status(app, &c, &a.account)?.connected {
+    if !checked.connected {
         return Err(Error::new(
             401,
             "provider_authentication_required",
@@ -263,11 +301,16 @@ pub async fn revalidate(app: &App, r: &CallRecord) -> Result<(Auth, ConnectionRe
             "Connect your provider account or ask the shared account owner to reconnect.",
         ));
     }
-    Ok((a, c))
+    Ok(checked.connection)
 }
 fn result_response(r: &CallRecord) -> Result<Json<Value>> {
     if let Some(e) = &r.invocation.error {
-        return Err(Error(StatusCode::BAD_GATEWAY, e.clone()));
+        let status = match e.code.as_str() {
+            "sign_in_revoked" => StatusCode::UNAUTHORIZED,
+            "accounts_unavailable" => StatusCode::SERVICE_UNAVAILABLE,
+            _ => StatusCode::BAD_GATEWAY,
+        };
+        return Err(Error(status, e.clone()));
     }
     if let Some(result) = &r.invocation.result {
         return Ok(Json(
@@ -293,10 +336,16 @@ fn result_response(r: &CallRecord) -> Result<Json<Value>> {
 async fn remote(
     app: &App,
     r: &CallRecord,
+    checked: Option<ConnectionRecord>,
+    sender: &Auth,
     cancellation: CancellationToken,
     answer: Map<String, Value>,
 ) -> Result<Value> {
-    let (a, c) = revalidate(app, r).await?;
+    // It runs as its caller, also when somebody else's answer lets it go on.
+    let (a, c) = match checked {
+        Some(c) => (sender.clone(), c),
+        None => revalidate(app, r).await?,
+    };
     let url = c.url.clone().ok_or_else(Error::internal)?;
     let policy = network_policy(app, &url).await?;
     let mut headers = BTreeMap::new();
@@ -339,14 +388,33 @@ async fn remote(
             return Err(error.into());
         }
     };
-    let outcome = async {
+    // Asked while the tool is looked up: reading may rest on an answer from a moment ago,
+    // anything else may not.
+    let signed_in = async {
+        match r.invocation.method.as_str() {
+            "tools/call" => {
+                app.accounts
+                    .ensure_active(sender.token(), sender.uuid(), true)
+                    .await
+            }
+            _ => Ok(()),
+        }
+    };
+    let prepare = async {
         if r.invocation.method == "tools/call" {
             let target = r
                 .invocation
                 .tool_name
                 .as_deref()
                 .ok_or_else(|| Error::bad("A tool name is required."))?;
-            let schemas = session.tool_schemas(target, &options).await?;
+            return Ok(Some(session.tool_schemas(target, &options).await?));
+        }
+        Ok::<_, Error>(None)
+    };
+    let (schemas, signed_in) = tokio::join!(prepare, signed_in);
+    let outcome = async {
+        signed_in?;
+        if let Some(schemas) = schemas? {
             options.input_schema = Some(schemas.input_schema);
             options.output_schema = schemas.output_schema;
             options.confirmation = Some(answer);
@@ -403,23 +471,10 @@ pub async fn listed_tools(
 
 pub async fn execute(
     State(app): State<App>,
-    Live(a): Live,
+    a: Auth,
     Path(name): Path<String>,
     Json(input): Json<RpcInput>,
 ) -> Result<Json<Value>> {
-    let (c, access) = con::resolve(&app, &a.account, &name, false).await?;
-    if app
-        .store
-        .account(&c.owner_uuid)?
-        .is_some_and(|owner| !owner.active())
-    {
-        return Err(Error::new(
-            403,
-            "connection_owner_inactive",
-            "The connection's owner ended Silicon Connect access, so this connection cannot run.",
-            "The owner must sign in again before anyone can use its tools.",
-        ));
-    }
     if !matches!(
         input.method.as_str(),
         "tools/list"
@@ -455,7 +510,17 @@ pub async fn execute(
     } else {
         None
     };
-    if let Some(approved) = con::scope(&app, &c, &a.account, access)?
+    let checked = con::check(&app, &a.account, &name, tool.as_deref()).await?;
+    let c = &checked.connection;
+    if !checked.owner_active {
+        return Err(Error::new(
+            403,
+            "connection_owner_inactive",
+            "The connection's owner ended Silicon Connect access, so this connection cannot run.",
+            "The owner must sign in again before anyone can use its tools.",
+        ));
+    }
+    if let Some(approved) = &checked.approved
         && input.method != "tools/list"
         && tool.as_ref().is_none_or(|t| !approved.contains(t))
     {
@@ -473,9 +538,7 @@ pub async fn execute(
             ),
         ));
     }
-    if let Some(t) = &tool
-        && !con::tool_enabled(&app, &c, a.uuid(), t)?
-    {
+    if !checked.enabled {
         return Err(Error::new(
             403,
             "tool_disabled",
@@ -483,7 +546,7 @@ pub async fn execute(
             "Ask the connection's owner to turn it on.",
         ));
     }
-    if !con::account_status(&app, &c, &a.account)?.connected {
+    if !checked.connected {
         return Err(Error::new(
             401,
             "provider_authentication_required",
@@ -519,20 +582,6 @@ pub async fn execute(
     } else {
         None
     };
-    let (current_connection, access) = con::resolve(&app, &a.account, &c.id, false).await?;
-    if current_connection.version != c.version
-        || !con::account_status(&app, &current_connection, &a.account)?.connected
-        || !con::permitted(
-            &app,
-            &current_connection,
-            &a.account,
-            access,
-            &input.method,
-            tool.as_deref(),
-        )?
-    {
-        return Err(Error::denied());
-    }
     let timeout = input.timeout_ms.unwrap_or(120000).clamp(100, 600000);
     let mut r = CallRecord {
         invocation: InvocationData {
@@ -555,7 +604,7 @@ pub async fn execute(
         },
         caller_uuid: a.uuid().into(),
         execution_account_uuid: (c.auth_mode != "none")
-            .then(|| con::execution_account(&c, a.uuid()).to_owned()),
+            .then(|| con::execution_account(c, a.uuid()).to_owned()),
         host_id: c.host_id.clone(),
         params,
         timeout_ms: timeout,
@@ -590,7 +639,7 @@ pub async fn execute(
     }
     let call_id = r.invocation.id.clone();
     if c.host_id.is_none() {
-        start(&app, r.clone(), a.clone(), Map::new());
+        start(&app, r.clone(), Some(c.clone()), a.clone(), Map::new());
     }
     // Whichever copy ends the call, this one hears of it.
     let left = Duration::from_secs(u64::try_from(r.expires_at + 1 - now()).unwrap_or(0));
@@ -625,21 +674,42 @@ pub async fn execute(
     if current.awaits_answer() {
         return Err(confirmations::required(&app, &current));
     }
-    revalidate(&app, &current).await?;
+    // Whoever lost the right meanwhile does not see the answer either.
+    let who = auth::for_account(&app, a.uuid(), current.invocation.created_at)?;
+    let who = AccountRow {
+        organization: a.account.organization,
+        ..who.account
+    };
+    still_allowed(&app, &current, &who).await?;
     result_response(&current)
 }
-/// Run a cloud call in the background. `answer` continues one that waited for a
-/// confirmation; `a` is whoever sends it this time.
-pub fn start(app: &App, r: CallRecord, a: Auth, answer: Map<String, Value>) {
-    app.tasks.spawn(run(app.clone(), r, a, answer));
+/// Run a cloud call in the background. `checked` is its connection when the right to use it
+/// was checked just now. `answer` continues a call that waited for a confirmation, and
+/// `sender` is whoever sends it this time.
+pub fn start(
+    app: &App,
+    r: CallRecord,
+    checked: Option<ConnectionRecord>,
+    sender: Auth,
+    answer: Map<String, Value>,
+) {
+    app.tasks
+        .spawn(run(app.clone(), r, checked, sender, answer));
 }
 /// Call the provider and record what came of it, also when nobody waits any more. When
 /// somebody ends the call, in this copy or another, the provider is told to stop.
-async fn run(app: App, r: CallRecord, a: Auth, answer: Map<String, Value>) {
+async fn run(
+    app: App,
+    r: CallRecord,
+    checked: Option<ConnectionRecord>,
+    a: Auth,
+    answer: Map<String, Value>,
+) {
     let id = &r.invocation.id;
     let cancel = CancellationToken::new();
     let limit = Duration::from_millis(r.timeout_ms);
-    let provider = tokio::time::timeout(limit, remote(&app, &r, cancel.clone(), answer));
+    let provider =
+        tokio::time::timeout(limit, remote(&app, &r, checked, &a, cancel.clone(), answer));
     tokio::pin!(provider);
     let ended = async { while !matches!(calls::over(&app, id, limit).await, Ok(true)) {} };
     let output = tokio::select! {
@@ -795,16 +865,9 @@ pub async fn readable(app: &App, r: &CallRecord, viewer: &AccountRow) -> Result<
     if caller.uuid == viewer.uuid {
         caller.organization = viewer.organization.clone();
     }
-    let (connection, access) =
-        con::resolve(app, &caller, &r.invocation.connection_id, false).await?;
-    if !con::permitted(
-        app,
-        &connection,
-        &caller,
-        access,
-        &r.invocation.method,
-        r.invocation.tool_name.as_deref(),
-    )? {
+    let tool = r.invocation.tool_name.as_deref();
+    let checked = con::check(app, &caller, &r.invocation.connection_id, tool).await?;
+    if !checked.permits(&r.invocation.method, tool) {
         return Err(Error::denied());
     }
     Ok(())
@@ -971,7 +1034,7 @@ pub mod tests {
             r.invocation.result = Some(json!({"content":[]}));
             r.invocation.completed_at = Some(0);
         });
-        expire_content(app).unwrap();
+        erase(app, &id).unwrap();
         let (status, body) = f.as_("Scout", "POST", &path, Some(request)).await;
         assert_eq!(status, StatusCode::GONE, "{body}");
         assert_eq!(body["error"]["code"], "result_expired");
@@ -1009,11 +1072,19 @@ pub mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["result_expired"], true);
 
-        // What an earlier release left behind a deleted connection goes too.
+        // What an earlier release left behind a deleted connection goes the first time.
         finished(app, "orphan", "Scout", &own, 0);
+        app.store.take::<i64>(EMPTIED).unwrap();
+        expire_content(app).unwrap();
+        assert!(erased(app, "orphan") && !erased(app, "new"));
+
+        // So does what a deleted connection left when the service stopped just then.
+        let cut = connect(&f, "cut", "none").await;
+        finished(app, "cut", "Scout", &cut, 0);
+        app.store.delete_connection(&cut).unwrap();
         let worker = tokio::spawn(expiry_worker(app.clone()));
         tokio::time::timeout(Duration::from_secs(5), async {
-            while !stored(app, "orphan").erased {
+            while !stored(app, "cut").erased {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
             app.stopping.cancel();
@@ -1021,7 +1092,7 @@ pub mod tests {
         })
         .await
         .expect("the worker erases at start and stops when told");
-        assert!(erased(app, "orphan") && !erased(app, "new"));
+        assert!(erased(app, "cut") && !erased(app, "new"));
 
         // So does what others did through the connections of a deleted account.
         crate::accounts_webhook::delete_account_data(app, "Ada").unwrap();

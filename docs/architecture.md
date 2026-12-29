@@ -11,8 +11,10 @@ Silicon Connect has four parts:
 
 Identity is Silicon Accounts. Every request carries an access token issued to the `silicon-connect` app. The service checks
 it against the Accounts signing keys (EdDSA, audience, issuer, expiry), refuses tokens older than the account's last
-sign-out, key rotation or removal of Silicon Connect, and asks Silicon Accounts on every request whether it is still
-live. A failed check denies access. The service creates no sessions or cookies.
+sign-out, key rotation or removal of Silicon Connect, and asks Silicon Accounts whether it is still live. For reading, it
+remembers the answer until Silicon Accounts says that the sign-in ended: normally a second later, and at most 3 minutes.
+Every change and every tool call asks anew. A failed check denies access, and the answer is 503 when Silicon Accounts
+cannot be asked. The service creates no sessions or cookies.
 
 Records use an account's permanent uuid and show its current `c:`/`si:` id. An `accounts` table caches the kind, id,
 profile, custodian and revocation time. It is filled from tokens, lookups and the signed Accounts webhook, which is

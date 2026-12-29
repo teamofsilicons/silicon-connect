@@ -281,7 +281,9 @@ impl Fixture {
             header::AUTHORIZATION,
             format!("Bearer {}", self.token(uuid)).parse().unwrap(),
         );
-        auth::authenticate(&self.app, &headers).await.unwrap()
+        auth::authenticate(&self.app, &headers, false)
+            .await
+            .unwrap()
     }
     /// One request through the full router.
     pub async fn call(
