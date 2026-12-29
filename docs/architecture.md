@@ -165,7 +165,7 @@ In production the service uses PostgreSQL, keeps nothing on disk, and [runs as s
 
 Records are encrypted with AES-256-GCM, bound to their id and owner. The database is useless without its master key: back
 up both together, and never use one key for two deployments. SQLite overwrites what is erased (`secure_delete`), so new
-backups do not contain it; older ones do until they are gone, within 40 days. On disk the data directory is 0700 and its
+backups do not contain it; older ones do until they are deleted. On disk the data directory is 0700 and its
 files 0600.
 
 Public IDs are allocated in the same transaction as the record they name. They walk through every three-character
