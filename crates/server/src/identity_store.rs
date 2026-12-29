@@ -76,7 +76,21 @@ impl Store {
             .collect::<rusqlite::Result<Vec<String>>>()?)
     }
 
+    /// The accounts whose uuid is one of `values`, for as many `?` in `places`.
+    pub(crate) fn accounts_in(&self, places: &str, values: Vec<String>) -> Result<Vec<AccountRow>> {
+        let db = self.db.lock()?;
+        let mut query = db.prepare(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM accounts WHERE uuid IN ({places})"
+        ))?;
+        let values: Vec<rusqlite::types::Value> = values.into_iter().map(Into::into).collect();
+        Ok(query
+            .query_map(values, account_row)?
+            .collect::<rusqlite::Result<_>>()?)
+    }
     pub fn account(&self, uuid: &str) -> Result<Option<AccountRow>> {
+        if let Some(row) = crate::store::account_ahead(uuid) {
+            return Ok(row);
+        }
         let db = self.db.lock().map_err(|_| Error::internal())?;
         read_account(&db, uuid)
     }

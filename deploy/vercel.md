@@ -1,6 +1,6 @@
 # Website on Vercel
 
-Last updated: 2026-12-26
+Last updated: 2026-12-29
 
 The website at `https://connect.teamofsilicons.com` is a Next.js app in `web/`, deployed
 to its own Vercel project. It is a backend for the browser: its server signs Carbons
@@ -58,7 +58,7 @@ with `Cache-Control: private, no-store`.
 ## Large results
 
 Tool results and files stay on the service. For a file, the website asks the service for
-a one-time, 60-second ticket (`POST /api/v1/calls/{call}/assets/{index}/ticket`) and the
+a one-time, 60-second ticket (`POST /v1/calls/{call}/assets/{index}/ticket`) and the
 browser downloads it straight from the service's absolute ticket URL
 (`https://backend.connect.teamofsilicons.com/api/v1/downloads/{ticket}`), so no body
 larger than Vercel's function limit passes through the website. Small JSON goes through

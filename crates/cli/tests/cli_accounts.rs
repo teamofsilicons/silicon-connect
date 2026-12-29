@@ -242,13 +242,13 @@ async fn serve() -> (Shared, String) {
         .route("/v1/device/authorize", post(device_authorize))
         .route("/v1/oauth/token", post(token))
         .route("/v1/oauth/revoke", post(revoke))
-        .route("/api/v1/discovery", get(discovery))
+        .route("/v1/discovery", get(discovery))
         .route(
             "/.well-known/openid-configuration",
             get(openid_configuration),
         )
-        .route("/api/v1/me", get(me))
-        .route("/api/v1/connections", get(connections))
+        .route("/v1/me", get(me))
+        .route("/v1/connections", get(connections))
         .with_state(stub.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());

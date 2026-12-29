@@ -11,8 +11,10 @@ Silicon Connect has four parts:
 
 Identity is Silicon Accounts. Every request carries an access token issued to the `silicon-connect` app. The service checks
 it against the Accounts signing keys (EdDSA, audience, issuer, expiry), refuses tokens older than the account's last
-sign-out, key rotation or removal of Silicon Connect, and asks Silicon Accounts on every request whether it is still
-live. A failed check denies access. The service creates no sessions or cookies.
+sign-out, key rotation or removal of Silicon Connect, and asks Silicon Accounts whether it is still live. For reading, it
+remembers the answer until Silicon Accounts says that the sign-in ended: normally a second later, and at most 3 minutes.
+Every change and every tool call asks anew. A failed check denies access, and the answer is 503 when Silicon Accounts
+cannot be asked. The service creates no sessions or cookies.
 
 Records use an account's permanent uuid and show its current `c:`/`si:` id. An `accounts` table caches the kind, id,
 profile, custodian and revocation time. It is filled from tokens, lookups and the signed Accounts webhook, which is
@@ -41,6 +43,17 @@ Organization membership is read from Silicon Organizations with the caller's own
 a group is only for current members: leaving the organization ends direct grants too. Sharing with a Silicon outside the
 sharer's circle needs that Silicon, or its custodian, to allow the sharer first. When an owner removes Silicon Connect,
 its connections are closed to others; when it is deleted, they are deleted.
+
+## Sessions at MCP servers
+
+A session at an MCP server stays open for the next call, for at most 10 minutes, or 5 without a call. It belongs to one
+caller, one connection in one version, and one provider account with exactly that sign-in; one call has it at a time.
+Every call still checks all rights right before it is sent. A changed right, a disconnect or a new sign-in closes the
+sessions concerned in every copy. The server's address is checked for every new session. The tools a server listed are
+remembered as long as it allows (`ttlMs`), or 10 minutes. All of this is only in memory.
+
+A call whose answer was lost is never sent again. It is sent a second time only when the server said that it did not
+take it, because it no longer knew the session.
 
 ## Permission requests
 
@@ -209,7 +222,7 @@ hears that. Give the program a little longer than that before it is killed.
 
 ## Network edge
 
-Caddy on the same server answers HTTPS and passes requests on to the service.
+The cluster's load balancer answers HTTPS and passes requests on to a copy of the service.
 
 ## The Rust crates
 

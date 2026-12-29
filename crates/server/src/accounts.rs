@@ -17,8 +17,8 @@ use crate::{
     store::Store,
 };
 use silicon_accounts_client::{
-    AccountSummary, AccountsClient, AppClient, Claims, Jwks, TokenError, VerifyOptions,
-    verify_access_token,
+    AccountSummary, AccountsClient, AppClient, Claims, Jwks, TokenChecker, TokenError,
+    VerifyOptions, verify_access_token,
 };
 use silicon_connect_core::{AccountRef, endpoints};
 use std::{
@@ -163,6 +163,8 @@ pub struct Accounts {
     pub client: AccountsClient,
     pub app_id: String,
     app_secret: String,
+    /// Remembers which sign-ins are active, and hears from Accounts when one ends.
+    checker: TokenChecker,
     /// The `iss` of every access token, when it is configured. Otherwise the client reads it
     /// from Accounts once.
     issuer: Option<String>,
@@ -184,6 +186,7 @@ impl Accounts {
         copies: Arc<Copies>,
     ) -> Self {
         Self {
+            checker: TokenChecker::new(client.clone(), app_id, app_secret),
             client,
             app_id: app_id.into(),
             app_secret: app_secret.into(),
@@ -271,11 +274,17 @@ impl Accounts {
         }
     }
 
-    /// Ask Accounts whether this sign-in is still active (sees revocation at once).
-    pub async fn ensure_active(&self, token: &str, uuid: &str) -> Result<()> {
+    /// Whether this sign-in is still active. `live` always asks Accounts, for what must not
+    /// happen after a sign-out. Otherwise an earlier answer counts until Accounts says that
+    /// the sign-in ended, which takes a second, and at most 3 minutes.
+    pub async fn ensure_active(&self, token: &str, uuid: &str, live: bool) -> Result<()> {
         // An inactive token is a normal `{active:false}` answer. Any error means Silicon Connect
         // could not ask (network, or Silicon Connect's own app credentials were refused).
-        let result = self.app().introspect(token).await.map_err(|error| {
+        let answer = match live {
+            true => self.checker.check_live(token).await,
+            false => self.checker.check(token).await,
+        };
+        let result = answer.map_err(|error| {
             tracing::warn!(code = %error.code(), "Silicon Accounts introspection failed");
             unavailable(
                 "Silicon Connect could not confirm with Silicon Accounts that this sign-in is still active.",
@@ -495,6 +504,9 @@ fn token_error(error: silicon_accounts_client::Error) -> Error {
 
 /// Apply a fresh Accounts lookup of `uuid` to its row (creating it).
 pub async fn refresh(app: &App, uuid: &str, required: bool) -> Result<Option<AccountRow>> {
+    crate::store::anew(look_up(app, uuid, required)).await
+}
+async fn look_up(app: &App, uuid: &str, required: bool) -> Result<Option<AccountRow>> {
     let _guard = app.lock(&format!("account-lookup:{uuid}")).await?;
     if let Some(row) = app.store.account(uuid)?
         && now() - row.looked_up_at < 5

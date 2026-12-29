@@ -26,6 +26,7 @@ mod postgres_store;
 mod public_ids;
 mod requests;
 mod services;
+mod sessions;
 mod short_lived;
 mod state;
 mod store;
@@ -37,12 +38,14 @@ use axum::{
     extract::{DefaultBodyLimit, State},
     http::{HeaderValue, Method, StatusCode, header},
     middleware,
+    response::IntoResponse,
     routing::{delete, get, post},
 };
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use state::{App, Config};
 use std::time::Duration;
+use tower::ServiceExt;
 
 const REPOSITORY: &str = "https://github.com/teamofsilicons/silicon-connect";
 
@@ -80,9 +83,7 @@ async fn discovery(State(app): State<App>) -> Json<Value> {
 }
 async fn health(State(app): State<App>) -> error::Result<Json<Value>> {
     app.store.health()?;
-    Ok(Json(
-        json!({"status":"ok","version":env!("CARGO_PKG_VERSION"),"source_revision":option_env!("CONNECT_BUILD_REVISION")}),
-    ))
+    Ok(Json(json!({"status":"ok"})))
 }
 /// The program runs. It asks nobody.
 async fn alive() -> Json<Value> {
@@ -134,7 +135,6 @@ async fn secure_headers(
     request: axum::extract::Request,
     next: middleware::Next,
 ) -> axum::response::Response {
-    use axum::response::IntoResponse;
     let api = request.uri().path().starts_with("/api/");
     let mut response = next.run(request).await;
     if api
@@ -182,7 +182,6 @@ async fn cross_origin(
     request: axum::extract::Request,
     next: middleware::Next,
 ) -> axum::response::Response {
-    use axum::response::IntoResponse;
     if !request.uri().path().starts_with("/api/v1/") {
         return next.run(request).await;
     }
@@ -216,7 +215,7 @@ async fn not_found() -> error::Error {
     error::Error::missing()
 }
 fn router(app: App) -> Router {
-    Router::new()
+    let routes = Router::new()
         .route("/health", get(health))
         .route("/healthz", get(alive))
         .route("/readyz", get(ready))
@@ -398,7 +397,25 @@ fn router(app: App) -> Router {
         .layer(DefaultBodyLimit::max(20 * 1024 * 1024))
         .layer(middleware::from_fn_with_state(app.clone(), secure_headers))
         .layer(middleware::from_fn(cross_origin))
-        .with_state(app)
+        .with_state(app);
+    versioned(routes)
+}
+/// `/v1` is the address of the API. Its routes are written with the older `/api/v1`, which
+/// programs up to 0.3.0 call, and only here one becomes the other.
+fn versioned(inner: Router) -> Router {
+    Router::new().fallback(move |mut request: axum::extract::Request| async move {
+        let address = request.uri();
+        let path = address.path_and_query().map_or("/", |path| path.as_str());
+        if !path.starts_with("/v1/") {
+            return inner.oneshot(request).await.into_response();
+        }
+        let mut parts = address.clone().into_parts();
+        parts.path_and_query = format!("/api{path}").parse().ok();
+        if let Ok(address) = axum::http::Uri::from_parts(parts) {
+            *request.uri_mut() = address;
+        }
+        error::with_hint(inner.oneshot(request).await.into_response())
+    })
 }
 fn failed(error: error::Error) -> anyhow::Error {
     anyhow::anyhow!(error.1.message)
@@ -419,13 +436,14 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     if postgres {
         postgres_store::serving(&app.store).map_err(failed)?;
     }
-    tracing::info!(address=%bind,accounts=%app.config.accounts_backend_url,"Silicon Connect listening");
+    tracing::info!(address=%bind,accounts=%app.config.accounts_backend_url,revision=option_env!("CONNECT_BUILD_REVISION"),"Silicon Connect listening");
 
     let upkeep = tokio::spawn(calls::upkeep(app.clone()));
     for worker in [
         tokio::spawn(accounts::account_worker(app.clone())),
         tokio::spawn(ting::worker(app.clone())),
         tokio::spawn(execution::expiry_worker(app.clone())),
+        tokio::spawn(sessions::worker(app.clone())),
     ] {
         app.tasks.spawn(worker);
     }

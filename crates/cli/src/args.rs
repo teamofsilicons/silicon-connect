@@ -483,14 +483,20 @@ pub enum ConnectionCommand {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum ToolCommand {
-    /// Discover the tools a connection offers you, with their schemas.
+    /// List the tools you can use: one line each, with its name and what it does.
     #[command(
-        after_help = "Example: silicon-connect tool ls notes\nIf the result has nextCursor, pass it unchanged with --cursor for the next page.\nRelated: silicon-connect tool show --help, silicon-connect tool call --help, silicon-connect tool set --help"
+        after_help = "Example: silicon-connect tool ls notes --search delete\ntool show gives one tool's schemas. --json prints everything the provider sends, a page at a time: if the result has nextCursor, pass it unchanged with --cursor for the next page.\nRelated: silicon-connect tool show --help, silicon-connect tool call --help, silicon-connect tool set --help"
     )]
     Ls {
         /// Connection name or ID from connection ls.
         connection: String,
-        /// Opaque nextCursor from a previous tool ls result.
+        /// Only tools with this text in their name or description, in any case.
+        #[arg(long, value_name = "TEXT")]
+        search: Option<String>,
+        /// Also list tools you cannot use, and why.
+        #[arg(long)]
+        all: bool,
+        /// Opaque nextCursor from a previous tool ls --json result.
         #[arg(long)]
         cursor: Option<String>,
     },

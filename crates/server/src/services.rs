@@ -350,7 +350,7 @@ fn view(app: &App, offer: Offer, waits: &BTreeSet<String>) -> Result<Service> {
 }
 async fn caller(app: &App, headers: &HeaderMap) -> Result<Option<Auth>> {
     match auth::bearer(headers) {
-        Some(_) => auth::authenticate(app, headers).await.map(Some),
+        Some(_) => auth::authenticate(app, headers, false).await.map(Some),
         None => Ok(None),
     }
 }
